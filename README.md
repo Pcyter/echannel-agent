@@ -9,7 +9,7 @@
 | 模块 | 职责 | 依赖 |
 | --- | --- | --- |
 | `echannel-agent-core` | 工具契约、运行时端口、数据分级/脱敏/守门、会话、审批 | 无业务依赖 |
-| `echannel-agent-model` | 模型适配：Mock / DashScope / Ollama / agnes（Anthropic Messages 协议），统一走出网守门 | core |
+| `echannel-agent-model` | 模型适配：Mock / DashScope / Ollama / agnes / newland（后两者为 Anthropic Messages 协议），统一走出网守门 | core |
 | `echannel-agent-tools` | AgentTool 实现，全部只读起步 | core |
 | `echannel-agent-app` | 启动模块：HTTP 接入、配置装配、Redis 会话、P3 编排 | core + model + tools |
 | `echannel-agent-web` | 前端控制台（Vue 3 + Vite + TS） | 独立构建 |
@@ -41,7 +41,7 @@ npm run dev
 
 | 配置项 | 默认 | 说明 |
 | --- | --- | --- |
-| `agent.model.provider` | `mock` | `mock` / `dashscope` / `ollama` / `agnes` |
+| `agent.model.provider` | `mock` | `mock` / `dashscope` / `ollama` / `agnes` / `newland` |
 | `agent.guard.default-class` | `L1` | 默认数据分级；调成 `L2` 即全拦截 |
 | `agent.guard.max-payload-bytes` | `32768` | 单次出网体积上限 |
 | `agent.session.store` | `memory` | `memory` / `redis` |
@@ -64,6 +64,15 @@ java -jar echannel-agent-app/target/echannel-agent.jar \
 ```
 
 agnes 与其他通道一样只作为 `RawModelGateway` 装配，全部出网内容仍经 `GuardedModelGateway` 逐条守门（L2 拦截、脱敏、体积上限、审计无旁路）。
+
+内部模型通道（newland，Anthropic Messages 协议代理，Bearer 鉴权，模型 `newland-coding`）：
+
+```bash
+export NEWLAND_AUTH_TOKEN=sk-xxx
+java -jar echannel-agent-app/target/echannel-agent.jar \
+  --agent.model.provider=newland
+# 可选覆盖：NEWLAND_BASE_URL / NEWLAND_MODEL / NEWLAND_TIMEOUT_MS（默认 3000000ms）
+```
 
 ## 接口
 

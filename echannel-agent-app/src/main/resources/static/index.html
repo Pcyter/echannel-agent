@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>echannel-agent 控制台</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --line: #e3e7ee;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --primary: #1a56db;
+      --primary-soft: #e8effc;
+      --danger: #b42318;
+      --danger-soft: #fdecea;
+      --ok: #067647;
+      --ok-soft: #e7f6ee;
+      --warn: #b54708;
+      --warn-soft: #fef4e6;
+      --radius: 10px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    button { font: inherit; cursor: pointer; }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 24px;
+      background: #fff;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .brand { display: flex; align-items: center; gap: 12px; }
+
+    .brand__mark {
+      width: 38px;
+      height: 38px;
+      border-radius: 9px;
+      background: var(--primary);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+    }
+
+    .brand h1 { margin: 0; font-size: 17px; line-height: 1.3; }
+    .brand p { margin: 0; font-size: 12px; color: var(--muted); }
+    .topbar__meta { font-size: 12px; color: var(--muted); }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr);
+      gap: 18px;
+      padding: 18px 24px 24px;
+      align-items: start;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+    }
+
+    .card__head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .card__head h2 { margin: 0; font-size: 15px; }
+    .muted { color: var(--muted); font-size: 12px; }
+
+    .ghost {
+      background: transparent;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 5px 12px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .messages {
+      height: 52vh;
+      min-height: 260px;
+      overflow: auto;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .msg {
+      max-width: 86%;
+      border-radius: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      background: var(--primary-soft);
+      border-color: transparent;
+    }
+
+    .msg.assistant { align-self: flex-start; background: #fff; }
+
+    .msg.error {
+      background: var(--danger-soft);
+      border-color: #f5c2bd;
+      color: var(--danger);
+    }
+
+    .msg__meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+
+    .tag.ok { background: var(--ok-soft); color: var(--ok); }
+    .tag.warn { background: var(--warn-soft); color: var(--warn); }
+    .tag.danger { background: var(--danger-soft); color: var(--danger); }
+
+    .warnbox {
+      margin-top: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: var(--warn-soft);
+      color: var(--warn);
+      font-size: 12px;
+    }
+
+    .composer { border-top: 1px solid var(--line); padding: 12px 18px 14px; }
+
+    .composer textarea {
+      width: 100%;
+      resize: vertical;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font: inherit;
+      outline: none;
+    }
+
+    .composer textarea:focus { border-color: var(--primary); }
+
+    .composer__actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 8px;
+    }
+
+    .primary {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 7px 20px;
+    }
+
+    .primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .panel { display: flex; flex-direction: column; gap: 14px; }
+    .block { padding: 14px 16px; }
+
+    .kv {
+      margin: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px 16px;
+    }
+
+    .kv div { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+    .kv dt { color: var(--muted); }
+    .kv dd { margin: 0; font-weight: 600; }
+
+    .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+
+    .list__row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    code {
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 12px;
+      color: var(--primary);
+    }
+
+    .list p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+
+    .approve, .reject {
+      border: none;
+      border-radius: 6px;
+      padding: 4px 12px;
+      font-size: 12px;
+      color: #fff;
+    }
+
+    .approve { background: var(--ok); }
+    .reject { background: var(--danger); }
+
+    .errorbox {
+      margin: 0 0 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--danger-soft);
+      color: var(--danger);
+      font-size: 12px;
+    }
+
+    @media (max-width: 960px) {
+      .layout { grid-template-columns: 1fr; }
+      .messages { height: 40vh; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand__mark">EA</span>
+      <div>
+        <h1>echannel-agent</h1>
+        <p>电子渠道 Agent 能力底座（P0）</p>
+      </div>
+    </div>
+    <div class="topbar__meta">所有回答仅供参考，不构成操作依据</div>
+  </header>
+
+  <main class="layout">
+    <section class="card">
+      <div class="card__head">
+        <div>
+          <h2>对话</h2>
+          <p class="muted">会话 <span id="sessionId"></span></p>
+        </div>
+        <button class="ghost" id="resetBtn" type="button">新建会话</button>
+      </div>
+
+      <div class="messages" id="messages">
+        <p class="muted">输入问题开始。示例：分析最近 10 分钟认证失败的原因。</p>
+      </div>
+
+      <div class="composer">
+        <textarea id="input" rows="3" placeholder="描述现象、实例与时间窗，Ctrl + Enter 发送"></textarea>
+        <div class="composer__actions">
+          <span class="muted">Ctrl + Enter</span>
+          <button class="primary" id="sendBtn" type="button">发送</button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <section class="card block">
+        <div class="list__row" style="margin-bottom: 8px;">
+          <h2 style="margin: 0; font-size: 14px;">运行状态</h2>
+          <button class="ghost" id="refreshBtn" type="button">刷新</button>
+        </div>
+        <p class="errorbox" id="statusError" hidden></p>
+        <dl class="kv" id="summary"></dl>
+      </section>
+
+      <section class="card block">
+        <h2 style="margin: 0 0 8px; font-size: 14px;">工具清单</h2>
+        <ul class="list" id="tools"></ul>
+      </section>
+
+      <section class="card block">
+        <h2 style="margin: 0 0 8px; font-size: 14px;">待审批</h2>
+        <p class="muted" id="approvalsEmpty">暂无待审批事项</p>
+        <ul class="list" id="approvals"></ul>
+      </section>
+    </aside>
+  </main>
+
+  <script>
+    const BASE = '/api/v1';
+    const messagesEl = document.getElementById('messages');
+    const inputEl = document.getElementById('input');
+    const sendBtn = document.getElementById('sendBtn');
+    const sessionIdEl = document.getElementById('sessionId');
+
+    let sessionId = newSessionId();
+    let loading = false;
+
+    function newSessionId() {
+      return 'sess-' + Math.random().toString(16).slice(2, 10);
+    }
+
+    function uuid() {
+      if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+      return 'web-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+    }
+
+    function renderSession() {
+      sessionIdEl.textContent = sessionId;
+    }
+
+    async function request(path, init = {}) {
+      const response = await fetch(BASE + path, {
+        ...init,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Trace-Id': uuid(),
+          'X-User-Id': 'web-console',
+          ...(init.headers || {})
+        }
+      });
+      const body = await response.json();
+      if (!response.ok || body.code !== 0) {
+        throw new Error(body.message || ('HTTP ' + response.status));
+      }
+      return body.data;
+    }
+
+    function appendMessage(role, text, meta, isError) {
+      const el = document.createElement('div');
+      el.className = 'msg ' + role + (isError ? ' error' : '');
+      el.textContent = text;
+
+      if (meta) {
+        const row = document.createElement('div');
+        row.className = 'msg__meta';
+
+        const conf = document.createElement('span');
+        conf.className = 'tag ' + (meta.confidence === 'HIGH' ? 'ok' : meta.confidence === 'LOW' ? 'danger' : 'warn');
+        conf.textContent = '置信度 ' + ({ HIGH: '高', MEDIUM: '中', LOW: '低' }[meta.confidence] || meta.confidence);
+        row.appendChild(conf);
+
+        if (meta.degraded) {
+          const d = document.createElement('span');
+          d.className = 'tag warn';
+          d.textContent = '已降级';
+          row.appendChild(d);
+        }
+
+        const usage = document.createElement('span');
+        usage.textContent = (meta.usage && meta.usage.model ? meta.usage.model : 'n/a') +
+          ' · ' + (meta.usage && meta.usage.completionTokens ? meta.usage.completionTokens : 0) + ' tok';
+        row.appendChild(usage);
+
+        el.appendChild(row);
+
+        if (meta.degradeReason) {
+          const box = document.createElement('div');
+          box.className = 'warnbox';
+          box.textContent = '降级原因：' + meta.degradeReason;
+          el.appendChild(box);
+        }
+
+        if (meta.evidence && meta.evidence.length) {
+          const ul = document.createElement('ul');
+          ul.className = 'list';
+          meta.evidence.forEach(function (item) {
+            const li = document.createElement('li');
+            li.className = 'muted';
+            li.textContent = item.source + ':' + item.line + ' · ' + item.ts + ' · ' + item.snippet;
+            ul.appendChild(li);
+          });
+          el.appendChild(ul);
+        }
+      }
+
+      const hint = messagesEl.querySelector('.muted');
+      if (hint && messagesEl.children.length === 1) hint.remove();
+
+      messagesEl.appendChild(el);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    async function send() {
+      const text = inputEl.value.trim();
+      if (!text || loading) return;
+      loading = true;
+      sendBtn.disabled = true;
+      inputEl.value = '';
+      appendMessage('user', text);
+
+      try {
+        const data = await request('/chat', {
+          method: 'POST',
+          body: JSON.stringify({ sessionId: sessionId, input: text, allowedTools: [] })
+        });
+        appendMessage('assistant', data.text, data, false);
+      } catch (e) {
+        appendMessage('assistant', e.message, null, true);
+      } finally {
+        loading = false;
+        sendBtn.disabled = false;
+      }
+    }
+
+    function renderSummary(s) {
+      const el = document.getElementById('summary');
+      el.innerHTML = '';
+      const rows = [
+        ['环境', s.env],
+        ['模型通道', s.modelProvider],
+        ['会话存储', s.sessionStore],
+        ['工具数', s.toolCount],
+        ['默认分级', s.guardDefaultClass],
+        ['待审批', s.pendingApprovals]
+      ];
+      rows.forEach(function (pair) {
+        const div = document.createElement('div');
+        const dt = document.createElement('dt');
+        dt.textContent = pair[0];
+        const dd = document.createElement('dd');
+        dd.textContent = String(pair[1]);
+        div.appendChild(dt);
+        div.appendChild(dd);
+        el.appendChild(div);
+      });
+    }
+
+    function renderTools(tools) {
+      const el = document.getElementById('tools');
+      el.innerHTML = '';
+      tools.forEach(function (tool) {
+        const li = document.createElement('li');
+        const row = document.createElement('div');
+        row.className = 'list__row';
+
+        const code = document.createElement('code');
+        code.textContent = tool.name;
+
+        const tag = document.createElement('span');
+        tag.className = 'tag ' + (tool.permission === 'READ_ONLY' ? 'ok' : 'danger');
+        tag.textContent = tool.permission;
+
+        row.appendChild(code);
+        row.appendChild(tag);
+
+        const desc = document.createElement('p');
+        desc.textContent = tool.description;
+
+        li.appendChild(row);
+        li.appendChild(desc);
+        el.appendChild(li);
+      });
+    }
+
+    function renderApprovals(items) {
+      const el = document.getElementById('approvals');
+      const empty = document.getElementById('approvalsEmpty');
+      el.innerHTML = '';
+      empty.hidden = items.length > 0;
+
+      items.forEach(function (item) {
+        const li = document.createElement('li');
+        const row = document.createElement('div');
+        row.className = 'list__row';
+
+        const title = document.createElement('strong');
+        title.textContent = item.action;
+        const risk = document.createElement('span');
+        risk.className = 'tag warn';
+        risk.textContent = item.risk;
+        row.appendChild(title);
+        row.appendChild(risk);
+
+        const meta = document.createElement('p');
+        meta.textContent = 'task ' + item.taskId + ' · ' + item.requester;
+
+        const actions = document.createElement('div');
+        actions.className = 'list__row';
+        actions.style.marginTop = '6px';
+
+        const ok = document.createElement('button');
+        ok.className = 'approve';
+        ok.type = 'button';
+        ok.textContent = '通过';
+        ok.addEventListener('click', function () { decide(item.id, 'APPROVED'); });
+
+        const no = document.createElement('button');
+        no.className = 'reject';
+        no.type = 'button';
+        no.textContent = '拒绝';
+        no.addEventListener('click', function () { decide(item.id, 'REJECTED'); });
+
+        actions.appendChild(ok);
+        actions.appendChild(no);
+
+        li.appendChild(row);
+        li.appendChild(meta);
+        li.appendChild(actions);
+        el.appendChild(li);
+      });
+    }
+
+    async function decide(id, state) {
+      try {
+        await request('/admin/approvals/' + id + '/decide', {
+          method: 'POST',
+          body: JSON.stringify({ state: state, decidedBy: 'web-console', comment: '控制台操作' })
+        });
+        await refresh();
+      } catch (e) {
+        showStatusError(e.message);
+      }
+    }
+
+    function showStatusError(message) {
+      const box = document.getElementById('statusError');
+      box.textContent = message;
+      box.hidden = false;
+    }
+
+    async function refresh() {
+      const btn = document.getElementById('refreshBtn');
+      btn.disabled = true;
+      document.getElementById('statusError').hidden = true;
+      try {
+        const results = await Promise.all([
+          request('/admin/health/summary'),
+          request('/admin/tools'),
+          request('/admin/approvals')
+        ]);
+        renderSummary(results[0]);
+        renderTools(results[1]);
+        renderApprovals(results[2]);
+      } catch (e) {
+        showStatusError(e.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    sendBtn.addEventListener('click', send);
+
+    inputEl.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        send();
+      }
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', function () {
+      sessionId = newSessionId();
+      renderSession();
+      messagesEl.innerHTML = '<p class="muted">已新建会话。</p>';
+    });
+
+    document.getElementById('refreshBtn').addEventListener('click', refresh);
+
+    renderSession();
+    refresh();
+  </script>
+</body>
+</html>

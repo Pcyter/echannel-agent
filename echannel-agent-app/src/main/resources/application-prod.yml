@@ -1,0 +1,17 @@
+agent:
+  env: prod
+  model:
+    provider: dashscope
+  session:
+    store: redis
+
+management:
+  health:
+    redis:
+      enabled: true
+
+logging:
+  level:
+    root: WARN
+    com.nxch.agent: INFO
+    AUDIT: INFO

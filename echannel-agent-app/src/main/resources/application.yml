@@ -1,0 +1,72 @@
+server:
+  port: 8081
+  shutdown: graceful
+
+spring:
+  application:
+    name: echannel-agent
+  profiles:
+    active: local
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2s
+  threads:
+    virtual:
+      enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+  health:
+    redis:
+      enabled: false
+
+agent:
+  env: local
+  guard:
+    default-class: L1
+    max-payload-bytes: 32768
+  model:
+    provider: mock
+    dashscope:
+      base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
+      api-key: ${DASHSCOPE_API_KEY:}
+      model: qwen-plus
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      model: qwen2.5:7b
+    agnes:
+      base-url: ${AGNES_BASE_URL:https://api.agnes-ai.cn/v1}
+      api-key: ${AGNES_API_KEY:}
+      model: ${AGNES_MODEL:agnes-3.0-flash}
+      anthropic-version: 2023-06-01
+    newland:
+      base-url: ${NEWLAND_BASE_URL:http://172.32.153.217:4000}
+      auth-token: ${NEWLAND_AUTH_TOKEN:}
+      model: ${NEWLAND_MODEL:newland-coding}
+      anthropic-version: 2023-06-01
+      timeout-ms: ${NEWLAND_TIMEOUT_MS:3000000}
+  session:
+    store: memory
+    ttl-minutes: 120
+  approval:
+    timeout-minutes: 10
+  tools:
+    config-snapshot:
+      allow-demo: true
+
+logging:
+  level:
+    root: INFO
+    com.nxch.agent: DEBUG
+    AUDIT: INFO
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{traceId}] %logger{36} - %msg%n"

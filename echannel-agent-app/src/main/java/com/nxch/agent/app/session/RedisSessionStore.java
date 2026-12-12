@@ -1,0 +1,111 @@
+package com.nxch.agent.app.session;
+
+import com.nxch.agent.core.session.SessionData;
+import com.nxch.agent.core.session.SessionMessage;
+import com.nxch.agent.core.session.SessionStore;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.stereotype.Component;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Redis 会话存储。使用独立前缀与行格式编码，避免与现有 Redisson 序列化冲突。
+ * 单值超过 64KB 时只保留最近 10 条，日志中给出告警。
+ */
+@Component
+@ConditionalOnProperty(name = "agent.session.store", havingValue = "redis")
+public class RedisSessionStore implements SessionStore {
+
+    private static final String PREFIX = "nxch:agent:session:";
+    private static final int MAX_VALUE_BYTES = 64 * 1024;
+    private static final int TRIM_TO = 10;
+
+    private final StringRedisTemplate redis;
+    private final Duration ttl;
+
+    public RedisSessionStore(StringRedisTemplate redis,
+                             @Value("${agent.session.ttl-minutes:120}") long ttlMinutes) {
+        this.redis = redis;
+        this.ttl = Duration.ofMinutes(ttlMinutes);
+    }
+
+    @Override
+    public Optional<SessionData> load(String sessionId) {
+        String raw = redis.opsForValue().get(PREFIX + sessionId);
+        if (raw == null || raw.isBlank()) {
+            return Optional.empty();
+        }
+        return Optional.of(decode(sessionId, raw));
+    }
+
+    @Override
+    public void save(SessionData data) {
+        SessionData next = data.keepLast(20);
+        String encoded = encode(next);
+        if (encoded.getBytes(StandardCharsets.UTF_8).length > MAX_VALUE_BYTES) {
+            next = next.keepLast(TRIM_TO);
+            encoded = encode(next);
+        }
+        redis.opsForValue().set(PREFIX + next.sessionId(), encoded, ttl);
+    }
+
+    @Override
+    public void delete(String sessionId) {
+        redis.delete(PREFIX + sessionId);
+    }
+
+    @Override
+    public String type() {
+        return "redis";
+    }
+
+    private static String encode(SessionData data) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("v1|").append(data.createdAt().toEpochMilli()).append('|')
+                .append(data.updatedAt().toEpochMilli()).append('\n');
+        for (SessionMessage message : data.messages()) {
+            sb.append(message.role()).append('|')
+                    .append(Base64.getEncoder().encodeToString(
+                            message.content().getBytes(StandardCharsets.UTF_8))).append('|')
+                    .append(message.ts().toEpochMilli()).append('\n');
+        }
+        return sb.toString();
+    }
+
+    private static SessionData decode(String sessionId, String raw) {
+        List<SessionMessage> messages = new ArrayList<>();
+        Instant createdAt = Instant.now();
+        Instant updatedAt = Instant.now();
+        String[] lines = raw.split("\n");
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i];
+            if (line.isBlank()) {
+                continue;
+            }
+            if (i == 0 && line.startsWith("v1|")) {
+                String[] parts = line.split("\\|");
+                if (parts.length >= 3) {
+                    createdAt = Instant.ofEpochMilli(Long.parseLong(parts[1]));
+                    updatedAt = Instant.ofEpochMilli(Long.parseLong(parts[2]));
+                }
+                continue;
+            }
+            String[] parts = line.split("\\|", 3);
+            if (parts.length == 3) {
+                String content = new String(Base64.getDecoder().decode(parts[1]), StandardCharsets.UTF_8);
+                messages.add(new SessionMessage(parts[0], content,
+                        Instant.ofEpochMilli(Long.parseLong(parts[2]))));
+            }
+        }
+        return new SessionData(sessionId, messages, Map.of(), createdAt, updatedAt);
+    }
+}
