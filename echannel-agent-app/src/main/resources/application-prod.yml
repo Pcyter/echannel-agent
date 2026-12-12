@@ -1,3 +1,6 @@
+# 生产 profile：DashScope 模型 + Redis 会话
+# 启动：DASHSCOPE_API_KEY=sk-xxx java -jar echannel-agent-app/target/echannel-agent.jar --spring.profiles.active=prod
+# 如需改用内部模型，把 provider 换成 newland，并注入 NEWLAND_AUTH_TOKEN
 agent:
   env: prod
   model:

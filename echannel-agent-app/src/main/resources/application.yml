@@ -6,7 +6,7 @@ spring:
   application:
     name: echannel-agent
   profiles:
-    active: local
+    active: newland
   data:
     redis:
       host: ${REDIS_HOST:127.0.0.1}

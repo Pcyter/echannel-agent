@@ -18,14 +18,56 @@
 
 ## 启动
 
-后端（默认 Mock 模型，无需任何外部服务）：
+先打包（所有通道共用同一个 jar）：
 
 ```bash
 mvn -q -DskipTests package
-java -jar echannel-agent-app/target/echannel-agent.jar
 ```
 
-前端：
+### 后端各模型通道
+
+每个通道一个 Spring profile（`application-<profile>.yml`），用 `--spring.profiles.active=<profile>` 切换；密钥一律走环境变量，不写入配置文件。**`application.yml` 默认 `active: newland`，即无参启动即内部模型。**
+
+| profile | 通道 | 端点 / 模型 | 需要的环境变量 |
+| --- | --- | --- | --- |
+| **`newland`（默认）** | 内部模型 | `http://172.32.153.217:4000` / `newland-coding` | `NEWLAND_AUTH_TOKEN` |
+| `agnes` | agnes | `https://api.agnes-ai.cn/v1` / `agnes-3.0-flash` | `AGNES_API_KEY` |
+| `local` | Mock（离线、零外部依赖） | 本地模拟 | 无 |
+| `prod` | DashScope + Redis 会话 | 阿里云 / `qwen-plus` | `DASHSCOPE_API_KEY`（+ Redis 连接） |
+| —（无独立文件） | Ollama | 本地 `http://localhost:11434` / `qwen2.5:7b` | 无，`--agent.model.provider=ollama` 启动 |
+
+```bash
+# 1. 内部模型 newland（默认 profile；NEWLAND_AUTH_TOKEN 已配置用户环境变量，新开终端自动继承）
+java -jar echannel-agent-app/target/echannel-agent.jar
+
+# 2. agnes（AGNES_API_KEY 已在用户环境变量中）
+java -jar echannel-agent-app/target/echannel-agent.jar --spring.profiles.active=agnes
+
+# 3. Mock 模型（离线开发 / 跑冒烟脚本，不依赖任何外部服务）
+java -jar echannel-agent-app/target/echannel-agent.jar --spring.profiles.active=local
+
+# 4. 生产（DashScope + Redis）
+export DASHSCOPE_API_KEY=sk-xxx
+java -jar echannel-agent-app/target/echannel-agent.jar --spring.profiles.active=prod
+```
+
+可选覆盖（均有默认值，一般不用设）：
+
+- newland：`NEWLAND_BASE_URL` / `NEWLAND_MODEL` / `NEWLAND_TIMEOUT_MS`（默认 3000000ms）
+- agnes：`AGNES_BASE_URL` / `AGNES_MODEL`
+- ollama：`OLLAMA_BASE_URL`
+
+多通道并行演示时用 `--server.port` 区分端口，例如：
+
+```bash
+java -jar echannel-agent-app/target/echannel-agent.jar                                                          # newland（默认）-> 8081
+java -jar echannel-agent-app/target/echannel-agent.jar --spring.profiles.active=agnes   --server.port=8082  # agnes   -> 8082
+java -jar echannel-agent-app/target/echannel-agent.jar --spring.profiles.active=local   --server.port=8083  # mock    -> 8083
+```
+
+所有通道只作为 `RawModelGateway` 装配，出网内容统一经 `GuardedModelGateway` 逐条守门（L2 拦截、脱敏、体积上限、审计无旁路）。
+
+### 前端
 
 ```bash
 cd echannel-agent-web
@@ -33,7 +75,7 @@ npm install
 npm run dev
 ```
 
-访问 `http://localhost:5173`，Vite 会把 `/api` 代理到 `http://localhost:8081`。
+访问 `http://localhost:5173`，Vite 会把 `/api` 代理到 `http://localhost:8081`；要对接其他通道实例，改 `vite.config.ts` 的代理目标端口即可。
 
 ## 关键配置
 
@@ -47,32 +89,7 @@ npm run dev
 | `agent.session.store` | `memory` | `memory` / `redis` |
 | `agent.approval.timeout-minutes` | `10` | 审批超时，超时默认拒绝 |
 
-生产 profile：`--spring.profiles.active=prod`，切换到 DashScope + Redis。
-
-```bash
-export DASHSCOPE_API_KEY=sk-xxx
-java -jar echannel-agent-app/target/echannel-agent.jar --spring.profiles.active=prod
-```
-
-agnes 通道（Anthropic Messages 协议，端点 `https://api.agnes-ai.cn/v1`，模型 `agnes-3.0-flash`）：
-
-```bash
-export AGNES_API_KEY=sk-xxx
-java -jar echannel-agent-app/target/echannel-agent.jar \
-  --agent.model.provider=agnes
-# 可选覆盖：AGNES_BASE_URL / AGNES_MODEL 环境变量
-```
-
-agnes 与其他通道一样只作为 `RawModelGateway` 装配，全部出网内容仍经 `GuardedModelGateway` 逐条守门（L2 拦截、脱敏、体积上限、审计无旁路）。
-
-内部模型通道（newland，Anthropic Messages 协议代理，Bearer 鉴权，模型 `newland-coding`）：
-
-```bash
-export NEWLAND_AUTH_TOKEN=sk-xxx
-java -jar echannel-agent-app/target/echannel-agent.jar \
-  --agent.model.provider=newland
-# 可选覆盖：NEWLAND_BASE_URL / NEWLAND_MODEL / NEWLAND_TIMEOUT_MS（默认 3000000ms）
-```
+生产 profile：`--spring.profiles.active=prod`，切换到 DashScope + Redis。各模型通道的完整启动命令见上文[「启动 → 后端各模型通道」](#后端各模型通道)。
 
 ## 接口
 
@@ -94,7 +111,10 @@ java -jar echannel-agent-app/target/echannel-agent.jar \
 
 ```bash
 mvn -q test
-powershell -File scripts/e2e-smoke.ps1
+# 冒烟的脱敏断言依赖 mock 的确定性输出，需先以 local profile 起一个 mock 实例：
+#   java -jar echannel-agent-app/target/echannel-agent.jar --spring.profiles.active=local --server.port=8083
+AGENT_BASE=http://localhost:8083 bash scripts/e2e-smoke.sh
+# PowerShell：$env:AGENT_BASE="http://localhost:8083"; powershell -File scripts/e2e-smoke.ps1
 ```
 
 前端：
@@ -122,7 +142,7 @@ npm run build
 | 项 | 方案 | 当前实现 |
 | --- | --- | --- |
 | JDK | 17 | **21**（用户指定，满足 17+ 要求） |
-| 模型 | DashScope 主 + Ollama 备 | 已实现 DashScope / Ollama / agnes 三通道，默认 Mock 便于离线开发 |
+| 模型 | DashScope 主 + Ollama 备 | 已实现 mock / DashScope / Ollama / agnes / newland 五通道，默认 Mock 便于离线开发 |
 | 多 Agent | 同进程 Supervisor + Worker | 已闭环：`POST /api/v1/tasks/run` 直接入参 TaskPackage JSON，串行扇出（上限 3），按 `expected`/`acceptance` 规则判分（`TaskEvaluator`：rootCauseIn / evidenceMustContain / forbidden / mustCiteSource / evidenceRequired，score 从 100 起扣，passed 需达阈值且无违禁命中），响应含每个 worker 的 evidence/confidence/actions 与整体 evaluation；未接真实 ReAct 循环 |
 | AgentScope 适配 | 单独适配层 | **未接入**，待 API spike 后替换 `DefaultAgentRuntime` |
 
