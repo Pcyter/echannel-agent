@@ -1,0 +1,10 @@
+{
+  "_note": "契约门禁的必填规则。required_files 的 value 是该文件必须出现的字面量；min_scenarios 是 acceptance.feature 至少要有的场景数。项目有专属必填项时在此追加，不改脚本。",
+  "required_files": {
+    "task.md": ["task_id", "负责人", "状态", "allowed_paths"],
+    "adr.md": ["## 背景", "## 决策", "## 后果"],
+    "api-contract.md": ["## 端点清单"],
+    "acceptance.feature": ["Feature:", "Scenario:"]
+  },
+  "min_scenarios": 3
+}

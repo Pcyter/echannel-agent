@@ -1,0 +1,6 @@
+# 派生与个人草稿不入库
+dashboard.html
+dashboard.tmp
+__pycache__/
+*.pyc
+local/

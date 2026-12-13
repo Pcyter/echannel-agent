@@ -1,0 +1,13 @@
+{
+  "task_card": "task.md",
+  "acceptance": "acceptance.feature",
+  "test_report": "test-report.md",
+  "screenshots": [
+    {
+      "path": "screenshots/01-logfile-evidence.md",
+      "scenario": "启动后日志落盘到项目根 logs/"
+    }
+  ],
+  "commit": "",
+  "final_review": "pending"
+}

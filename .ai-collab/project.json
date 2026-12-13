@@ -1,0 +1,17 @@
+{
+  "name": "echannel-agent",
+  "gate_profile": "M",
+  "roles": {
+    "opus": true,
+    "sol": true,
+    "terra": true,
+    "luna": false
+  },
+  "build_checks": [
+    "mvn -q -DskipTests compile"
+  ],
+  "dev_start": "",
+  "dev_url": "",
+  "generated_by": "ai-collab-bootstrap",
+  "generated_at": "2026-12-12"
+}

@@ -12,7 +12,10 @@ out/
 node_modules/
 dist/
 *.log
+logs/
 .DS_Store
 Thumbs.db
 .env.local
 .workbuddy/
+.claude/*
+!.claude/CLAUDE.md
