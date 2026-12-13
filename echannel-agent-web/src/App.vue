@@ -3,16 +3,22 @@ import { ref } from 'vue'
 import ChatPanel from './components/ChatPanel.vue'
 import StatusPanel from './components/StatusPanel.vue'
 import GatewayView from './views/GatewayView.vue'
+import RequirementsView from './views/RequirementsView.vue'
+import ProjectsView from './views/ProjectsView.vue'
+import DictsView from './views/DictsView.vue'
 
-type ViewName = 'chat' | 'status' | 'gateway'
+type ViewName = 'chat' | 'status' | 'requirements' | 'projects' | 'dicts' | 'gateway'
 
-// S6：顶栏三视图切换，默认对话视图；不引入路由库
+// FE-04~09（ADR-20261213-12）：顶栏扩为多视图切换，默认对话视图；不引入路由库
 const activeView = ref<ViewName>('chat')
 
 const views: Array<{ key: ViewName; label: string; note?: string }> = [
   { key: 'chat', label: '对话' },
   { key: 'status', label: '状态' },
-  { key: 'gateway', label: '网关管理', note: '技术配置' }
+  { key: 'requirements', label: '需求' },
+  { key: 'projects', label: '项目' },
+  { key: 'dicts', label: '字典' },
+  { key: 'gateway', label: '网关', note: '只读' }
 ]
 </script>
 
@@ -51,6 +57,11 @@ const views: Array<{ key: ViewName; label: string; note?: string }> = [
     <main v-else-if="activeView === 'status'" class="layout layout--single">
       <StatusPanel />
     </main>
+
+    <!-- RDMP 业务视图（FE-04~09）：详情抽屉内嵌于需求视图 -->
+    <RequirementsView v-else-if="activeView === 'requirements'" />
+    <ProjectsView v-else-if="activeView === 'projects'" />
+    <DictsView v-else-if="activeView === 'dicts'" />
 
     <GatewayView v-show="activeView === 'gateway'" />
   </div>

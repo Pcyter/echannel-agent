@@ -29,6 +29,16 @@
       "path": "pom.xml",
       "reason": "根 pom 增列 echannel-agent-rdmp module，用户 2026-12-13 放行（同上）",
       "task": "TASK-20261213-rdmp-be01"
+    },
+    {
+      "path": "echannel-agent-web/package.json",
+      "reason": "Q1 已裁决放行 Element Plus 引入（决策记录 11 号，2026-12-13）",
+      "task": "TASK-20261213-rdmp-fe0103"
+    },
+    {
+      "path": "echannel-agent-web/package-lock.json",
+      "reason": "Q1 放行 EP 后的锁文件更新（决策记录 11 号）",
+      "task": "TASK-20261213-rdmp-fe0103"
     }
   ],
   "deny": [
