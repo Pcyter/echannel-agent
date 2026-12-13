@@ -48,3 +48,5 @@ echannel-agent-app/src/main/resources/logback-spring.xml
 | 2026-12-12 | 判档 M | 新增配置文件非纯 bugfix，单模块 2 文件，符合 M 档 | Opus |
 | 2026-12-12 | 日志文件名带端口 | 本地 3 实例同根目录并发，防多进程滚动互踩 | Opus |
 | 2026-12-12 | 相对路径 logs/ + LOG_DIR 环境变量逃生口 | run-local.sh 启动前 cd 到 git 根；IDE 直启工作目录不同时可用 LOG_DIR 覆盖 | Opus |
+| 2026-12-13 | WARN：取证为 .md 日志片段而非图片 | project.json roles.luna=false（无前端），按角色裁剪以日志片段取证 | Terra |
+| 2026-12-13 | WARN 已消除：commit 回填 8fb54e5 | 实现文件（logback-spring.xml + .gitignore）已随会话期配置提交 | Opus |

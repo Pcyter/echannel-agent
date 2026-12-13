@@ -45,16 +45,18 @@ def project_label():
 
 def git_changes():
     """扫描工作区改动。大仓库只取 diff 与未跟踪文件，并加超时防卡死。"""
+    # core.quotepath=off：非 ASCII 文件名（中文文档等）不转八进制引号串，否则白名单 glob 匹配不上（误报 FAIL）
     commands = [
-        ["git", "diff", "--name-only", "HEAD"],
-        ["git", "diff", "--cached", "--name-only", "HEAD"],
-        ["git", "ls-files", "--others", "--exclude-standard"],
+        ["git", "-c", "core.quotepath=off", "diff", "--name-only", "HEAD"],
+        ["git", "-c", "core.quotepath=off", "diff", "--cached", "--name-only", "HEAD"],
+        ["git", "-c", "core.quotepath=off", "ls-files", "--others", "--exclude-standard"],
     ]
     changes = set()
     for cmd in commands:
         try:
             result = subprocess.run(
-                cmd, cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=30
+                cmd, cwd=PROJECT_ROOT, capture_output=True, timeout=30,
+                encoding="utf-8", errors="replace",
             )
         except subprocess.TimeoutExpired:
             print(f"  [WARN] git 命令超时，跳过: {' '.join(cmd[:3])}")

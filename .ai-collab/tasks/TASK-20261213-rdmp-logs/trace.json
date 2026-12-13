@@ -1,0 +1,13 @@
+{
+  "task_card": "task.md",
+  "acceptance": "acceptance.feature",
+  "test_report": "test-report.md",
+  "screenshots": [
+    {
+      "path": "screenshots/01-logfile-evidence.md",
+      "scenario": "rdmp 日志落盘且带 traceId"
+    }
+  ],
+  "commit": "",
+  "final_review": "PASS（门禁全绿，WARN 已记入 task.md 决策日志）"
+}
