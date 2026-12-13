@@ -1,0 +1,44 @@
+package com.nxch.agent.rdmp.web;
+
+import com.mybatisflex.core.query.QueryWrapper;
+import com.nxch.agent.rdmp.entity.ReqHistory;
+import com.nxch.agent.rdmp.mapper.ReqHistoryMapper;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static com.nxch.agent.rdmp.entity.table.ReqHistoryTableDef.REQ_HISTORY;
+
+/**
+ * 变更历史查询（U11/E02）。口径（ADR-20261213-09）：不校验需求 deleted，审计事实独立存在。
+ */
+@RestController
+@RequestMapping("/api/v1/requirements/{id}/history")
+public class HistoryController {
+
+    private final ReqHistoryMapper historyMapper;
+
+    public HistoryController(ReqHistoryMapper historyMapper) {
+        this.historyMapper = historyMapper;
+    }
+
+    public record HistoryView(Long id, String action, String field, String oldValue, String newValue,
+                              String remark, String operator, LocalDateTime createdAt) {
+        static HistoryView from(ReqHistory h) {
+            return new HistoryView(h.getId(), h.getAction(), h.getField(), h.getOldValue(), h.getNewValue(),
+                    h.getRemark(), h.getOperator(), h.getCreatedAt());
+        }
+    }
+
+    @GetMapping
+    public ApiResponse<List<HistoryView>> list(@PathVariable long id) {
+        QueryWrapper qw = QueryWrapper.create()
+                .where(REQ_HISTORY.REQUIREMENT_ID.eq(id))
+                .orderBy(REQ_HISTORY.CREATED_AT.desc(), REQ_HISTORY.ID.desc());
+        return ApiResponse.ok(historyMapper.selectListByQuery(qw).stream().map(HistoryView::from).toList());
+    }
+}
