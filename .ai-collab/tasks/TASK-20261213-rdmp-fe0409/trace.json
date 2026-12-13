@@ -6,12 +6,19 @@
     "shot-requirements-offline.png",
     "shot-projects-offline.png",
     "shot-dicts-offline.png",
-    "shot-create-dialog.png"
+    "shot-create-dialog.png",
+    "shot-debug-dialog.png",
+    "shot-online-requirements.png",
+    "shot-online-requirements-browser.png",
+    "shot-online-created.png",
+    "shot-online-create-fail.png",
+    "shot-online-transitions.png"
   ],
   "scripts": [
     "fe_offline_check.py",
-    "fe_debug_net.py"
+    "fe_debug_net.py",
+    "fe_online_check.py"
   ],
-  "commit": "",
-  "final_review": "pending"
+  "commit": "0b9d5b4",
+  "final_review": "approved"
 }
