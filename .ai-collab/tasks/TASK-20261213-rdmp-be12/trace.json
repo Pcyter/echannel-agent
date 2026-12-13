@@ -3,6 +3,6 @@
   "acceptance": "acceptance.feature",
   "test_report": "test-report.md",
   "screenshots": [],
-  "commit": "",
-  "final_review": "pending"
+  "commit": "49f839a",
+  "final_review": "approved"
 }
