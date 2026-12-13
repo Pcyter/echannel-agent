@@ -10,6 +10,7 @@
     --prefixes A:8,B:19,C:11,D:6,E:6,F:7,G:15,H:6,I:7 \
     --interfaces U:16,O:9 --tasks FE:15,BE:17 --days FE:26.55,BE:32.85 \
     --weeks 8 --stages S0,S1,S2,S3,S4,S5,S6 \
+    --priority-counts P0:30,P2:4 \
     --must-have "13 张表,2027-01-22,59.4" \
     --must-not-have "AI Coding,提效率,v2.0"
 """
@@ -69,6 +70,8 @@ def main():
     ap.add_argument('--days', default='', help='各端人日，如 FE:26.55,BE:32.85')
     ap.add_argument('--weeks', type=int, default=0, help='排期周数')
     ap.add_argument('--stages', default='', help='阶段列表，如 S0,S1,S2')
+    ap.add_argument('--priority-counts', default='',
+                    help='优先级计数断言，如 P0:30,P2:4（从功能矩阵合计行提取）')
     ap.add_argument('--must-have', default='', help='必须出现的口径，逗号分隔')
     ap.add_argument('--must-not-have', default='', help='禁止出现的口径，逗号分隔')
     ap.add_argument('--strict-docs', action='store_true', help='核心文档缺失时判失败')
@@ -118,6 +121,30 @@ def main():
         missing = sorted(expected_ids - found)
         check('功能点 ID 全集完整（%d 项）' % len(expected_ids),
               not missing, '缺失: %s' % (missing if missing else '无'))
+
+    # 1b. 优先级计数（从功能矩阵"合计"行按列位提取：P0/P1/P2）
+    priority_counts = parse_kv(args.priority_counts)
+    if priority_counts:
+        total_row = None
+        for line in matrix.splitlines():
+            if re.match(r'^\|\s*\*{0,2}合计\*{0,2}\s*\|', line):
+                total_row = line
+                break
+        cells = ([c.strip().strip('*').strip() for c in total_row.strip('|').split('|')]
+                 if total_row else [])
+        # 合计行列位：0=分区 1=模块 2=功能点数 3=P0 4=P1 5=P2 6=来源
+        col_idx = {'P0': 3, 'P1': 4, 'P2': 5}
+        for prio, expected in priority_counts.items():
+            idx = col_idx.get(prio.upper())
+            actual = None
+            if idx is not None and idx < len(cells):
+                try:
+                    actual = float(cells[idx])
+                except ValueError:
+                    actual = None
+            check('优先级计数 %s=%d（功能矩阵合计行）' % (prio, expected),
+                  actual is not None and abs(actual - expected) < 0.01,
+                  '实际 %s' % (actual if actual is not None else '未提取到合计行'))
 
     # 2. 接口覆盖
     interfaces = parse_kv(args.interfaces)
