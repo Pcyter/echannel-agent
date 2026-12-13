@@ -106,6 +106,7 @@ CREATE TABLE IF NOT EXISTS t_sys_dict_item (
     sort       INT             NOT NULL DEFAULT 0 COMMENT '排序',
     color      VARCHAR(32)     NULL COMMENT '展示颜色（Element Plus 语义色）',
     status     TINYINT         NOT NULL DEFAULT 1 COMMENT '启用/停用',
+    version    INT             NOT NULL DEFAULT 1 COMMENT '乐观锁（H04）',
     remark     VARCHAR(512)    NULL COMMENT '备注',
     created_by VARCHAR(64)     NULL,
     updated_by VARCHAR(64)     NULL,

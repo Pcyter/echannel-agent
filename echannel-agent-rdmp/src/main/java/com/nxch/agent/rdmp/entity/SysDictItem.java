@@ -1,5 +1,6 @@
 package com.nxch.agent.rdmp.entity;
 
+import com.mybatisflex.annotation.Column;
 import com.mybatisflex.annotation.Id;
 import com.mybatisflex.annotation.KeyType;
 import com.mybatisflex.annotation.Table;
@@ -27,14 +28,19 @@ public class SysDictItem {
 
     private Integer status;
 
+    @Column(version = true)
+    private Integer version;
+
     private String remark;
 
     private String createdBy;
 
     private String updatedBy;
 
+    @Column(onInsertValue = "NOW(3)", onUpdateValue = "NOW(3)")
     private LocalDateTime createdAt;
 
+    @Column(onInsertValue = "NOW(3)", onUpdateValue = "NOW(3)")
     private LocalDateTime updatedAt;
 
     public Long getId() { return id; }
@@ -51,6 +57,8 @@ public class SysDictItem {
     public void setColor(String color) { this.color = color; }
     public Integer getStatus() { return status; }
     public void setStatus(Integer status) { this.status = status; }
+    public Integer getVersion() { return version; }
+    public void setVersion(Integer version) { this.version = version; }
     public String getRemark() { return remark; }
     public void setRemark(String remark) { this.remark = remark; }
     public String getCreatedBy() { return createdBy; }
