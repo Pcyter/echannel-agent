@@ -6,6 +6,7 @@ import com.nxch.agent.rdmp.entity.ReqHistory;
 import com.nxch.agent.rdmp.entity.ReqProject;
 import com.nxch.agent.rdmp.entity.ReqRequirement;
 import com.nxch.agent.rdmp.entity.SysDictItem;
+import com.nxch.agent.rdmp.feign.AgentCallbackService;
 import com.nxch.agent.rdmp.mapper.ReqHistoryMapper;
 import com.nxch.agent.rdmp.mapper.ReqProjectMapper;
 import com.nxch.agent.rdmp.mapper.ReqRequirementMapper;
@@ -40,15 +41,17 @@ public class RequirementService {
     private final ReqHistoryMapper historyMapper;
     private final SysDictItemMapper dictItemMapper;
     private final CodeSeqGenerator codeSeqGenerator;
+    private final AgentCallbackService agentCallbackService;
 
     public RequirementService(ReqProjectMapper projectMapper, ReqRequirementMapper requirementMapper,
                               ReqHistoryMapper historyMapper, SysDictItemMapper dictItemMapper,
-                              CodeSeqGenerator codeSeqGenerator) {
+                              CodeSeqGenerator codeSeqGenerator, AgentCallbackService agentCallbackService) {
         this.projectMapper = projectMapper;
         this.requirementMapper = requirementMapper;
         this.historyMapper = historyMapper;
         this.dictItemMapper = dictItemMapper;
         this.codeSeqGenerator = codeSeqGenerator;
+        this.agentCallbackService = agentCallbackService;
     }
 
     @Transactional
@@ -255,7 +258,13 @@ public class RequirementService {
         h.setRemark(remark);
         h.setOperator(operator());
         historyMapper.insert(h);
-        return get(id);
+
+        ReqRequirement updated = get(id);
+        // V1.3 FR-03-06：审批通过（REVIEWING→SCHEDULED）后异步回调 app，失败降级不阻塞
+        if ("approve".equals(actionCode)) {
+            agentCallbackService.onApprovedAfterCommit(updated, operator());
+        }
+        return updated;
     }
 
     /** CREATE 留痕：只记 action + operator（字段级 diff 从 UPDATE 开始，E01）。 */

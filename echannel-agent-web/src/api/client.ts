@@ -1,3 +1,4 @@
+import { gatewayUrl } from '../gateway/config'
 import type {
   ApiResponse,
   ApprovalView,
@@ -6,7 +7,8 @@ import type {
   ToolInfo
 } from '../types'
 
-const BASE = import.meta.env.VITE_API_BASE ?? '/api/v1'
+// V1.4：Agent 控制台请求固定经后端网关（/api/agent 前缀，网关剥离后转发到 :8081）
+const BASE = gatewayUrl((import.meta.env.VITE_API_BASE as string) ?? '/api/agent/api/v1')
 
 function newTraceId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {

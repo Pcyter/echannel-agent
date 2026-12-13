@@ -1,7 +1,7 @@
 import { reactive } from 'vue'
-import { useRoutes } from './routes'
+import { fetchGatewayHealth } from '../api/gateway'
 
-export type HealthState = 'unknown' | 'checking' | 'up' | 'down'
+export type HealthState = 'unknown' | 'up' | 'down'
 
 export interface TargetHealth {
   state: HealthState
@@ -12,41 +12,42 @@ export interface TargetHealth {
 
 const PROBE_INTERVAL_MS = 30_000
 
+/** key = 网关目标 id（rdmp / agent），值 = 网关服务端探测结果 */
 const state = reactive<Record<string, TargetHealth>>({})
 
-function record(target: string, health: TargetHealth): void {
-  state[target] = health
+function record(id: string, health: TargetHealth): void {
+  state[id] = health
 }
 
-/** G03：探活单个目标（探活失败不重试，30s 自然周期） */
-export async function probe(target: string): Promise<void> {
-  record(target, { state: 'checking', checkedAt: Date.now(), detail: '' })
+/**
+ * V1.4：探活完全在服务端（网关 30s 轮询各上游 /actuator/health），
+ * 前端只读网关聚合结果，浏览器不再直连上游——跨域问题随之消失。
+ */
+async function probeViaGateway(): Promise<void> {
   try {
-    const resp = await fetch(`${target}/actuator/health`, {
-      method: 'GET',
-      // 探活无需 cookie；带 cache-busting 避免中间层缓存
-      credentials: 'omit',
-      cache: 'no-store'
-    })
-    if (!resp.ok) {
-      record(target, { state: 'down', checkedAt: Date.now(), detail: `HTTP ${resp.status}` })
-      return
+    const targets = await fetchGatewayHealth()
+    for (const t of targets) {
+      record(t.id, {
+        state: t.status === 'UP' ? 'up' : t.status === 'UNKNOWN' ? 'unknown' : 'down',
+        checkedAt: Date.parse(t.checkedAt) || Date.now(),
+        detail: t.detail || t.status
+      })
     }
-    const body = (await resp.json().catch(() => null)) as { status?: string } | null
-    const status = body?.status
-    if (status === 'UP') {
-      record(target, { state: 'up', checkedAt: Date.now(), detail: 'UP' })
-    } else {
-      record(target, { state: 'down', checkedAt: Date.now(), detail: status ? `status=${status}` : '响应无 status 字段' })
+  } catch (err) {
+    // 网关自身不可达：已登记的目标统一标 down，避免误判在线
+    for (const id of Object.keys(state)) {
+      record(id, {
+        state: 'down',
+        checkedAt: Date.now(),
+        detail: err instanceof Error ? err.message : '网关不可达'
+      })
     }
-  } catch {
-    record(target, { state: 'down', checkedAt: Date.now(), detail: '连接失败' })
   }
 }
 
-async function probeAll(): Promise<void> {
-  const targets = Array.from(new Set(useRoutes().routes.map(r => r.target)))
-  await Promise.all(targets.map(t => probe(t)))
+/** 触发一次刷新（不叠加定时器） */
+export async function probe(): Promise<void> {
+  await probeViaGateway()
 }
 
 let timer: ReturnType<typeof setInterval> | null = null
@@ -54,8 +55,8 @@ let timer: ReturnType<typeof setInterval> | null = null
 /** 启动 30s 轮询；重复调用不叠加定时器 */
 export function startProbing(): void {
   if (timer !== null) return
-  void probeAll()
-  timer = setInterval(() => void probeAll(), PROBE_INTERVAL_MS)
+  void probeViaGateway()
+  timer = setInterval(() => void probeViaGateway(), PROBE_INTERVAL_MS)
 }
 
 export function stopProbing(): void {

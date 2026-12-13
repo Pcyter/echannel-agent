@@ -16,10 +16,23 @@ spring:
       # R2：MySQL 不可用时应用不崩，连接首次使用时才建立
       initialization-fail-timeout: -1
       connection-timeout: 3000
+  # V1.3 FR-03-06：审批回调 app 的 Feign 超时（connect 1s / read 3s，绝不拖慢审批）
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 1000
+            read-timeout: 3000
 
 mybatis-flex:
   configuration:
     map-underscore-to-camel-case: true
+
+# V1.3 FR-03-06：审批通过回调 app（单向运行时调用，失败降级不阻塞）
+agent:
+  app:
+    base-url: ${AGENT_APP_BASE_URL:http://localhost:8081}
 
 management:
   endpoints:

@@ -1,4 +1,4 @@
-import { resolve } from '../gateway/routes'
+import { gatewayUrl } from '../gateway/config'
 
 export class ApiError extends Error {
   code: number
@@ -37,17 +37,13 @@ function newTraceId(): string {
 }
 
 /**
- * G05：统一请求入口。
- * - 经网关路由表（最长前缀匹配）解析目标绝对地址直连
+ * G05：统一请求入口（V1.4：固定走后端网关）。
+ * - 所有 /api/** 请求交由后端网关按前缀剥离并转发，前端不再做前缀匹配
  * - 自动注入 X-Trace-Id（有则透传，无则 UUID）与 X-User-Id（缺省 anonymous）
  * - 响应 {code,message,data,traceId} 解包：code==0 返回 data，否则抛 ApiError
  */
 export async function http<T>(path: string, options: HttpOptions = {}): Promise<T> {
-  const route = resolve(path)
-  if (!route) {
-    throw new ApiError(-1, `网关无匹配路由：${path}（请在网关管理页配置前缀）`)
-  }
-  const url = `${route.target}${path}`
+  const url = gatewayUrl(path)
 
   const traceId = options.traceId ?? newTraceId()
   const userId = options.userId ?? 'anonymous'
@@ -74,7 +70,7 @@ export async function http<T>(path: string, options: HttpOptions = {}): Promise<
   } catch (err) {
     throw new ApiError(
       -1,
-      `上游离线，请求可能失败（${route.prefix} → ${route.target}）：${
+      `网关请求失败（${path} → ${url}）：${
         err instanceof Error ? err.message : String(err)
       }`,
       traceId

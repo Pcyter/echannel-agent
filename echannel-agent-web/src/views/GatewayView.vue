@@ -1,83 +1,57 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { addRoute, removeRoute, updateTarget, useRoutes } from '../gateway/routes'
-import { probe, startProbing, useHealth, type HealthState } from '../gateway/health'
+import { onMounted, onUnmounted, ref } from 'vue'
+import { listGatewayRoutes, type GatewayRouteView } from '../api/gateway'
+import { probe, startProbing, stopProbing, useHealth, type HealthState } from '../gateway/health'
 
-const routes = useRoutes()
+/**
+ * 网关状态页（V1.4，只读）。
+ * 路由表与探活均由后端网关 echannel-agent-gateway(:8080) 负责，
+ * 前端不再提供路由增删改与直连探活。
+ */
+const routes = ref<GatewayRouteView[]>([])
+const loadError = ref('')
+const loading = ref(false)
 const health = useHealth()
 
-onMounted(() => {
+async function loadRoutes(): Promise<void> {
+  loading.value = true
+  try {
+    routes.value = await listGatewayRoutes()
+    loadError.value = ''
+  } catch (err) {
+    routes.value = []
+    loadError.value = err instanceof Error ? err.message : '网关路由表读取失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(async () => {
+  await loadRoutes()
   startProbing()
 })
 
-const dialogVisible = ref(false)
-const form = reactive({ prefix: '', target: '' })
-const editing = reactive({ id: '', target: '' })
-const editVisible = ref(false)
+onUnmounted(() => {
+  stopProbing()
+})
 
-function openAdd(): void {
-  form.prefix = ''
-  form.target = ''
-  dialogVisible.value = true
+function healthStateOf(id: string): HealthState {
+  return health[id]?.state ?? 'unknown'
 }
 
-function submitAdd(): void {
-  const err = addRoute(form.prefix, form.target)
-  if (err) {
-    ElMessage.error(err.message)
-    return
-  }
-  dialogVisible.value = false
-  ElMessage.success('路由已新增')
-}
-
-function openEdit(id: string, target: string): void {
-  editing.id = id
-  editing.target = target
-  editVisible.value = true
-}
-
-function submitEdit(): void {
-  const err = updateTarget(editing.id, editing.target)
-  if (err) {
-    ElMessage.error(err.message)
-    return
-  }
-  editVisible.value = false
-  ElMessage.success('地址已更新')
-  const updated = routes.routes.find(r => r.id === editing.id)
-  if (updated) void probe(updated.target)
-}
-
-async function confirmRemove(id: string, prefix: string): Promise<void> {
-  try {
-    await ElMessageBox.confirm(`确认删除路由 ${prefix}？`, '删除确认', { type: 'warning' })
-  } catch {
-    return
-  }
-  const err = removeRoute(id)
-  if (err) {
-    ElMessage.warning(err.message)
-    return
-  }
-  ElMessage.success('路由已删除')
-}
-
-function healthStateOf(target: string): HealthState {
-  return health[target]?.state ?? 'unknown'
+function checkedAtOf(id: string): string {
+  const ts = health[id]?.checkedAt
+  return ts ? new Date(ts).toLocaleString() : '-'
 }
 
 const healthText: Record<HealthState, string> = {
   unknown: '未知',
-  checking: '探测中',
   up: '在线 (UP)',
-  down: '上游离线，请求可能失败'
+  down: '离线 (DOWN)'
 }
 
-const healthTagType: Record<HealthState, 'info' | 'warning' | 'success' | 'danger'> = {
+const healthTagType: Record<HealthState, 'info' | 'success' | 'danger'> = {
   unknown: 'info',
-  checking: 'warning',
   up: 'success',
   down: 'danger'
 }
@@ -87,65 +61,40 @@ const healthTagType: Record<HealthState, 'info' | 'warning' | 'success' | 'dange
   <div class="gateway-view">
     <div class="gateway-view__head">
       <div>
-        <h2>网关管理（技术配置）</h2>
-        <p class="muted">前缀路由表：最长前缀匹配；预置路由不可删除，仅地址可修改；每 30s 探活一次。</p>
+        <h2>网关状态（技术设施，只读）</h2>
+        <p class="muted">
+          路由与探活由后端网关 echannel-agent-gateway(:8080) 统一管理，服务端 yml 为唯一来源；
+          前端不再维护路由表，仅展示网关实时状态（每 30s 刷新一次）。
+        </p>
       </div>
-      <el-button type="primary" @click="openAdd">新增路由</el-button>
+      <el-button :loading="loading" @click="loadRoutes(); probe()">刷新</el-button>
     </div>
 
-    <el-table :data="routes.routes" border stripe>
-      <el-table-column prop="prefix" label="前缀" min-width="160" />
-      <el-table-column prop="target" label="目标地址" min-width="220" />
-      <el-table-column label="类型" width="90">
+    <el-alert
+      v-if="loadError"
+      type="error"
+      show-icon
+      :closable="false"
+      title="网关不可达"
+      :description="`${loadError}（请确认 echannel-agent-gateway :8080 已启动）`"
+      style="margin-bottom: 12px"
+    />
+
+    <el-table :data="routes" border stripe v-loading="loading">
+      <el-table-column prop="name" label="服务" min-width="140" />
+      <el-table-column prop="prefix" label="路由前缀" min-width="140" />
+      <el-table-column prop="target" label="上游地址" min-width="200" />
+      <el-table-column label="探活状态" min-width="120">
         <template #default="{ row }">
-          <el-tag :type="row.builtin ? 'primary' : 'info'" effect="plain">
-            {{ row.builtin ? '预置' : '自定义' }}
+          <el-tag :type="healthTagType[healthStateOf(row.id)]" effect="dark">
+            {{ healthText[healthStateOf(row.id)] }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="探活状态" min-width="200">
-        <template #default="{ row }">
-          <el-tag :type="healthTagType[healthStateOf(row.target)]" effect="dark">
-            {{ healthText[healthStateOf(row.target)] }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" width="160" fixed="right">
-        <template #default="{ row }">
-          <el-button size="small" @click="openEdit(row.id, row.target)">改地址</el-button>
-          <el-button size="small" type="danger" :disabled="row.builtin" @click="confirmRemove(row.id, row.prefix)">
-            删除
-          </el-button>
-        </template>
+      <el-table-column label="最近探测时间" min-width="170">
+        <template #default="{ row }">{{ checkedAtOf(row.id) }}</template>
       </el-table-column>
     </el-table>
-
-    <el-dialog v-model="dialogVisible" title="新增路由" width="480px">
-      <el-form label-width="80px">
-        <el-form-item label="前缀">
-          <el-input v-model="form.prefix" placeholder="/api/rdmp/api/v2" />
-        </el-form-item>
-        <el-form-item label="目标地址">
-          <el-input v-model="form.target" placeholder="http://localhost:8085" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitAdd">确定</el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog v-model="editVisible" title="修改目标地址" width="480px">
-      <el-form label-width="80px">
-        <el-form-item label="目标地址">
-          <el-input v-model="editing.target" placeholder="http://localhost:8084" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="editVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitEdit">确定</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 

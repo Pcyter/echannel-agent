@@ -1,0 +1,60 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: echannel-agent-gateway
+  main:
+    web-application-type: servlet
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          # G01：路由表。D3 已定 yml 起步，预置路由只读（G02 管理页只读展示）
+          routes:
+            - id: rdmp
+              uri: http://localhost:8084
+              predicates:
+                - Path=/api/rdmp/**
+              filters:
+                # /api/rdmp/api/v1/requirements -> /api/v1/requirements（剥 /api + /rdmp 两段）
+                - StripPrefix=2
+                # 去除上游自带的 CORS 头，避免与网关 CORS 叠加成两份导致浏览器判失败
+                - RemoveResponseHeader=Access-Control-Allow-Origin
+                - RemoveResponseHeader=Access-Control-Allow-Credentials
+            - id: agent
+              uri: http://localhost:8081
+              predicates:
+                - Path=/api/agent/**
+              filters:
+                - StripPrefix=2
+                - RemoveResponseHeader=Access-Control-Allow-Origin
+                - RemoveResponseHeader=Access-Control-Allow-Credentials
+
+# 探活目标（G03）：HealthProbeService 读取并 30s 轮询
+gateway:
+  probes:
+    - id: rdmp
+      name: 需求平台管理
+      uri: http://localhost:8084
+      prefix: /api/rdmp
+    - id: agent
+      name: 智能对话 Agent
+      uri: http://localhost:8081
+      prefix: /api/agent
+  health:
+    interval-ms: 30000
+    timeout-ms: 2000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    com.nxch.agent.gateway: INFO
