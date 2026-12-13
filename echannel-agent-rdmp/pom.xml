@@ -34,6 +34,11 @@
             <artifactId>mybatis-flex-spring-boot4-starter</artifactId>
             <version>1.11.8</version>
         </dependency>
+        <!-- starter 对 spring-boot-jdbc 声明为 optional，需自带才有 DataSource/Hikari 装配 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jdbc</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.mysql</groupId>
             <artifactId>mysql-connector-j</artifactId>

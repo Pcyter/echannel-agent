@@ -1,5 +1,7 @@
 package com.nxch.agent.rdmp.trace;
 
+import org.slf4j.MDC;
+
 /**
  * 链路上下文（rdmp 自持同构实现，与 app/core 的 TraceContext 无代码共享）。
  * 语义：traceId 链路追踪、userId 操作人（无鉴权内网软约束，可伪造已在文档声明）。
@@ -15,6 +17,7 @@ public final class TraceContext {
     public static void set(String traceId, String userId) {
         TRACE_ID.set(traceId);
         USER_ID.set(userId);
+        MDC.put("traceId", traceId);
     }
 
     public static String traceId() {
@@ -34,5 +37,6 @@ public final class TraceContext {
     public static void clear() {
         TRACE_ID.remove();
         USER_ID.remove();
+        MDC.remove("traceId");
     }
 }
