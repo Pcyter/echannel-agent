@@ -8,6 +8,6 @@
       "scenario": "rdmp 日志落盘且带 traceId"
     }
   ],
-  "commit": "",
+  "commit": "2d157c1",
   "final_review": "PASS（门禁全绿，WARN 已记入 task.md 决策日志）"
 }

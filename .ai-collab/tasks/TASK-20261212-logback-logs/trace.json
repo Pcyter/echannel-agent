@@ -8,6 +8,6 @@
       "scenario": "启动后日志落盘到项目根 logs/"
     }
   ],
-  "commit": "8fb54e5",
+  "commit": "8fb54e5 + 2d157c1（验收产物）",
   "final_review": "PASS（门禁全绿，WARN 已记入 task.md 决策日志）"
 }

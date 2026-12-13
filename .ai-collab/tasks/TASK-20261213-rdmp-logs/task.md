@@ -51,3 +51,4 @@ echannel-agent-rdmp/src/main/java/com/nxch/agent/rdmp/trace/TraceContext.java
 | 2026-12-13 | WARN：取证为 .md 日志片段而非图片 | roles.luna=false（无前端），按角色裁剪以日志片段取证 | Terra |
 | 2026-12-13 | WARN：commit 暂空 | 待与 BE-02 会话错峰提交后回填（避免混入其在途改动） | Opus |
 | 2026-12-13 | 整包 mvn 编译被 BE-02 在途代码阻断，采用 javac 定向编译验证 | ProjectService.java:75 编译错误属 BE-02 未完成代码，非本任务改动；BE-02 完成后整包编译自动覆盖 | Terra |
+| 2026-12-13 | TraceContext.java 已随 BE-02 的 10a4a6c 入库（并发会话卷入）；其余文件提交 2d157c1 | 两会话共享工作区，文件级归属以决策日志为准 | Opus |
