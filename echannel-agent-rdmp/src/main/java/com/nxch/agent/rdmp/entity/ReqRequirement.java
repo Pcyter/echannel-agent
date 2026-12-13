@@ -41,6 +41,7 @@ public class ReqRequirement {
 
     private LocalDate acceptDate;
 
+    @Column(version = true)
     private Integer version;
 
     private String createdBy;

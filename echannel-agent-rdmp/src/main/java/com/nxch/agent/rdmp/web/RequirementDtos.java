@@ -34,6 +34,35 @@ public final class RequirementDtos {
             LocalDate expectDate) {
     }
 
+    public record UpdateRequirementRequest(
+            @NotNull(message = "version 不能为空")
+            Integer version,
+            @Size(max = 200, message = "标题长度≤200")
+            String title,
+            String description,
+            @Size(max = 32, message = "类型编码长度≤32")
+            String type,
+            @Size(max = 16, message = "优先级编码长度≤16")
+            String priority,
+            @Size(max = 64, message = "负责人长度≤64")
+            String owner,
+            @Size(max = 64, message = "审批人长度≤64")
+            String reviewer,
+            LocalDate expectDate) {
+    }
+
+    public record PageResult<T>(long total, int page, int size, java.util.List<T> records) {
+    }
+
+    /** B04：code + 字典 label/color（停用/缺失回退 code，BR-14）。 */
+    public record RequirementDetail(
+            RequirementView requirement,
+            LabelColor type, LabelColor priority, LabelColor status) {
+
+        public record LabelColor(String code, String label, String color) {
+        }
+    }
+
     public record RequirementView(
             Long id,
             String reqCode,
