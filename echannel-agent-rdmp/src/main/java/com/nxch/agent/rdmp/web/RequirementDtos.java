@@ -51,6 +51,15 @@ public final class RequirementDtos {
             LocalDate expectDate) {
     }
 
+    public record TransitionRequest(
+            @NotBlank(message = "action 不能为空")
+            String action,
+            @Size(max = 512, message = "备注长度≤512")
+            String remark,
+            @NotNull(message = "version 不能为空")
+            Integer version) {
+    }
+
     public record PageResult<T>(long total, int page, int size, java.util.List<T> records) {
     }
 

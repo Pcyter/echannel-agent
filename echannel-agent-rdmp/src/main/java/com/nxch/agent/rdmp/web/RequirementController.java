@@ -8,6 +8,7 @@ import com.nxch.agent.rdmp.web.RequirementDtos.CreateRequirementRequest;
 import com.nxch.agent.rdmp.web.RequirementDtos.PageResult;
 import com.nxch.agent.rdmp.web.RequirementDtos.RequirementDetail;
 import com.nxch.agent.rdmp.web.RequirementDtos.RequirementView;
+import com.nxch.agent.rdmp.web.RequirementDtos.TransitionRequest;
 import com.nxch.agent.rdmp.web.RequirementDtos.UpdateRequirementRequest;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -70,6 +71,13 @@ public class RequirementController {
     public ApiResponse<RequirementView> update(@PathVariable long id, @Valid @RequestBody UpdateRequirementRequest req) {
         ReqRequirement r = requirementService.update(id, req.version(), req.title(), req.description(),
                 req.type(), req.priority(), req.owner(), req.reviewer(), req.expectDate());
+        return ApiResponse.ok(RequirementView.from(r));
+    }
+
+    /** U09 状态流转（C01-C05：动作校验/归档拦截/审批软约束/乐观锁/TRANSITION 留痕） */
+    @PostMapping("/{id}/transitions")
+    public ApiResponse<RequirementView> transition(@PathVariable long id, @Valid @RequestBody TransitionRequest req) {
+        ReqRequirement r = requirementService.transition(id, req.action(), req.remark(), req.version());
         return ApiResponse.ok(RequirementView.from(r));
     }
 

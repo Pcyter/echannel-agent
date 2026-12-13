@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -204,6 +205,57 @@ public class RequirementService {
 
     private static boolean notBlank(String s) {
         return s != null && !s.isBlank();
+    }
+
+    /** C01-C05 流转：校验链 1001→1002(终态)→1003→1002(动作/起始)→1008→1005，同事务写 TRANSITION 历史。 */
+    @Transactional
+    public ReqRequirement transition(long id, String actionCode, String remark, Integer version) {
+        ReqRequirement r = get(id);                                            // 1001
+        if (TransitionAction.TERMINAL.contains(r.getStatus())) {
+            throw new BizException(1002, "终态需求不可流转");
+        }
+        ReqProject project = projectMapper.selectOneById(r.getProjectId());
+        if (project == null || project.getStatus() == null || project.getStatus() != 1) {
+            throw new BizException(1003, "项目已归档，禁止流转");                 // 1003
+        }
+        TransitionAction action = TransitionAction.of(actionCode);
+        if (action == null || !action.allowsFrom(r.getStatus())) {
+            throw new BizException(1002, "非法流转动作: " + actionCode + "（当前 " + r.getStatus() + "）");
+        }
+        if (action.reviewerOnly()) {                                           // 1008：R-A 软约束
+            String reviewer = r.getReviewer();
+            String operator = operator();
+            boolean allowed = reviewer != null && !reviewer.isBlank()
+                    ? reviewer.equals(operator)
+                    : !operator.equals(r.getReporter());                       // 空兜底：防自审
+            if (!allowed) {
+                throw new BizException(1008, "仅审批人可执行");
+            }
+        }
+        if (version == null || !version.equals(r.getVersion())) {
+            throw new BizException(1005, "数据已被他人修改，请刷新");            // 1005
+        }
+
+        String oldStatus = r.getStatus();
+        r.setStatus(action.toStatus());
+        if (action.writesAcceptDate()) {
+            r.setAcceptDate(LocalDate.now(ZoneId.of("Asia/Shanghai")));
+        }
+        r.setUpdatedBy(operator());
+        int rows = requirementMapper.update(r);                                // version 注解自动乐观锁
+        if (rows == 0) {
+            throw new BizException(1005, "数据已被他人修改，请刷新");
+        }
+        ReqHistory h = new ReqHistory();
+        h.setRequirementId(id);
+        h.setAction("TRANSITION");
+        h.setField("status");
+        h.setOldValue(oldStatus);
+        h.setNewValue(action.toStatus());
+        h.setRemark(remark);
+        h.setOperator(operator());
+        historyMapper.insert(h);
+        return get(id);
     }
 
     /** CREATE 留痕：只记 action + operator（字段级 diff 从 UPDATE 开始，E01）。 */
