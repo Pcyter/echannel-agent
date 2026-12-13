@@ -1,0 +1,34 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: echannel-agent-rdmp
+  jackson:
+    time-zone: Asia/Shanghai
+    date-format: yyyy-MM-dd HH:mm:ss.SSS
+  datasource:
+    url: ${RDMP_DB_URL:jdbc:mysql://localhost:3306/echannel_rdmp?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
+    username: ${RDMP_DB_USER:root}
+    password: ${RDMP_DB_PASSWORD:}
+    hikari:
+      # R2：MySQL 不可用时应用不崩，连接首次使用时才建立
+      initialization-fail-timeout: -1
+      connection-timeout: 3000
+
+mybatis-flex:
+  configuration:
+    map-underscore-to-camel-case: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when_authorized
+
+logging:
+  level:
+    root: info

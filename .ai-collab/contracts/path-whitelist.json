@@ -16,7 +16,20 @@
     "echannel-agent-model/**/*",
     "echannel-agent-tools/**/*",
     "echannel-agent-web/**/*",
+    "echannel-agent-rdmp/**/*",
     "scripts/**/*"
+  ],
+  "exceptions": [
+    {
+      "path": "echannel-agent-rdmp/pom.xml",
+      "reason": "RDMP 新模块构建配置，用户 2026-12-13 放行（TASK-20261213-rdmp-be01 决策日志）",
+      "task": "TASK-20261213-rdmp-be01"
+    },
+    {
+      "path": "pom.xml",
+      "reason": "根 pom 增列 echannel-agent-rdmp module，用户 2026-12-13 放行（同上）",
+      "task": "TASK-20261213-rdmp-be01"
+    }
   ],
   "deny": [
     "**/package.json",

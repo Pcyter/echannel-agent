@@ -122,6 +122,13 @@ def main():
         # git diff / ls-files 均返回相对 git 根的路径，无需剥离前缀
         rel = raw
 
+        # deny 例外：经人工确认的 deny 命中，按 WARN 放行并要求记入决策日志
+        exc = next((e for e in cfg.get("exceptions", []) if e.get("path") == rel), None)
+        if exc:
+            print(f"  [WARN] {rel} -> deny 例外放行: {exc.get('reason', '无理由')}（{exc.get('task', '无任务')}）")
+            warned += 1
+            continue
+
         hit = first_match(rel, deny)
         if hit:
             reason = deny_reason.get(hit, "deny 列表命中")

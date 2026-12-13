@@ -16,6 +16,7 @@
         <module>echannel-agent-model</module>
         <module>echannel-agent-tools</module>
         <module>echannel-agent-app</module>
+        <module>echannel-agent-rdmp</module>
     </modules>
 
     <properties>
