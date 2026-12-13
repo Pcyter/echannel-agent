@@ -1,0 +1,7 @@
+# agnes 通道（Anthropic Messages 协议，端点 https://api.agnes-ai.cn/v1）
+# 启动：java -jar echannel-agent-app/target/echannel-agent.jar --spring.profiles.active=agnes
+# 密钥：AGNES_API_KEY 环境变量（不入库）；可选 AGNES_BASE_URL / AGNES_MODEL
+agent:
+  env: beta
+  model:
+    provider: agnes
