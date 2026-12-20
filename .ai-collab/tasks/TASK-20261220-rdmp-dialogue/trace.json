@@ -1,0 +1,28 @@
+{
+  "task_card": "task.md",
+  "adr": "adr.md",
+  "api_contract": "api-contract.md",
+  "acceptance": "acceptance.feature",
+  "sol_report": "sol-report.md",
+  "test_report": "test-report.md",
+  "screenshots": [
+    {
+      "path": "evidence/query-response.json",
+      "scenario": "S5/S9 对话查询真实响应",
+      "status": "PASS"
+    },
+    {
+      "path": "evidence/create-response.json",
+      "scenario": "S1 对话新增真实响应",
+      "status": "PASS"
+    },
+    {
+      "path": "evidence/approve-response.json",
+      "scenario": "S3 对话审批真实响应",
+      "status": "PASS"
+    }
+  ],
+  "commit": "",
+  "final_review": "passed",
+  "_note": "screenshots 为 JSON 证据（非图片），已声明 status=PASS 供看板取证判定；commit 待用户提交后回填。"
+}
