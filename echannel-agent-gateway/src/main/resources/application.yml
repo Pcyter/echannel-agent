@@ -4,6 +4,9 @@ server:
 spring:
   application:
     name: echannel-agent-gateway
+  # 共享配置（echannel-agent-config）：日志格式已抽到 config 模块；路由/探活为本服务专有
+  config:
+    import: classpath:config/logging.yml
   main:
     web-application-type: servlet
   cloud:

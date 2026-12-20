@@ -1,41 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  rdmp 模块日志落盘：与 echannel-agent-app 同构。
-  文件写入项目根目录 logs/（相对工作目录）；文件名带端口，避免与 app 各实例（8081-8083）互踩。
-  可用环境变量 LOG_DIR 覆盖日志目录。
+  日志薄壳：公共 appender（CONSOLE + 滚动 FILE）见 classpath:config/logback-common.xml（echannel-agent-config）。
+  此处仅声明服务专有参数：默认端口 8084、文件名前缀 echannel-agent-rdmp。
+  日志级别由 application.yml 的 logging.level.* 注入，不在此重复声明。
 -->
 <configuration>
     <springProperty scope="context" name="serverPort" source="server.port" defaultValue="8084"/>
-    <property name="LOG_DIR" value="${LOG_DIR:-logs}"/>
-    <property name="FILE_LOG_PATTERN"
-              value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{traceId}] %logger{36} - %msg%n"/>
-
-    <!-- 控制台：pattern 交给 Spring（application.yml 的 logging.pattern.console 可覆盖），默认值兜底 -->
-    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
-        <encoder>
-            <pattern>${CONSOLE_LOG_PATTERN:-%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{traceId}] %logger{36} - %msg%n}</pattern>
-            <charset>UTF-8</charset>
-        </encoder>
-    </appender>
-
-    <!-- 文件：按天 + 按大小滚动，历史压缩 .gz，保留 14 天 / 总量 1GB -->
-    <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
-        <file>${LOG_DIR}/echannel-agent-rdmp-${serverPort}.log</file>
-        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
-            <fileNamePattern>${LOG_DIR}/echannel-agent-rdmp-${serverPort}.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
-            <maxFileSize>50MB</maxFileSize>
-            <maxHistory>14</maxHistory>
-            <totalSizeCap>1GB</totalSizeCap>
-        </rollingPolicy>
-        <encoder>
-            <pattern>${FILE_LOG_PATTERN}</pattern>
-            <charset>UTF-8</charset>
-        </encoder>
-    </appender>
-
-    <!-- 级别由 application.yml 的 logging.level.* 注入，此处不重复声明 -->
-    <root level="INFO">
-        <appender-ref ref="CONSOLE"/>
-        <appender-ref ref="FILE"/>
-    </root>
+    <property name="LOG_FILE_BASE" value="echannel-agent-rdmp"/>
+    <include resource="config/logback-common.xml"/>
 </configuration>

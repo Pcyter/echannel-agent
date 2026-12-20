@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  gateway 日志薄壳：仅注册脱敏 converter + 控制台输出（保持原有"只控制台、不落盘"行为）。
+  日志格式由 config/logging.yml 的 logging.pattern.console 注入（含 %mask）。
+-->
+<configuration>
+    <conversionRule conversionWord="mask" class="com.nxch.agent.config.log.MaskingMessageConverter"/>
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>${CONSOLE_LOG_PATTERN:-%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{traceId}] %logger{36} - %mask%n}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>

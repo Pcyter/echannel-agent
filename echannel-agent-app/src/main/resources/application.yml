@@ -5,14 +5,13 @@ server:
 spring:
   application:
     name: echannel-agent
+  # 共享配置（echannel-agent-config）：日志格式 + Redis 参数已抽到 config 模块
+  config:
+    import:
+      - classpath:config/logging.yml
+      - classpath:config/redis.yml
   profiles:
     active: newland
-  data:
-    redis:
-      host: ${REDIS_HOST:127.0.0.1}
-      port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:}
-      timeout: 2s
   threads:
     virtual:
       enabled: true
@@ -73,5 +72,5 @@ logging:
     root: INFO
     com.nxch.agent: DEBUG
     AUDIT: INFO
-  pattern:
-    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{traceId}] %logger{36} - %msg%n"
+  # pattern.console 已上移至 config/logging.yml（三服务统一，优先级高于本文件）
+

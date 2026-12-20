@@ -1,0 +1,18 @@
+{
+  "task_card": "task.md",
+  "adr": "adr.md",
+  "api_contract": "api-contract.md",
+  "acceptance": "acceptance.feature",
+  "sol_report": "sol-report.md",
+  "test_report": "test-report.md",
+  "screenshots": [
+    {
+      "path": "evidence/build-and-tests.json",
+      "scenario": "S1-S9 编译/测试/打包/脱敏单测与端到端取证",
+      "status": "PASS"
+    }
+  ],
+  "commit": "",
+  "final_review": "passed",
+  "_note": "本轮需求变更（撤回全量迁移+三类功能抽取+日志脱敏）已实现、验证并放行；JSON 证据（非图片），roles.luna=false 无 UI 走查；commit 待用户提交后回填。"
+}

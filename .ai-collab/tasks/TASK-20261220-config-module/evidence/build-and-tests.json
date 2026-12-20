@@ -1,0 +1,81 @@
+{
+  "task": "TASK-20261220-config-module",
+  "captured_at": "2026-12-20",
+  "scope": "撤回上轮全量迁移；仅抽取 db/redis/log 三类功能配置；日志 INFO/WARN/ERROR 脱敏、DEBUG 不变",
+  "maven_compile": {
+    "command": "mvn -q -DskipTests compile",
+    "exit": 0,
+    "result": "PASS"
+  },
+  "maven_test": {
+    "command": "mvn -q test",
+    "exit": 0,
+    "totals": {"tests": 77, "errors": 0, "skipped": 0, "failures": 0},
+    "result": "PASS"
+  },
+  "config_jar": {
+    "command": "mvn -q -pl echannel-agent-config clean package && jar tf ...",
+    "exit": 0,
+    "entries": [
+      "config/datasource.yml",
+      "config/redis.yml",
+      "config/logging.yml",
+      "config/logback-common.xml",
+      "com/nxch/agent/config/log/LogMasker.class",
+      "com/nxch/agent/config/log/MaskingMessageConverter.class"
+    ],
+    "orphan_dirs_present": false,
+    "root_application_yml_present": false,
+    "result": "PASS"
+  },
+  "masking_unit_tests": {
+    "LogMaskerTest": {"tests": 7, "result": "PASS", "coverage": "身份证/手机/座机/带标签姓名/地址/号码/纯文本"},
+    "MaskingMessageConverterTest": {"tests": 5, "result": "PASS", "coverage": "DEBUG/TRACE 原文；INFO/WARN/ERROR 脱敏"}
+  },
+  "masking_e2e": {
+    "method": "独立 java 程序，classpath 含 config target/classes + logback jar，以 logback-common.xml 为配置",
+    "info_line": "INFO 姓名：张** 手机 138****5678 身份证 640*************34",
+    "debug_line": "DEBUG 姓名：张三丰 手机 13812345678 身份证 640102199001011234",
+    "assertions": {
+      "info_masked": true,
+      "debug_unchanged": true,
+      "conversion_rule_registered": true
+    },
+    "result": "PASS"
+  },
+  "rollback_verified": {
+    "application_yml_back_in_services": true,
+    "config_service_dirs_removed": true,
+    "probe_tests_removed": true,
+    "result": "PASS"
+  },
+  "runtime_verification": {
+    "restart": "mvn -q -DskipTests package 后 scripts/demo-up.sh up local --web",
+    "services": {
+      "gateway_8080": "UP",
+      "app_8081": "UP",
+      "rdmp_8084": "UP",
+      "web_5173": "HTTP 200"
+    },
+    "gateway_probes": "rdmp=UP, agent=UP",
+    "business_smoke": "经网关查询需求返回 total=19，与 UAT 基线一致（datasource 抽取到 config 后数据层正常）",
+    "logback_errors": 0,
+    "runtime_config_jar_contents": [
+      "config/datasource.yml",
+      "config/redis.yml",
+      "config/logging.yml",
+      "config/logback-common.xml",
+      "MaskingMessageConverter.class",
+      "LogMasker.class"
+    ],
+    "masking_from_runtime_jar": {
+      "info": "姓名：张** 手机 138****5678 身份证 640*************34 地址：宁夏银川市金****",
+      "warn": "同 INFO，已脱敏",
+      "debug": "姓名：张三丰 手机 13812345678 身份证 640102199001011234 地址：宁夏银川市金凤区北京中路（原文）",
+      "result": "PASS"
+    },
+    "result": "PASS"
+  },
+  "known_boundary": "非 Spring Boot 的 logback(DefaultJoranConfigurator) 无法从 jar 内解析 <include resource>；Spring Boot(SpringBootJoranConfigurator) 正常，运行态已验证",
+  "note": "JSON 证据（非图片），roles.luna=false 无 UI 走查；commit 待用户提交后回填。"
+}

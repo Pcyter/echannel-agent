@@ -1,0 +1,15 @@
+# =============================================================================
+# 日志功能配置（echannel-agent-config）：三服务统一的日志格式
+# 引入方式：各服务 application.yml 声明
+#   spring:
+#     config:
+#       import: classpath:config/logging.yml
+#
+# 优先级说明：spring.config.import 导入文档的优先级高于服务自身 application.yml。
+# 本文件只放三服务统一的日志键；各服务差异化的 logging.level.* 保留在服务自身文件。
+# %mask 为自定义 converter（MaskingMessageConverter）：DEBUG/TRACE 原文，
+# INFO/WARN/ERROR 对姓名/地址/号码/身份证脱敏，注册见 config/logback-common.xml。
+# =============================================================================
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{traceId}] %logger{36} - %mask%n"

@@ -1,0 +1,17 @@
+# =============================================================================
+# Redis 功能配置（echannel-agent-config）：app 的 Redis 连接参数
+# 引入方式：echannel-agent-app 的 application.yml
+#   spring:
+#     config:
+#       import: classpath:config/redis.yml
+#
+# 安全口径：密码走 REDIS_PASSWORD 环境变量。
+# 本文件优先级高于服务自身 application.yml，app 文件里不再重复声明 spring.data.redis。
+# =============================================================================
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2s

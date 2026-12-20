@@ -15,6 +15,11 @@
     <description>需求平台管理（RDMP）：独立运行的需求流程管理平台，方案 C 独立部署 8084</description>
 
     <dependencies>
+        <!-- 共享配置：公共 application 基线与 logback 片段（版本由根 pom dependencyManagement 管理） -->
+        <dependency>
+            <groupId>com.nxch</groupId>
+            <artifactId>echannel-agent-config</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>

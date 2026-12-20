@@ -12,6 +12,7 @@
     <description>电子渠道 Agent 能力底座（多模块）</description>
 
     <modules>
+        <module>echannel-agent-config</module>
         <module>echannel-agent-core</module>
         <module>echannel-agent-model</module>
         <module>echannel-agent-tools</module>
@@ -35,6 +36,11 @@
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>com.nxch</groupId>
+                <artifactId>echannel-agent-config</artifactId>
+                <version>${echannel-agent.version}</version>
+            </dependency>
             <dependency>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-dependencies</artifactId>

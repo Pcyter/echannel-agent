@@ -4,18 +4,14 @@ server:
 spring:
   application:
     name: echannel-agent-rdmp
+  # 共享配置（echannel-agent-config）：日志格式 + 数据库参数已抽到 config 模块
+  config:
+    import:
+      - classpath:config/logging.yml
+      - classpath:config/datasource.yml
   jackson:
     time-zone: Asia/Shanghai
     date-format: yyyy-MM-dd HH:mm:ss.SSS
-  datasource:
-    url: ${RDMP_DB_URL:jdbc:mysql://localhost:3306/rdmpdb?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
-    username: ${RDMP_DB_USER:root}
-    # 本地开发默认值；生产/联调一律走环境变量（技术设计 §7 安全口径）
-    password: ${RDMP_DB_PASSWORD:123456}
-    hikari:
-      # R2：MySQL 不可用时应用不崩，连接首次使用时才建立
-      initialization-fail-timeout: -1
-      connection-timeout: 3000
   # V1.3 FR-03-06：审批回调 app 的 Feign 超时（connect 1s / read 3s，绝不拖慢审批）
   cloud:
     openfeign:

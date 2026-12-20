@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.nxch</groupId>
+        <artifactId>echannel-agent-parent</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>echannel-agent-config</artifactId>
+    <name>echannel-agent-config</name>
+    <description>共享配置模块：数据库/Redis/日志功能配置 + 日志脱敏 converter（无主类）</description>
+
+    <dependencies>
+        <!-- provided：运行时由 spring-boot-starter-logging 提供，仅编译期需要 MessageConverter -->
+        <dependency>
+            <groupId>ch.qos.logback</groupId>
+            <artifactId>logback-classic</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <!-- 无主类、不启用 spring-boot repackage：作为普通 jar 被各服务依赖 -->
+</project>
