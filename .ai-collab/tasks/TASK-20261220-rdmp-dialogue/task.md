@@ -69,3 +69,4 @@ docs/rdmp-deliverables/13.对话式需求管理接口抽取.md
 | 2026-12-20 | WARN：8 个文件不在本任务 allowed_paths | 均为用户开工前既存改动（README/docs 1,9/FRD/scripts/.gitignore），本任务未触碰，属正常存量 | Opus（确认放行） |
 | 2026-12-20 | WARN：3 个截图为 JSON 证据占位 | 项目 roles.luna=false，无 UI 走查；用真实响应 JSON 取证，比截图更可复核 | Opus（确认放行） |
 | 2026-12-20 | WARN：commit 未回填 | 本任务产物未提交（用户未要求 commit）；提交后回填 trace.json | Opus（确认放行） |
+| 2026-12-20 | 提交入库并回填 commit | feat(app) 1cbd41b（三工具 + 意图路由 + UAT 报告，34 文件）；commit 号已回填 trace.json | Opus（执行） |

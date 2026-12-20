@@ -12,7 +12,7 @@
       "status": "PASS"
     }
   ],
-  "commit": "",
+  "commit": "9ff64fa",
   "final_review": "passed",
-  "_note": "本轮需求变更（撤回全量迁移+三类功能抽取+日志脱敏）已实现、验证并放行；JSON 证据（非图片），roles.luna=false 无 UI 走查；commit 待用户提交后回填。"
+  "_note": "本轮需求变更（撤回全量迁移+三类功能抽取+日志脱敏）已实现、验证并放行；JSON 证据（非图片），roles.luna=false 无 UI 走查；commit 9ff64fa。"
 }

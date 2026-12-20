@@ -22,7 +22,7 @@
       "status": "PASS"
     }
   ],
-  "commit": "",
+  "commit": "1cbd41b",
   "final_review": "passed",
-  "_note": "screenshots 为 JSON 证据（非图片），已声明 status=PASS 供看板取证判定；commit 待用户提交后回填。"
+  "_note": "screenshots 为 JSON 证据（非图片），已声明 status=PASS 供看板取证判定；commit 1cbd41b。"
 }

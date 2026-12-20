@@ -97,3 +97,4 @@ echannel-agent-rdmp/pom.xml
 | 2026-12-20 | 门禁豁免规则 | `.ai-collab/**` 协作产物、以及基线 commit 的 git 树中不存在的新建模块目录，允许整目录通配（`echannel-agent-config/**/*`）；既有模块目录不得用 `**` 大通配 | Opus |
 | 2026-12-20 | 门禁接入 run_all.py 与看板 | run_all.py GATES 改为四道（开工准入置首）；gen_dashboard.py 同步 GATES 与横幅文案，看板红绿灯含"开工准入" | Opus |
 | 2026-12-20 | 开工门禁验证 | config-module 四道全 PASS（EXIT=0）；TASK-20261212-example（待契约评审）开工准入 FAIL 被拦；看板 18 任务，example 标红、其余已放行任务 PASS/PASS/PASS/PASS | Opus（执行验证） |
+| 2026-12-20 | 提交入库并回填 commit | feat(config) 9ff64fa（config 模块 + 三服务接入 + 日志脱敏，28 文件）；commit 号已回填 trace.json | Opus（执行） |
