@@ -11,14 +11,65 @@
 | `echannel-agent-core` | 工具契约、运行时端口、数据分级/脱敏/守门、会话、审批 | 无业务依赖 |
 | `echannel-agent-model` | 模型适配：Mock / DashScope / Ollama / agnes / newland（后两者为 Anthropic Messages 协议），统一走出网守门 | core |
 | `echannel-agent-tools` | AgentTool 实现，全部只读起步 | core |
-| `echannel-agent-app` | 启动模块：HTTP 接入、配置装配、Redis 会话、P3 编排 | core + model + tools |
-| `echannel-agent-web` | 前端控制台（Vue 3 + Vite + TS） | 独立构建 |
+| `echannel-agent-app` | 启动模块：HTTP 接入、配置装配、Redis 会话、P3 编排（:8081） | core + model + tools |
+| `echannel-agent-rdmp` | 需求平台管理（RDMP）：项目/需求/评论/历史/统计/字典，自有 MySQL（:8084） | 独立（编译不依赖 app/core） |
+| `echannel-agent-gateway` | 后端网关：统一出口、yml 路由、前缀剥离、服务端探活（:8080） | 独立 |
+| `echannel-agent-web` | 前端控制台（Vue 3 + Vite + TS，:5173） | 独立构建 |
 
-依赖方向：`app -> tools -> core`，`app -> model -> core`。core 不依赖任何上层。
+依赖方向：`app -> tools -> core`，`app -> model -> core`。core 不依赖任何上层；rdmp 与 gateway 不反向依赖。
+
+## 内网演示（推荐入口）
+
+目标：单机内网演示「需求平台 + Agent 控制台 + 统一网关」，不接外部模型服务。
+
+### 1. 建库（仅首次）
+
+```bash
+mysql -h127.0.0.1 -uroot -p < scripts/mysql/01_schema.sql
+mysql -h127.0.0.1 -uroot -p rdmpdb < scripts/mysql/02_dict_init.sql
+mysql -h127.0.0.1 -uroot -p rdmpdb < scripts/mysql/03_dict_item_version.sql   # 幂等
+```
+
+默认库名 `rdmpdb`、账号 `root`；联调环境用 `RDMP_DB_URL` / `RDMP_DB_USER` / `RDMP_DB_PASSWORD` 覆盖（`echannel-agent-rdmp/src/main/resources/application.yml:10-14`）。
+
+### 2. 一键启动三进程（+ 可选前端）
+
+```powershell
+# Windows（推荐）
+powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1              # gateway 8080 + app 8081(local/mock) + rdmp 8084
+powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1 -WithWeb     # 另起前端 5173（需先 npm install）
+powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1 -Stop
+
+# Linux / macOS / Git Bash
+bash scripts/demo-up.sh up local --web
+bash scripts/demo-up.sh down
+```
+
+电脑没有 MySQL 时，rdmp 进程仍能启动，但接口会报错；`-WithWeb` 前需先在 `echannel-agent-web` 执行 `npm install`。
+
+### 3. 访问与演示顺序
+
+| 入口 | 地址 |
+| --- | --- |
+| 前端控制台 | http://localhost:5173 （对话 / 状态 / 需求 / 项目 / 字典 / 网关） |
+| 网关健康聚合 | http://localhost:8080/api/v1/gateway/health |
+| 需求平台健康 | http://localhost:8084/actuator/health |
+| Agent 健康 | http://localhost:8081/actuator/health |
+
+建议演示路径：对话（Mock 回答 + 脱敏/L2 拦截）→ 状态（运行摘要/工具/审批）→ 需求（新建 → 提交评审 → 审批通过 → 启动开发 → 验收 → 关闭）→ 项目（统计）→ 字典（改文案不发版）→ 网关（只读路由 + 在线状态）。
+
+审批通过会经 Feign 异步回调 app `POST /api/v1/tasks/run`；app 不在线时审批照常成功，只在需求历史留一条降级备注。
+
+### 4. 演示环境边界（务必知悉）
+
+- **无鉴权**：操作人取请求头 `X-User-Id`，可伪造；`reviewer` 审批人校验（错误码 1008）是防误操作的**软约束**，不是安全边界。
+- **仅限内网**：网关与 rdmp 的 CORS 全放行，禁止公网暴露。
+- **数据可重置**：演示库为独立 `rdmpdb`，需要重来时可 DROP 后重跑 01/02/03。
+- **不接真模型时**：`local` profile 用 Mock 模型 + 内存会话，零外部依赖；要真模型改 `-Profile newland`（需 `NEWLAND_AUTH_TOKEN`）。
 
 ## 启动
 
-先打包（所有通道共用同一个 jar）：
+先打包（app 各通道共用同一个 jar；rdmp 与 gateway 各自独立打包）：
 
 ```bash
 mvn -q -DskipTests package
@@ -32,7 +83,7 @@ mvn -q -DskipTests package
 | --- | --- | --- | --- |
 | **`newland`（默认）** | 内部模型 | `http://172.32.153.217:4000` / `newland-coding` | `NEWLAND_AUTH_TOKEN` |
 | `agnes` | agnes | `https://api.agnes-ai.cn/v1` / `agnes-3.0-flash` | `AGNES_API_KEY` |
-| `local` | Mock（离线、零外部依赖） | 本地模拟 | 无 |
+| `local` | Mock（离线、零外部依赖） | 本地模拟（无独立 yml，走 `application.yml` 的 `provider=mock`） | 无 |
 | `prod` | DashScope + Redis 会话 | 阿里云 / `qwen-plus` | `DASHSCOPE_API_KEY`（+ Redis 连接） |
 | —（无独立文件） | Ollama | 本地 `http://localhost:11434` / `qwen2.5:7b` | 无，`--agent.model.provider=ollama` 启动 |
 
@@ -75,7 +126,7 @@ npm install
 npm run dev
 ```
 
-访问 `http://localhost:5173`，Vite 会把 `/api` 代理到 `http://localhost:8081`；要对接其他通道实例，改 `vite.config.ts` 的代理目标端口即可。
+访问 `http://localhost:5173`，Vite 会把 `/api` 代理到后端网关 `http://localhost:8080`（网关再按前缀转发到 8081 / 8084）；要对接其他网关实例，改 `vite.config.ts` 的代理目标即可。
 
 ## 关键配置
 

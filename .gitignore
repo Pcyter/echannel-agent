@@ -19,3 +19,4 @@ Thumbs.db
 .workbuddy/
 .claude/*
 !.claude/CLAUDE.md
+.playwright-mcp/

@@ -23,15 +23,7 @@ HS=$(curl -s -m 5 "$BASE/actuator/health" | python -I -c "import json,sys; print
 [ "$HS" = "UP" ] && ok "health UP" || { bad "health=$HS"; echo "中止：应用未就绪"; exit 1; }
 
 echo "== 1. 项目（U01-U04） =="
-# 清理旧 SMOKE 数据
-SMOKE_ID=$(curl -s "$P" | python -I -c "
-import json,sys
-for p in json.load(sys.stdin)['data']:
-    if p['projectCode']=='SMOKE_R':
-        print(p['id']); break
-" || true)
-[ -n "${SMOKE_ID:-}" ] && curl -s -X DELETE >/dev/null 2>&1 || true
-# 项目无删除接口，SMOKE_R 已归档态不影响重跑（改用带时间戳编码）
+# 项目无删除接口：改用带时间戳编码，避免重复执行撞 uk_project_code
 CODE="SMOKE_$(date +%H%M%S)"
 C1=$(curl -s -X POST "$P" -H "Content-Type: application/json" -H "X-User-Id: smoke" \
   -d "{\"projectCode\":\"$CODE\",\"name\":\"smoke-project\"}" | code_of)
