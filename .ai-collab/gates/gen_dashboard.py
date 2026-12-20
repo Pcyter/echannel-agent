@@ -42,7 +42,8 @@ GATES_DIR = Path(__file__).resolve().parent
 STATUS_ENUM = ["待契约评审", "实现中", "验收中", "已放行", "已打回"]
 FINAL_REVIEW_ENUM = {"passed": "通过", "pending": "待审", "rejected": "打回"}
 ROLE_STATUS_MAP = {"完成": "完成", "进行中": "进行中", "待授标": "待授标", "打回": "打回"}
-GATES = [("契约完整性", "check_contract.py"), ("路径白名单", "check_paths.py"), ("四联追溯", "check_trace.py")]
+GATES = [("开工准入", "check_ready.py"), ("契约完整性", "check_contract.py"),
+         ("路径白名单", "check_paths.py"), ("四联追溯", "check_trace.py")]
 STAGES = ["Opus 契约", "Sol 实现", "Terra 验收", "Luna 取证", "Opus 终审"]
 ARTIFACT_FIELDS = [("任务卡", "task_card"), ("架构决策 ADR", "adr"),
                    ("接口契约", "api_contract"), ("验收标准", "acceptance"),
@@ -358,7 +359,7 @@ def load_task(task_dir):
 
 
 def run_gates(task_id):
-    """实跑三道门禁取真实红绿灯；返回 (results, had_error)。"""
+    """实跑四道门禁取真实红绿灯；返回 (results, had_error)。"""
     results, had_error = [], False
     for label, script in GATES:
         try:
@@ -897,7 +898,7 @@ h4.md-h {{ font-size: 13.5px; color: var(--muted); }}
 <a id="top"></a>
 <div class="banner">
   <h1>AI 多角色协作看板</h1>
-  <p class="banner-meta">{esc(project_name())}　·　生成时间 {esc(generated_at)}　·　数据来源 .ai-collab/tasks/（task.md + trace.json）+ 三道门禁实跑　·　重生成：python .ai-collab/gates/gen_dashboard.py</p>
+  <p class="banner-meta">{esc(project_name())}　·　生成时间 {esc(generated_at)}　·　数据来源 .ai-collab/tasks/（task.md + trace.json）+ 四道门禁实跑　·　重生成：python .ai-collab/gates/gen_dashboard.py</p>
   <div class="bpills">{bpills}</div>
 </div>
 <div class="stats">{stats}</div>

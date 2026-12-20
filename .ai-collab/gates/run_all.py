@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""一键跑三道门禁并汇总。
+"""一键跑四道门禁并汇总。
 
 用法: python .ai-collab/gates/run_all.py <task-id>
 退出码: 0=全 PASS  1=任一 FAIL  2=参数/环境错误
@@ -15,6 +15,7 @@ except Exception:  # noqa: BLE001
 
 GATES_DIR = Path(__file__).resolve().parent
 GATES = [
+    ("开工准入", "check_ready.py"),
     ("契约完整性", "check_contract.py"),
     ("路径白名单", "check_paths.py"),
     ("四联追溯", "check_trace.py"),

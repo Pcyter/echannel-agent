@@ -10,7 +10,7 @@
 | `project.json` | 项目配置：名称、档位默认值、角色启用、构建命令、前端地址 |
 | `roles/` | 四个角色的 BDI 契约（Opus / Sol / Terra / Luna），明确输入、输出、禁止行为 |
 | `contracts/` | 任务卡 / ADR / 接口契约 / 验收标准模板 + 路径白名单 + 契约必填规则 |
-| `gates/` | 三道可执行门禁 + 一键 runner + 看板生成器（纯 Python 标准库，无依赖） |
+| `gates/` | 四道可执行门禁（开工准入 / 契约完整性 / 路径白名单 / 四联追溯）+ 一键 runner + 看板生成器（纯 Python 标准库，无依赖） |
 | `metrics/` | 指标基线表 |
 | `failures/` | 失败模式与回退手册 |
 | `tasks/` | 具体任务的四件套产物 + 追溯索引 |
@@ -22,7 +22,26 @@
    任务卡/ADR/接口契约        commit + 自检报告      用例报告 + 截图基线            放行 / 打回
    [门禁: 契约评审]          [门禁: 扫描+契约校验]  [门禁: 用例全通过]             [门禁: 只审例外]
          ↑__________________ 不达标打回对应阶段 ___________________|
+
+阶段0 与阶段1 之间有一道硬闸：check_ready.py（开工准入）。
+**开工条件没做到，不允许开工** —— 该闸 FAIL 时不得写实现代码。
 ```
+
+## 开工准入（硬闸，未过不得开工）
+
+`.ai-collab/gates/check_ready.py <task-id>` 在授标 Sol 之前必跑，五项全过才放行：
+
+| # | 检查项 | 判据 | 规则出处 |
+|---|---|---|---|
+| 1 | 契约完整 | 四件套齐全且 `check_contract.py` 通过 | roles/sol.md 开工条件 |
+| 2 | 验收场景已评审留痕 | task.md 含「验收场景评审」记录（时间 + 评审人） | roles/terra.md 开工条件 |
+| 3 | 变更半径显式 | allowed_paths 逐条列出，无 `**` 大范围通配 | roles/opus.md 划变更半径 |
+| 4 | 分工已授标 | 分工表状态不得停留在「待授标」 | roles/opus.md 分活规则 |
+| 5 | 基线可溯 | task.md 记录开工时 HEAD（基线 commit） | 便于区分本任务改动与存量改动 |
+
+豁免：`allowed_paths` 中的 `.ai-collab/**` 协作产物、以及**本任务新建的模块目录**（在基线 commit 的树中不存在）允许整目录通配。
+
+豁免其它项须在 task.md 决策日志写明（时间、豁免项、依据、决策人），不得事后补记。
 
 ## 强度档位（先判档，再决定走几步）
 
@@ -30,7 +49,7 @@
 |---|---|---|---|
 | **S** | 单文件、≤50 行、纯 bugfix | 直接改 + `trace.json` 留一条记录 | 任务卡、Luna、看板 |
 | **M** | 单模块、1–5 文件 | 任务卡 + acceptance.feature + `check_contract` + `check_paths` | Luna 取证、看板 |
-| **L** | 跨模块 / 新功能 / 迁移 / 涉及资金与权限 | 全四角色 + 三道门禁 + 看板 | 无 |
+| **L** | 跨模块 / 新功能 / 迁移 / 涉及资金与权限 | 全四角色 + 四道门禁 + 看板 | 无 |
 
 默认档位见 `project.json` 的 `gate_profile`。判档由 Opus 决定，决定记入任务卡决策日志。
 
@@ -52,6 +71,9 @@ cp .ai-collab/contracts/acceptance.template.feature .ai-collab/tasks/TASK-<日�
 
 # 2. 关卡前：契约是否完整
 python .ai-collab/gates/check_contract.py <task-id>
+
+# 2.5 硬闸：开工准入（没过不许开工，见「开工准入」章节）
+python .ai-collab/gates/check_ready.py <task-id>
 
 # 3. Sol 按契约实现（改哪些文件由 task.md 的 allowed_paths 定）
 # 4. 关卡中：是否越界改文件

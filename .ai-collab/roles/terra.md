@@ -46,7 +46,7 @@ Scenario: <一句可判定的结论>
 
 ## 开工条件 / 交付物
 
-- 开工前：`acceptance.feature` 已被 Opus 评审通过（任务卡里记录评审时间）
+- 开工前：`acceptance.feature` 已被 Opus 评审通过，且**评审时间与评审人已记入 task.md 的「验收场景评审」小节**（`check_ready.py` 逐字校验该留痕）
 - 交付物：`tasks/<id>/test-report.md`（场景逐条结果 + 构建摘要 + 未覆盖项清单）
 
 ## 禁止行为

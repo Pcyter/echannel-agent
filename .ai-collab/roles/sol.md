@@ -22,7 +22,13 @@
 
 - `task.md` / `api-contract.md` / `acceptance.feature` 齐全
 - `python .ai-collab/gates/check_contract.py <task-id>` 返回 PASS
+- `python .ai-collab/gates/check_ready.py <task-id>` 返回 PASS —— **开工准入硬闸**
 - 白名单已划好，且不含 `**` 大范围通配
+
+> `check_ready.py` 是阶段0 与阶段1 之间的硬闸：**没做到不允许开工**。
+> 它检查：契约完整、验收场景已评审留痕、变更半径显式、分工已授标、基线 commit 已记录。
+> 该闸 FAIL 时不得写任何实现代码；补齐后重跑通过再开工。
+> 验收场景若在开工后才补写，该轮验收按 `failures/playbook.md`「验收标准事后补」作废，须重派。
 
 ## 交付前自检
 
