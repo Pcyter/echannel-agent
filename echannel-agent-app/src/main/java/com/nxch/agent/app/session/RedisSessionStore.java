@@ -1,5 +1,7 @@
 package com.nxch.agent.app.session;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nxch.agent.core.session.SessionData;
 import com.nxch.agent.core.session.SessionMessage;
 import com.nxch.agent.core.session.SessionStore;
@@ -28,6 +30,7 @@ public class RedisSessionStore implements SessionStore {
     private static final String PREFIX = "nxch:agent:session:";
     private static final int MAX_VALUE_BYTES = 64 * 1024;
     private static final int TRIM_TO = 10;
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final StringRedisTemplate redis;
     private final Duration ttl;
@@ -68,10 +71,19 @@ public class RedisSessionStore implements SessionStore {
         return "redis";
     }
 
-    private static String encode(SessionData data) {
+    /** v2 首行携带 Base64 编码的 attributes JSON，消息行格式与 v1 相同。 */
+    static String encode(SessionData data) {
         StringBuilder sb = new StringBuilder();
-        sb.append("v1|").append(data.createdAt().toEpochMilli()).append('|')
-                .append(data.updatedAt().toEpochMilli()).append('\n');
+        String attributesJson;
+        try {
+            attributesJson = MAPPER.writeValueAsString(data.attributes());
+        } catch (Exception e) {
+            attributesJson = "{}";
+        }
+        sb.append("v2|").append(data.createdAt().toEpochMilli()).append('|')
+                .append(data.updatedAt().toEpochMilli()).append('|')
+                .append(Base64.getEncoder().encodeToString(
+                        attributesJson.getBytes(StandardCharsets.UTF_8))).append('\n');
         for (SessionMessage message : data.messages()) {
             sb.append(message.role()).append('|')
                     .append(Base64.getEncoder().encodeToString(
@@ -81,21 +93,26 @@ public class RedisSessionStore implements SessionStore {
         return sb.toString();
     }
 
-    private static SessionData decode(String sessionId, String raw) {
+    /** 同时读取 v1（无 attributes）与 v2（含 attributes）行格式。 */
+    static SessionData decode(String sessionId, String raw) {
         List<SessionMessage> messages = new ArrayList<>();
         Instant createdAt = Instant.now();
         Instant updatedAt = Instant.now();
+        Map<String, String> attributes = Map.of();
         String[] lines = raw.split("\n");
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i];
             if (line.isBlank()) {
                 continue;
             }
-            if (i == 0 && line.startsWith("v1|")) {
-                String[] parts = line.split("\\|");
+            if (i == 0 && (line.startsWith("v2|") || line.startsWith("v1|"))) {
+                String[] parts = line.split("\\|", -1);
                 if (parts.length >= 3) {
                     createdAt = Instant.ofEpochMilli(Long.parseLong(parts[1]));
                     updatedAt = Instant.ofEpochMilli(Long.parseLong(parts[2]));
+                }
+                if (line.startsWith("v2|") && parts.length >= 4) {
+                    attributes = decodeAttributes(parts[3]);
                 }
                 continue;
             }
@@ -106,6 +123,16 @@ public class RedisSessionStore implements SessionStore {
                         Instant.ofEpochMilli(Long.parseLong(parts[2]))));
             }
         }
-        return new SessionData(sessionId, messages, Map.of(), createdAt, updatedAt);
+        return new SessionData(sessionId, messages, attributes, createdAt, updatedAt);
+    }
+
+    private static Map<String, String> decodeAttributes(String encoded) {
+        try {
+            String json = new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
+            Map<String, String> parsed = MAPPER.readValue(json, new TypeReference<>() {});
+            return parsed == null ? Map.of() : parsed;
+        } catch (Exception e) {
+            return Map.of();
+        }
     }
 }

@@ -1,6 +1,8 @@
 package com.nxch.agent.app.web;
 
 import com.nxch.agent.app.config.AgentProperties;
+import com.nxch.agent.app.rdmp.DialogueExchange;
+import com.nxch.agent.app.rdmp.DialogueSlots;
 import com.nxch.agent.core.guard.TraceContext;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
@@ -49,12 +51,16 @@ public class ChatController {
         int maxRounds = request.maxRounds() == null
                 ? AgentRequest.DEFAULT_MAX_ROUNDS
                 : request.maxRounds();
+        DialogueExchange exchange = new DialogueExchange(
+                DialogueSlots.fromJson(session.attributes().get(DialogueSlots.SESSION_ATTRIBUTE)));
         AgentRequest agentRequest = new AgentRequest(
-                request.sessionId(), request.input(), request.allowedTools(), Map.of(), maxRounds);
+                request.sessionId(), request.input(), request.allowedTools(),
+                Map.of(DialogueExchange.VARIABLE_KEY, exchange), maxRounds);
 
         AgentReply reply = agentRuntime.invoke(agentRequest, context);
 
-        session = session.append(SessionMessage.of("assistant", reply.text()));
+        session = session.withAttribute(DialogueSlots.SESSION_ATTRIBUTE, exchange.slots().toJson())
+                .append(SessionMessage.of("assistant", reply.text()));
         sessionStore.save(session);
 
         ChatResponse response = new ChatResponse(

@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.RecordComponent;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -24,7 +25,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 大模型工具调用规划器：把用户输入交给模型，要求其只输出结构化 JSON 工具调用。
+ * 大模型工具调用规划器：把用户输入连同会话历史交给模型，要求其只输出结构化 JSON 工具调用。
  *
  * <p>模型输出一律视为不可信提案：工具名须已注册，参数须严格匹配 {@link AgentTool#inputType()}，
  * 写操作授权仍由 {@link RequirementDialogueRuntime#authorize} 校验，模型没有绕过白名单的旁路。</p>
@@ -32,16 +33,44 @@ import java.util.Set;
 @Component
 public class LlmToolCallPlanner {
 
-    public record ToolCallPlan(String tool, Map<String, Object> arguments, String reason) {
+    /**
+     * 一次规划结果。保留模型原始响应，供运行时聚合真实的 token 用量。
+     */
+    public record PlanResult(ToolCallPlan plan, ModelResponse response) {
+    }
+
+    /**
+     * 工具调用计划。除工具名与参数外，还携带结构化澄清信息，供运行时驱动追问与补全。
+     */
+    public record ToolCallPlan(
+            String tool,
+            Map<String, Object> arguments,
+            String reason,
+            List<String> missingFields,
+            Map<String, String> derivedFields,
+            String usedContext
+    ) {
 
         public ToolCallPlan {
             arguments = arguments == null
                     ? Map.of()
                     : Collections.unmodifiableMap(new LinkedHashMap<>(arguments));
+            missingFields = missingFields == null ? List.of() : List.copyOf(missingFields);
+            derivedFields = derivedFields == null
+                    ? Map.of()
+                    : Collections.unmodifiableMap(new LinkedHashMap<>(derivedFields));
+        }
+
+        public ToolCallPlan(String tool, Map<String, Object> arguments, String reason) {
+            this(tool, arguments, reason, List.of(), Map.of(), null);
         }
 
         public static ToolCallPlan none(String reason) {
             return new ToolCallPlan(null, Map.of(), reason);
+        }
+
+        public ToolCallPlan withClarification(List<String> missing, Map<String, String> derived, String context) {
+            return new ToolCallPlan(tool, arguments, reason, missing, derived, context);
         }
     }
 
@@ -69,28 +98,72 @@ public class LlmToolCallPlanner {
         this.toolRegistry = toolRegistry;
     }
 
+    /** 兼容旧调用方：无历史、无反馈的单轮规划。 */
     public ToolCallPlan plan(String userInput) {
-        List<ModelMessage> messages = List.of(
-                ModelMessage.system(systemPrompt()),
-                ModelMessage.user(userInput)
-        );
+        return planWithUsage(userInput, List.of(), DialogueSlots.empty(), null, 10).plan();
+    }
+
+    /**
+     * 多轮规划：system + 最近会话历史 + 系统反馈 + 当前用户输入。
+     *
+     * <p>历史末尾若已包含当前用户输入（控制器先写会话再调用运行时），先移除该条再追加，
+     * 避免同一句话被重复送入模型。</p>
+     */
+    public PlanResult planWithUsage(String userInput,
+                                    List<ModelMessage> history,
+                                    DialogueSlots slots,
+                                    String feedback,
+                                    int historyLimit) {
+        List<ModelMessage> messages = new ArrayList<>();
+        messages.add(ModelMessage.system(systemPrompt(slots)));
+        messages.addAll(trimHistory(history, userInput, Math.max(0, historyLimit)));
+        if (feedback != null && !feedback.isBlank()) {
+            messages.add(ModelMessage.user("【系统反馈】" + feedback));
+        }
+        messages.add(ModelMessage.user(userInput));
         ModelResponse response = modelGateway.chat(messages, OPTIONS);
-        return parse(response.content());
+        return new PlanResult(parse(response.content()), response);
+    }
+
+    private static List<ModelMessage> trimHistory(List<ModelMessage> history, String userInput, int limit) {
+        if (history == null || history.isEmpty() || limit == 0) {
+            return List.of();
+        }
+        int from = Math.max(0, history.size() - limit);
+        List<ModelMessage> tail = new ArrayList<>(history.subList(from, history.size()));
+        if (!tail.isEmpty()) {
+            ModelMessage last = tail.get(tail.size() - 1);
+            if ("user".equals(last.role()) && userInput.equals(last.content())) {
+                tail.remove(tail.size() - 1);
+            }
+        }
+        return List.copyOf(tail);
     }
 
     /** 工具目录固定为 6 个 RDMP 工具，字段由 ToolRegistry 的 inputType() 生成。 */
     String systemPrompt() {
+        return systemPrompt(DialogueSlots.empty());
+    }
+
+    private String systemPrompt(DialogueSlots slots) {
         StringBuilder sb = new StringBuilder("""
-                你是工具调用规划器。根据用户输入，只输出一个合法 JSON 对象，不要 Markdown 代码块、不要解释文字、不要输出多个对象。
-                JSON 格式：{"tool": "<工具名或 null>", "arguments": {<参数名>: <参数值>}}
+                你是工具调用规划器。根据用户输入与会话历史，只输出一个合法 JSON 对象，
+                不要 Markdown 代码块、不要解释文字、不要输出多个对象。
+                JSON 格式：{"tool": "<工具名或 null>", "arguments": {<参数名>: <参数值>},
+                           "reason": "<简短原因>", "missing_fields": ["<字段名>"],
+                           "used_context": "<本次用到的上下文摘要>"}
                 规则：
                 1. 若用户没有要求调用下列任何工具，输出 {"tool": null, "reason": "简短原因"}。
                 2. tool 必须精确等于下列工具名之一，禁止编造工具名、参数名或枚举值。
                 3. arguments 的键必须精确匹配对应工具的入参字段；未知字段会导致调用失败。
-                4. 每个工具都标注了必填参数：只输出必填参数与用户明确给出的可选参数；未标注必填的参数一律不要输出。
-                5. 缺少必填字段时不要猜测，输出 {"tool": null, "reason": "缺少必填字段: ..."}。
-                6. WRITE 工具的会话授权由系统在你输出之后校验，你不需要也不要自行判断是否已授权，照常输出工具名与参数即可。
-                7. 日期字段格式为 yyyy-MM-dd；数字字段输出 JSON 数字或数字字符串。
+                4. 只输出必填参数与用户明确给出的可选参数；未标注必填的参数一律不要输出。
+                5. 缺少必填字段时不要编造业务值，输出 {"tool": null, "reason": "缺少必填字段",
+                   "missing_fields": ["字段名"], "used_context": "已知信息摘要"}，系统据此定向追问。
+                6. 标注【可生成】的字段，仅在用户明确说「你来生成 / 自动生成 / 你定」时，
+                   在 arguments 中输出占位值 "__GENERATE__"；系统会在执行前替换为确定性值。
+                7. 会话历史中的指代（「之前 / 上面 / 你刚才说的」）须结合历史解析，不得因此判为无意图。
+                8. WRITE 工具的会话授权由系统在输出之后校验，你照常输出工具名与参数即可。
+                9. 日期字段格式为 yyyy-MM-dd；数字字段输出 JSON 数字或数字字符串。
 
                 可用工具：
                 """);
@@ -100,15 +173,33 @@ public class LlmToolCallPlanner {
                     .append(tool.permission() == Permission.READ_ONLY ? "READ_ONLY" : tool.permission())
                     .append("] ").append(tool.description()).append('\n');
             sb.append("  入参: ").append(fields(tool.inputType())).append('\n');
+            appendPolicy(sb, name);
+        }
+        if (slots != null && !slots.isEmpty()) {
+            sb.append("\n已收集槽位（用户后续值优先）：\n");
+            slots.fields().forEach((key, value) -> sb.append("- ").append(key).append(" = ")
+                    .append(value).append("（来源 ").append(slots.source(key)).append("）\n"));
+            if (!slots.missingFields().isEmpty()) {
+                sb.append("仍未确认：").append(String.join(", ", slots.missingFields())).append('\n');
+            }
         }
         return sb.toString();
+    }
+
+    private static void appendPolicy(StringBuilder sb, String tool) {
+        for (String field : ToolFieldPolicy.generableFields(tool)) {
+            sb.append("  字段策略: ").append(field).append(" = GENERABLE【可生成】\n");
+        }
+        for (String field : ToolFieldPolicy.requiredUserFields(tool)) {
+            sb.append("  字段策略: ").append(field).append(" = REQUIRED_USER【必须由用户提供】\n");
+        }
     }
 
     /**
      * 列出工具入参字段名与类型。
      *
      * <p>必填性不在此处推断：基本类型不等于必填（例如 {@code int page}/{@code int size} 有默认值），
-     * 误标会让模型把可选参数当成缺失而拒绝调用。必填与缺省信息由各工具的 {@code description()} 声明。</p>
+     * 误标会让模型把可选参数当成缺失而拒绝调用。必填与缺省信息由字段策略与工具描述声明。</p>
      */
     private static String fields(Class<?> inputType) {
         if (inputType == null || !inputType.isRecord()) {
@@ -139,7 +230,9 @@ public class LlmToolCallPlanner {
         Object toolObj = root.get("tool");
         if (toolObj == null || toolObj.toString().isBlank()) {
             Object reason = root.get("reason");
-            return ToolCallPlan.none(reason == null ? "模型未选择工具" : reason.toString());
+            return ToolCallPlan.none(reason == null ? "模型未选择工具" : reason.toString())
+                    .withClarification(parseNames(root.get("missing_fields"), root.get("missingFields")),
+                            Map.of(), text(root.get("used_context"), root.get("usedContext")));
         }
         if (!(toolObj instanceof String toolName)) {
             throw new ToolException("llm_tool_call", "模型输出的 tool 字段不是字符串");
@@ -159,7 +252,22 @@ public class LlmToolCallPlanner {
             throw new ToolException("llm_tool_call", "模型输出的 arguments 不是 JSON 对象");
         }
         Object reason = root.get("reason");
-        return new ToolCallPlan(toolName, arguments, reason == null ? "" : reason.toString());
+        return new ToolCallPlan(toolName, arguments, reason == null ? "" : reason.toString(),
+                parseNames(root.get("missing_fields"), root.get("missingFields")), Map.of(),
+                text(root.get("used_context"), root.get("usedContext")));
+    }
+
+    private static String text(Object primary, Object fallback) {
+        Object raw = primary == null ? fallback : primary;
+        return raw == null ? null : String.valueOf(raw);
+    }
+
+    private static List<String> parseNames(Object primary, Object fallback) {
+        Object raw = primary == null ? fallback : primary;
+        if (!(raw instanceof List<?> list)) {
+            return List.of();
+        }
+        return list.stream().filter(java.util.Objects::nonNull).map(String::valueOf).toList();
     }
 
     private static Map<String, Object> castMap(Map<?, ?> map) {

@@ -197,4 +197,89 @@ class RequirementDialogueRuntimeTest {
         assertThat(reply.confidence()).isEqualTo(Confidence.LOW);
         Mockito.verifyNoInteractions(client);
     }
+
+    @Test
+    void convergesInTwoRoundsWithGeneratedCodeAndRealUsage() {
+        RdmpClient client = Mockito.mock(RdmpClient.class);
+        ModelGateway gateway = Mockito.mock(ModelGateway.class);
+        Mockito.when(client.createProject(any(), eq("alice"))).thenReturn(project(8L, "PROJ_TEST", 1));
+        Mockito.when(gateway.chat(any(), any())).thenReturn(
+                ModelResponse.ok("""
+                        {"tool":null,"reason":"缺少必填字段","missing_fields":["projectCode"],
+                         "used_context":"名称=测试项目"}
+                        """, 60, 20, "test"),
+                ModelResponse.ok("""
+                        {"tool":"rdmp_project_create","arguments":{"projectCode":"__GENERATE__","name":"测试项目"}}
+                        """, 70, 25, "test"));
+
+        AgentReply reply = runtime(client, gateway).invoke(
+                request("创建一个项目，名称为：测试项目，项目编码你来生成", List.of("rdmp_project_create")), ctx("alice"));
+
+        assertThat(reply.degraded()).isFalse();
+        assertThat(reply.confidence()).isEqualTo(Confidence.MEDIUM);
+        assertThat(reply.text()).contains("思考轮次：2", "推导字段：projectCode=", "system-generated", "已用上下文");
+        assertThat(reply.usage().promptTokens()).isEqualTo(130);
+        assertThat(reply.usage().completionTokens()).isEqualTo(45);
+        assertThat(reply.usage().model()).isEqualTo("test");
+        Mockito.verify(client).createProject(any(), eq("alice"));
+        Mockito.verify(gateway, Mockito.times(2)).chat(any(), any());
+    }
+
+    @Test
+    void stopsWhenStateDoesNotChange() {
+        RdmpClient client = Mockito.mock(RdmpClient.class);
+        ModelGateway gateway = Mockito.mock(ModelGateway.class);
+        modelReturns(gateway, "{\"tool\":null,\"reason\":\"未调用工具\"}");
+
+        AgentReply reply = runtime(client, gateway).invoke(request("随便聊聊", List.of()), ctx("alice"));
+
+        assertThat(reply.confidence()).isEqualTo(Confidence.LOW);
+        assertThat(reply.text()).contains("思考轮次：1", "待确认字段：无", "未调用工具");
+        Mockito.verify(gateway, Mockito.times(1)).chat(any(), any());
+    }
+
+    @Test
+    void stopsAtMaxRoundsWithExplicitTerminationReason() {
+        RdmpClient client = Mockito.mock(RdmpClient.class);
+        ModelGateway gateway = Mockito.mock(ModelGateway.class);
+        modelReturns(gateway, "{\"tool\":null,\"reason\":\"缺少必填字段\",\"missing_fields\":[\"projectCode\"]}");
+
+        AgentReply reply = runtime(client, gateway).invoke(
+                new AgentRequest("s", "项目编码你来生成", List.of(), Map.of(), 1), ctx("alice"));
+
+        assertThat(reply.degraded()).isFalse();
+        assertThat(reply.text()).contains("达到最大推理轮次 1", "思考轮次：1");
+        Mockito.verifyNoInteractions(client);
+    }
+
+    @Test
+    void derivedFieldsDoNotBypassWriteAuthorization() {
+        RdmpClient client = Mockito.mock(RdmpClient.class);
+        ModelGateway gateway = Mockito.mock(ModelGateway.class);
+        Mockito.when(gateway.chat(any(), any())).thenReturn(
+                ModelResponse.ok("{\"tool\":null,\"reason\":\"缺少必填字段\",\"missing_fields\":[\"projectCode\"]}",
+                        10, 5, "test"),
+                ModelResponse.ok("{\"tool\":\"rdmp_project_create\",\"arguments\":{\"projectCode\":\"__GENERATE__\",\"name\":\"测试项目\"}}",
+                        10, 5, "test"));
+
+        AgentReply reply = runtime(client, gateway).invoke(
+                request("创建项目，名称测试项目，项目编码你来生成", List.of()), ctx("alice"));
+
+        assertThat(reply.degraded()).isTrue();
+        assertThat(reply.degradeReason()).isEqualTo("ToolNotAllowed / 授权");
+        Mockito.verifyNoInteractions(client);
+    }
+
+    @Test
+    void clarificationListsPendingFieldsAndUsedContext() {
+        RdmpClient client = Mockito.mock(RdmpClient.class);
+        ModelGateway gateway = Mockito.mock(ModelGateway.class);
+        modelReturns(gateway, "{\"tool\":null,\"reason\":\"缺少必填字段\",\"missing_fields\":[\"projectCode\"],\"used_context\":\"名称=测试项目\"}");
+
+        AgentReply reply = runtime(client, gateway).invoke(
+                request("创建一个项目，名称为：测试项目", List.of()), ctx("alice"));
+
+        assertThat(reply.text()).contains("待确认字段：projectCode", "已用上下文", "名称=测试项目", "置信度：low");
+        Mockito.verifyNoInteractions(client);
+    }
 }

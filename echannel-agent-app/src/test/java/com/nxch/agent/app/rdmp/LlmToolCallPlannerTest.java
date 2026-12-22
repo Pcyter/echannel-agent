@@ -120,4 +120,66 @@ class LlmToolCallPlannerTest {
                 .isInstanceOf(ToolException.class)
                 .hasMessageContaining("未闭合");
     }
+
+    @Test
+    void planWithUsageIncludesHistoryAndDoesNotDuplicateCurrentInput() {
+        ModelGateway gateway = Mockito.mock(ModelGateway.class);
+        Mockito.when(gateway.chat(any(), any())).thenReturn(ModelResponse.ok(
+                "{\"tool\":null,\"reason\":\"仅咨询\"}", 50, 10, "test"));
+        LlmToolCallPlanner planner = new LlmToolCallPlanner(gateway, registry());
+        List<ModelMessage> history = List.of(
+                ModelMessage.user("创建一个项目，名称为：测试项目"),
+                ModelMessage.assistant("已识别名称"),
+                ModelMessage.user("项目编码你来生成"));
+
+        planner.planWithUsage("项目编码你来生成", history, DialogueSlots.empty(), null, 10);
+
+        @SuppressWarnings("unchecked")
+        org.mockito.ArgumentCaptor<List<ModelMessage>> captured = org.mockito.ArgumentCaptor.forClass(List.class);
+        Mockito.verify(gateway).chat(captured.capture(), any());
+        assertThat(captured.getValue()).containsExactly(
+                ModelMessage.system(planner.systemPrompt()),
+                ModelMessage.user("创建一个项目，名称为：测试项目"),
+                ModelMessage.assistant("已识别名称"),
+                ModelMessage.user("项目编码你来生成"));
+    }
+
+    @Test
+    void planWithUsageTruncatesHistoryToConfiguredLimit() {
+        ModelGateway gateway = Mockito.mock(ModelGateway.class);
+        Mockito.when(gateway.chat(any(), any())).thenReturn(ModelResponse.ok(
+                "{\"tool\":null,\"reason\":\"仅咨询\"}", 50, 10, "test"));
+        LlmToolCallPlanner planner = new LlmToolCallPlanner(gateway, registry());
+        List<ModelMessage> history = List.of(
+                ModelMessage.user("m1"), ModelMessage.assistant("a1"), ModelMessage.user("m2"),
+                ModelMessage.assistant("a2"), ModelMessage.user("m3"));
+
+        planner.planWithUsage("当前输入", history, DialogueSlots.empty(), "系统反馈：缺字段", 3);
+
+        @SuppressWarnings("unchecked")
+        org.mockito.ArgumentCaptor<List<ModelMessage>> captured = org.mockito.ArgumentCaptor.forClass(List.class);
+        Mockito.verify(gateway).chat(captured.capture(), any());
+        assertThat(captured.getValue()).containsExactly(
+                ModelMessage.system(planner.systemPrompt()),
+                ModelMessage.user("m2"), ModelMessage.assistant("a2"), ModelMessage.user("m3"),
+                ModelMessage.user("【系统反馈】系统反馈：缺字段"), ModelMessage.user("当前输入"));
+    }
+
+    @Test
+    void parseReadsStructuredClarificationAndPromptDeclaresFieldPolicies() {
+        LlmToolCallPlanner planner = new LlmToolCallPlanner(Mockito.mock(ModelGateway.class), registry());
+        LlmToolCallPlanner.ToolCallPlan plan = planner.parse("""
+                {"tool":null,"reason":"缺少必填字段",
+                 "missing_fields":["projectCode"],"used_context":"已知名称=测试项目"}
+                """);
+        assertThat(plan.tool()).isNull();
+        assertThat(plan.missingFields()).containsExactly("projectCode");
+        assertThat(plan.usedContext()).isEqualTo("已知名称=测试项目");
+
+        String prompt = planner.systemPrompt();
+        assertThat(prompt).contains("projectCode = GENERABLE【可生成】");
+        assertThat(prompt).contains("name = REQUIRED_USER【必须由用户提供】");
+        assertThat(prompt).contains("__GENERATE__");
+        assertThat(prompt).contains("会话历史中的指代");
+    }
 }

@@ -14,6 +14,7 @@ public class AgentProperties {
     private final Guard guard = new Guard();
     private final Model model = new Model();
     private final Session session = new Session();
+    private final Dialogue dialogue = new Dialogue();
     private final Approval approval = new Approval();
     private final Tools tools = new Tools();
 
@@ -35,6 +36,10 @@ public class AgentProperties {
 
     public Session getSession() {
         return session;
+    }
+
+    public Dialogue getDialogue() {
+        return dialogue;
     }
 
     public Approval getApproval() {
@@ -263,6 +268,19 @@ public class AgentProperties {
 
         public void setTtlMinutes(long ttlMinutes) {
             this.ttlMinutes = ttlMinutes;
+        }
+    }
+
+    public static class Dialogue {
+        /** 规划时注入模型的最近会话消息条数 */
+        private int historyRounds = 10;
+
+        public int getHistoryRounds() {
+            return historyRounds;
+        }
+
+        public void setHistoryRounds(int historyRounds) {
+            this.historyRounds = historyRounds;
         }
     }
 
