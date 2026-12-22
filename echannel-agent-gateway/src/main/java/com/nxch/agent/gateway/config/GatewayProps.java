@@ -12,6 +12,7 @@ public class GatewayProps {
 
     private List<Probe> probes = new ArrayList<>();
     private Health health = new Health();
+    private RateLimit rateLimit = new RateLimit();
 
     public List<Probe> getProbes() {
         return probes;
@@ -27,6 +28,14 @@ public class GatewayProps {
 
     public void setHealth(Health health) {
         this.health = health;
+    }
+
+    public RateLimit getRateLimit() {
+        return rateLimit;
+    }
+
+    public void setRateLimit(RateLimit rateLimit) {
+        this.rateLimit = rateLimit;
     }
 
     /** 单个探活目标。 */
@@ -88,6 +97,33 @@ public class GatewayProps {
 
         public void setTimeoutMs(int timeoutMs) {
             this.timeoutMs = timeoutMs;
+        }
+    }
+
+    /**
+     * Agent 路由全局限流参数（TASK-20261220-gateway-cleanup-ratelimit）。
+     * 单机令牌桶：容量 burst，按 refillPerSecond 补充；详见 ADR-20261220-03。
+     */
+    public static class RateLimit {
+        /** 桶容量（突发上限），默认 10。 */
+        private int capacity = 10;
+        /** 每秒补充令牌数，默认 5。 */
+        private double refillPerSecond = 5;
+
+        public int getCapacity() {
+            return capacity;
+        }
+
+        public void setCapacity(int capacity) {
+            this.capacity = capacity;
+        }
+
+        public double getRefillPerSecond() {
+            return refillPerSecond;
+        }
+
+        public void setRefillPerSecond(double refillPerSecond) {
+            this.refillPerSecond = refillPerSecond;
         }
     }
 }

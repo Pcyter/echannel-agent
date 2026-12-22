@@ -48,6 +48,10 @@ gateway:
   health:
     interval-ms: 30000
     timeout-ms: 2000
+  # Agent 路由全局限流（仅拦 /api/agent/**；单机令牌桶，ADR-20261220-03）
+  rate-limit:
+    capacity: 10
+    refill-per-second: 5
 
 management:
   endpoints:

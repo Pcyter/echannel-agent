@@ -10,6 +10,7 @@
     "README.md",
     "docs/**/*",
     "doc/**/*",
+    "spec.md",
     "config/**/*",
     "echannel-agent-config/**/*",
     "echannel-agent-app/**/*",
@@ -19,7 +20,8 @@
     "echannel-agent-web/**/*",
     "echannel-agent-gateway/**/*",
     "echannel-agent-rdmp/**/*",
-    "scripts/**/*"
+    "scripts/**/*",
+    "openspec/**/*"
   ],
   "exceptions": [
     {

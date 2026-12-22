@@ -1,21 +1,11 @@
-import { GATEWAY_HEALTH_PATH, GATEWAY_ROUTES_PATH, gatewayUrl } from '../gateway/config'
+import { GATEWAY_HEALTH_PATH, gatewayUrl } from '../gateway/config'
 
 /**
  * 网关自有只读接口封装（V1.4）。
  *
  * 网关的 `/api/v1/gateway/**` 响应体不是业务侧的 `{code,message,data}` 结构
- * （routes / targets 直接挂在顶层），故此处用裸 fetch 解析，不走 http.ts 的解包逻辑。
+ * （targets 直接挂在顶层），故此处用裸 fetch 解析，不走 http.ts 的解包逻辑。
  */
-
-export interface GatewayRouteView {
-  id: string
-  name: string
-  prefix: string
-  target: string
-  builtin: boolean
-  enabled: boolean
-  status: string
-}
 
 export interface GatewayTargetHealth {
   id: string
@@ -45,19 +35,6 @@ async function getJson<T>(path: string): Promise<T> {
   } catch {
     throw new Error(`网关接口响应不是合法 JSON（${path}）`)
   }
-}
-
-/** 网关路由表（服务端 yml 为唯一来源，前端只读） */
-export async function listGatewayRoutes(): Promise<GatewayRouteView[]> {
-  const body = await getJson<{
-    code: number
-    message: string
-    routes?: GatewayRouteView[]
-  }>(GATEWAY_ROUTES_PATH)
-  if (body.code !== 0) {
-    throw new Error(body.message || '网关路由表读取失败')
-  }
-  return body.routes ?? []
 }
 
 /** 网关聚合健康（探活由服务端发起，前端不再直连上游） */

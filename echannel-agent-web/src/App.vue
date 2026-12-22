@@ -2,23 +2,21 @@
 import { ref } from 'vue'
 import ChatPanel from './components/ChatPanel.vue'
 import StatusPanel from './components/StatusPanel.vue'
-import GatewayView from './views/GatewayView.vue'
 import RequirementsView from './views/RequirementsView.vue'
 import ProjectsView from './views/ProjectsView.vue'
 import DictsView from './views/DictsView.vue'
 
-type ViewName = 'chat' | 'status' | 'requirements' | 'projects' | 'dicts' | 'gateway'
+type ViewName = 'chat' | 'status' | 'requirements' | 'projects' | 'dicts'
 
 // FE-04~09（ADR-20261213-12）：顶栏扩为多视图切换，默认对话视图；不引入路由库
 const activeView = ref<ViewName>('chat')
 
-const views: Array<{ key: ViewName; label: string; note?: string }> = [
+const views: Array<{ key: ViewName; label: string }> = [
   { key: 'chat', label: '对话' },
   { key: 'status', label: '状态' },
   { key: 'requirements', label: '需求' },
   { key: 'projects', label: '项目' },
-  { key: 'dicts', label: '字典' },
-  { key: 'gateway', label: '网关', note: '只读' }
+  { key: 'dicts', label: '字典' }
 ]
 </script>
 
@@ -41,7 +39,7 @@ const views: Array<{ key: ViewName; label: string; note?: string }> = [
           :class="{ 'topbar__view-btn--active': activeView === view.key }"
           @click="activeView = view.key"
         >
-          {{ view.label }}<span v-if="view.note" class="topbar__view-note">{{ view.note }}</span>
+          {{ view.label }}
         </button>
       </nav>
       <div class="topbar__meta muted">所有回答仅供参考，不构成操作依据</div>
@@ -62,8 +60,6 @@ const views: Array<{ key: ViewName; label: string; note?: string }> = [
     <RequirementsView v-else-if="activeView === 'requirements'" />
     <ProjectsView v-else-if="activeView === 'projects'" />
     <DictsView v-else-if="activeView === 'dicts'" />
-
-    <GatewayView v-show="activeView === 'gateway'" />
   </div>
 </template>
 
@@ -159,19 +155,6 @@ const views: Array<{ key: ViewName; label: string; note?: string }> = [
   background: var(--primary);
   border-color: var(--primary);
   color: #fff;
-}
-
-.topbar__view-note {
-  font-size: 10px;
-  line-height: 1;
-  padding: 2px 5px;
-  border-radius: 4px;
-  background: rgba(0, 0, 0, 0.18);
-}
-
-.topbar__view-btn:not(.topbar__view-btn--active) .topbar__view-note {
-  background: #eef1f6;
-  color: #7a8699;
 }
 
 @media (max-width: 960px) {

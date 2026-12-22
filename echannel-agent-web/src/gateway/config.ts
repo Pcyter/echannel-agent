@@ -22,6 +22,5 @@ export function gatewayUrl(path: string): string {
 export const PREFIX_RDMP = '/api/rdmp'
 export const PREFIX_AGENT = '/api/agent'
 
-/** 网关自有只读接口 */
-export const GATEWAY_ROUTES_PATH = '/api/v1/gateway/routes'
+/** 网关自有只读接口（探活聚合；routes 接口已随"网关查看"页一并下线） */
 export const GATEWAY_HEALTH_PATH = '/api/v1/gateway/health'

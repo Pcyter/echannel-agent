@@ -1,6 +1,5 @@
-import { gatewayUrl } from '../gateway/config'
+import { http } from './http'
 import type {
-  ApiResponse,
   ApprovalView,
   ChatResponse,
   HealthSummary,
@@ -8,45 +7,31 @@ import type {
 } from '../types'
 
 // V1.4：Agent 控制台请求固定经后端网关（/api/agent 前缀，网关剥离后转发到 :8081）
-const BASE = gatewayUrl((import.meta.env.VITE_API_BASE as string) ?? '/api/agent/api/v1')
+// 统一走 http.ts 出口：超时 / traceId / ApiError 与错误气泡展示与 RDMP 请求一致
+const BASE = (import.meta.env.VITE_API_BASE as string) ?? '/api/agent/api/v1'
 
-function newTraceId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return crypto.randomUUID()
-  }
-  return `web-${Date.now()}-${Math.random().toString(16).slice(2)}`
+interface RequestOptions {
+  method?: string
+  body?: unknown
+  /** 单请求超时覆盖；chat 用 180_000 适配 LLM 长耗时 */
+  timeoutMs?: number
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${BASE}${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Trace-Id': newTraceId(),
-      'X-User-Id': 'web-console',
-      ...(init.headers ?? {})
-    }
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  return http<T>(`${BASE}${path}`, {
+    method: options.method,
+    body: options.body,
+    userId: 'web-console',
+    timeoutMs: options.timeoutMs
   })
-
-  const raw = await response.text()
-  let body: ApiResponse<T>
-  try {
-    body = JSON.parse(raw) as ApiResponse<T>
-  } catch {
-    throw new Error(`响应不是合法 JSON（HTTP ${response.status}）`)
-  }
-
-  if (!response.ok || body.code !== 0) {
-    throw new Error(body.message || `请求失败（HTTP ${response.status}）`)
-  }
-  return body.data
 }
 
 export const api = {
   chat(sessionId: string, input: string, allowedTools: string[] = []): Promise<ChatResponse> {
     return request<ChatResponse>('/chat', {
       method: 'POST',
-      body: JSON.stringify({ sessionId, input, allowedTools })
+      body: { sessionId, input, allowedTools },
+      timeoutMs: 180_000
     })
   },
 
@@ -65,7 +50,7 @@ export const api = {
   decide(id: string, state: 'APPROVED' | 'REJECTED'): Promise<ApprovalView> {
     return request<ApprovalView>(`/admin/approvals/${id}/decide`, {
       method: 'POST',
-      body: JSON.stringify({ state, decidedBy: 'web-console', comment: '控制台操作' })
+      body: { state, decidedBy: 'web-console', comment: '控制台操作' }
     })
   },
 

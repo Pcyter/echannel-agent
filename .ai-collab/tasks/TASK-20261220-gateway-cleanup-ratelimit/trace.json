@@ -1,0 +1,11 @@
+{
+  "task_card": "task.md",
+  "adr": "adr.md",
+  "api_contract": "api-contract.md",
+  "acceptance": "acceptance.feature",
+  "sol_report": "sol-report.md",
+  "test_report": "test-report.md",
+  "screenshots": [],
+  "commit": "",
+  "_note": "实现完成：sol-report / test_report 已于 2026-12-22 产出；roles.luna=false 无 UI 走查截图（以浏览器快照/响应证据替代）；commit 提交后回填。"
+}

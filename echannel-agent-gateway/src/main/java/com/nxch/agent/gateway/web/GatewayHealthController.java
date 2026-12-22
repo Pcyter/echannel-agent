@@ -5,7 +5,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -34,9 +33,4 @@ public class GatewayHealthController {
         return body;
     }
 
-    /** 单目标状态（管理页状态点用）。 */
-    @GetMapping("/health/{id}")
-    public HealthProbeService.TargetHealth healthOne(@PathVariable String id) {
-        return probeService.get(id);
-    }
 }
