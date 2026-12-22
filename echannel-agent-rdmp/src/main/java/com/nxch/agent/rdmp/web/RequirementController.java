@@ -36,10 +36,10 @@ public class RequirementController {
         this.requirementService = requirementService;
     }
 
-    /** U05 创建需求（DRAFT + 当日编号 + CREATE 留痕） */
+    /** U05 创建需求（DRAFT + 当日编号 + CREATE 留痕）；不再携带项目标识 */
     @PostMapping
     public ApiResponse<RequirementView> create(@Valid @RequestBody CreateRequirementRequest req) {
-        ReqRequirement r = requirementService.create(req.projectId(), req.title(), req.description(),
+        ReqRequirement r = requirementService.create(req.title(), req.description(),
                 req.type(), req.priority(), req.owner(), req.reviewer(), req.expectDate());
         return ApiResponse.ok(RequirementView.from(r));
     }

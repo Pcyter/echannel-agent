@@ -3,12 +3,10 @@ package com.nxch.agent.rdmp.service;
 import com.mybatisflex.core.paginate.Page;
 import com.mybatisflex.core.query.QueryWrapper;
 import com.nxch.agent.rdmp.entity.ReqHistory;
-import com.nxch.agent.rdmp.entity.ReqProject;
 import com.nxch.agent.rdmp.entity.ReqRequirement;
 import com.nxch.agent.rdmp.entity.SysDictItem;
 import com.nxch.agent.rdmp.feign.AgentCallbackService;
 import com.nxch.agent.rdmp.mapper.ReqHistoryMapper;
-import com.nxch.agent.rdmp.mapper.ReqProjectMapper;
 import com.nxch.agent.rdmp.mapper.ReqRequirementMapper;
 import com.nxch.agent.rdmp.mapper.SysDictItemMapper;
 import com.nxch.agent.rdmp.trace.TraceContext;
@@ -23,7 +21,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-import static com.nxch.agent.rdmp.entity.table.ReqProjectTableDef.REQ_PROJECT;
 import static com.nxch.agent.rdmp.entity.table.ReqRequirementTableDef.REQ_REQUIREMENT;
 import static com.nxch.agent.rdmp.entity.table.SysDictItemTableDef.SYS_DICT_ITEM;
 
@@ -36,17 +33,15 @@ public class RequirementService {
     /** 终态：禁编辑（1007）与流转（1002）。 */
     private static final List<String> TERMINAL_STATUSES = List.of("CLOSED", "CANCELLED");
 
-    private final ReqProjectMapper projectMapper;
     private final ReqRequirementMapper requirementMapper;
     private final ReqHistoryMapper historyMapper;
     private final SysDictItemMapper dictItemMapper;
     private final CodeSeqGenerator codeSeqGenerator;
     private final AgentCallbackService agentCallbackService;
 
-    public RequirementService(ReqProjectMapper projectMapper, ReqRequirementMapper requirementMapper,
+    public RequirementService(ReqRequirementMapper requirementMapper,
                               ReqHistoryMapper historyMapper, SysDictItemMapper dictItemMapper,
                               CodeSeqGenerator codeSeqGenerator, AgentCallbackService agentCallbackService) {
-        this.projectMapper = projectMapper;
         this.requirementMapper = requirementMapper;
         this.historyMapper = historyMapper;
         this.dictItemMapper = dictItemMapper;
@@ -55,17 +50,10 @@ public class RequirementService {
     }
 
     @Transactional
-    public ReqRequirement create(Long projectId, String title, String description,
+    public ReqRequirement create(String title, String description,
                                  String type, String priority, String owner, String reviewer,
                                  LocalDate expectDate) {
-        // 项目存在且启用
-        ReqProject project = projectMapper.selectOneById(projectId);
-        if (project == null) {
-            throw new BizException(1001, "项目不存在");
-        }
-        if (project.getStatus() == null || project.getStatus() != 1) {
-            throw new BizException(1003, "项目已归档，不可新建需求");
-        }
+        // 需求不再归属项目：不校验项目存在性(1001)与归档(1003)，也不再写 project_id
 
         // 字典 code 校验（B01）
         String typeCode = type == null || type.isBlank() ? "FEATURE" : type;
@@ -79,7 +67,6 @@ public class RequirementService {
             String reqCode = codeSeqGenerator.nextReqCode();
             ReqRequirement r = new ReqRequirement();
             r.setReqCode(reqCode);
-            r.setProjectId(projectId);
             r.setTitle(title);
             r.setDescription(description);
             r.setType(typeCode);
@@ -210,17 +197,14 @@ public class RequirementService {
         return s != null && !s.isBlank();
     }
 
-    /** C01-C05 流转：校验链 1001→1002(终态)→1003→1002(动作/起始)→1008→1005，同事务写 TRANSITION 历史。 */
+    /** C01-C05 流转：校验链 1001→1002(终态)→1002(动作/起始)→1008→1005，同事务写 TRANSITION 历史。 */
     @Transactional
     public ReqRequirement transition(long id, String actionCode, String remark, Integer version) {
         ReqRequirement r = get(id);                                            // 1001
         if (TransitionAction.TERMINAL.contains(r.getStatus())) {
             throw new BizException(1002, "终态需求不可流转");
         }
-        ReqProject project = projectMapper.selectOneById(r.getProjectId());
-        if (project == null || project.getStatus() == null || project.getStatus() != 1) {
-            throw new BizException(1003, "项目已归档，禁止流转");                 // 1003
-        }
+        // 不再校验项目归档(1003)：需求已不归属项目，新需求的 project_id 为空
         TransitionAction action = TransitionAction.of(actionCode);
         if (action == null || !action.allowsFrom(r.getStatus())) {
             throw new BizException(1002, "非法流转动作: " + actionCode + "（当前 " + r.getStatus() + "）");

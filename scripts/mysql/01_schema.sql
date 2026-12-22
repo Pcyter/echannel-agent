@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS t_req_project (
 CREATE TABLE IF NOT EXISTS t_req_requirement (
     id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
     req_code    VARCHAR(32)     NOT NULL COMMENT '编号 REQ-YYYYMMDD-XXXX（当日自增）',
-    project_id  BIGINT UNSIGNED NOT NULL COMMENT '所属项目',
+    project_id  BIGINT UNSIGNED NULL COMMENT '历史遗留列，应用不再写入（项目管理已下线）',
     title       VARCHAR(200)    NOT NULL COMMENT '标题',
     description TEXT            NULL COMMENT '描述',
     type        VARCHAR(32)     NOT NULL DEFAULT 'FEATURE' COMMENT '类型字典 item_code',

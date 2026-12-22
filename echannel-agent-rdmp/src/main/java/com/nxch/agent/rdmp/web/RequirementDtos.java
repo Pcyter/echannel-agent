@@ -16,8 +16,6 @@ public final class RequirementDtos {
     }
 
     public record CreateRequirementRequest(
-            @NotNull(message = "projectId 不能为空")
-            Long projectId,
             @NotBlank(message = "标题不能为空")
             @Size(max = 200, message = "标题长度≤200")
             String title,
