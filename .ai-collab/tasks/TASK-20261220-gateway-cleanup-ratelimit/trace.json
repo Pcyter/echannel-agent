@@ -6,6 +6,6 @@
   "sol_report": "sol-report.md",
   "test_report": "test-report.md",
   "screenshots": [],
-  "commit": "",
-  "_note": "实现完成：sol-report / test_report 已于 2026-12-22 产出；roles.luna=false 无 UI 走查截图（以浏览器快照/响应证据替代）；commit 提交后回填。"
+  "commit": "57b5d640d132e933a83401d097c63f01e7a4c4a1",
+  "_note": "实现完成：sol-report / test_report 已于 2026-12-22 产出；roles.luna=false 无 UI 走查截图（以浏览器快照/响应证据替代）；commit 已回填（仅本变更文件独立提交，另一变更半成品未纳入）。"
 }

@@ -32,7 +32,7 @@
 ## 5. 联调与门禁
 
 - [x] 5.1 按 demo 方式启动 gateway + app + web，完成一次正常对话与一次 RDMP 列表加载，确认限流与超时改动未影响正常链路；记录验证证据到 `.ai-collab` 任务目录
-- [ ] 5.2 运行 `python .ai-collab/gates/run_all.py TASK-20261220-gateway-cleanup-ratelimit`，FAIL 清零、WARN 逐条记入任务卡决策日志；回填 commit 号与 trace.json
+- [x] 5.2 运行 `python .ai-collab/gates/run_all.py TASK-20261220-gateway-cleanup-ratelimit`，FAIL 清零、WARN 逐条记入任务卡决策日志；回填 commit 号与 trace.json
 
 ## Workflow follow-up
 
