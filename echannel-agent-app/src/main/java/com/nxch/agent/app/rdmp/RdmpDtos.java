@@ -1,7 +1,9 @@
 package com.nxch.agent.app.rdmp;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 /**
  * RDMP 上游 REST 契约的镜像 DTO（app 侧，不编译依赖 rdmp 模块）。
@@ -73,5 +75,35 @@ public final class RdmpDtos {
             LabelColor type,
             LabelColor priority,
             LabelColor status) {
+    }
+
+    public record CreateProjectRequest(
+            String projectCode,
+            String name,
+            String description,
+            String owner) {
+    }
+
+    public record ProjectView(
+            Long id,
+            String projectCode,
+            String name,
+            String description,
+            String owner,
+            Integer status,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt) {
+    }
+
+    public record ProjectDetail(
+            Long id,
+            String projectCode,
+            String name,
+            String description,
+            String owner,
+            Integer status,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt,
+            Map<String, Long> statusCounts) {
     }
 }

@@ -25,9 +25,10 @@ class AgentApplicationTests {
     @Test
     void contextLoadsWithMockProvider() {
         assertThat(modelGateway).isNotNull();
-        assertThat(toolRegistry.size()).isEqualTo(5);
+        assertThat(toolRegistry.size()).isEqualTo(8);
         assertThat(toolRegistry.names()).contains(
-                "rdmp_requirement_create", "rdmp_requirement_approve", "rdmp_requirement_query");
+                "rdmp_requirement_create", "rdmp_requirement_approve", "rdmp_requirement_query",
+                "rdmp_project_create", "rdmp_project_query", "rdmp_project_archive");
         assertThat(gatekeeper).isNotNull();
     }
 }

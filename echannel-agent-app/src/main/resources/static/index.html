@@ -175,6 +175,23 @@
 
     .composer textarea:focus { border-color: var(--primary); }
 
+    .composer__tools {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .composer__tools label {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+    }
+
     .composer__actions {
       display: flex;
       align-items: center;
@@ -277,6 +294,13 @@
 
       <div class="composer">
         <textarea id="input" rows="3" placeholder="描述现象、实例与时间窗，Ctrl + Enter 发送"></textarea>
+        <div class="composer__tools">
+          <span class="muted">工具授权（默认拒绝；需配置真实模型通道）：</span>
+          <label><input type="checkbox" class="toolAuth" value="rdmp_requirement_create" /> 新增需求</label>
+          <label><input type="checkbox" class="toolAuth" value="rdmp_requirement_approve" /> 审批需求</label>
+          <label><input type="checkbox" class="toolAuth" value="rdmp_project_create" /> 创建项目</label>
+          <label><input type="checkbox" class="toolAuth" value="rdmp_project_archive" /> 归档项目</label>
+        </div>
         <div class="composer__actions">
           <span class="muted">Ctrl + Enter</span>
           <button class="primary" id="sendBtn" type="button">发送</button>
@@ -411,9 +435,11 @@
       appendMessage('user', text);
 
       try {
+        const allowedTools = Array.from(document.querySelectorAll('.toolAuth:checked'))
+          .map(function (el) { return el.value; });
         const data = await request('/chat', {
           method: 'POST',
-          body: JSON.stringify({ sessionId: sessionId, input: text, allowedTools: [] })
+          body: JSON.stringify({ sessionId: sessionId, input: text, allowedTools: allowedTools })
         });
         appendMessage('assistant', data.text, data, false);
       } catch (e) {

@@ -81,7 +81,7 @@ mvn -q -DskipTests package
 
 | profile | 通道 | 端点 / 模型 | 需要的环境变量 |
 | --- | --- | --- | --- |
-| **`newland`（默认）** | 内部模型 | `http://172.32.153.217:4000` / `newland-coding` | `NEWLAND_AUTH_TOKEN` |
+| **`newland`（默认）** | 内部模型 | `http://172.32.150.226:4000` / `newland-coding` | `NEWLAND_AUTH_TOKEN` |
 | `agnes` | agnes | `https://api.agnes-ai.cn/v1` / `agnes-3.0-flash` | `AGNES_API_KEY` |
 | `local` | Mock（离线、零外部依赖） | 本地模拟（无独立 yml，走 `application.yml` 的 `provider=mock`） | 无 |
 | `prod` | DashScope + Redis 会话 | 阿里云 / `qwen-plus` | `DASHSCOPE_API_KEY`（+ Redis 连接） |

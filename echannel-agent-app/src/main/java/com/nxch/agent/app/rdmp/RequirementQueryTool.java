@@ -36,6 +36,7 @@ public class RequirementQueryTool implements AgentTool<RequirementQueryTool.Inpu
     @Override
     public String description() {
         return "按条件分页查询需求平台(RDMP)的需求列表，返回总数与简要分布。"
+                + "必填参数：无（全部可选，不传即查全部）。"
                 + "适用于「有哪些需求/列出需求/查询状态=X的需求」；"
                 + "不要用于修改需求，也不要在用户要求新增或审批时调用。";
     }

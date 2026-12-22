@@ -45,7 +45,8 @@ public class RequirementCreateTool implements AgentTool<RequirementCreateTool.In
     @Override
     public String description() {
         return "在需求平台(RDMP)新建一个需求，返回编号(reqCode)与状态(DRAFT)。"
-                + "仅在用户明确要求新增/创建需求且会话已授权本工具时调用；"
+                + "必填参数：projectId、title。"
+                + "仅在用户明确要求新增/创建需求时调用；"
                 + "不要用于修改已有需求，也不要在用户只是查询时调用。";
     }
 

@@ -16,6 +16,13 @@ const sessionId = ref(newTrace())
 const input = ref('')
 const items = ref<Item[]>([])
 const loading = ref(false)
+const authorizedTools = ref<string[]>([])
+const writeTools = [
+  { value: 'rdmp_requirement_create', label: '新增需求' },
+  { value: 'rdmp_requirement_approve', label: '审批需求' },
+  { value: 'rdmp_project_create', label: '创建项目' },
+  { value: 'rdmp_project_archive', label: '归档项目' }
+]
 const listRef = ref<HTMLElement | null>(null)
 
 function newTrace(): string {
@@ -40,7 +47,7 @@ async function send() {
   await scrollToBottom()
 
   try {
-    const data = await api.chat(sessionId.value, text)
+    const data = await api.chat(sessionId.value, text, authorizedTools.value)
     items.value.push({ id: ++seq, role: 'assistant', text: data.text, meta: data })
   } catch (e) {
     items.value.push({
@@ -136,6 +143,12 @@ function confidenceClass(meta?: ChatResponse): string {
         placeholder="描述现象、实例与时间窗，Ctrl + Enter 发送"
         @keydown="onKeydown"
       ></textarea>
+      <div class="chat__tools">
+        <span>工具授权（默认拒绝；需配置真实模型通道）：</span>
+        <label v-for="tool in writeTools" :key="tool.value">
+          <input v-model="authorizedTools" type="checkbox" :value="tool.value" /> {{ tool.label }}
+        </label>
+      </div>
       <div class="chat__actions">
         <span class="muted">Ctrl + Enter</span>
         <button type="button" :disabled="loading" @click="send">发送</button>
@@ -266,6 +279,23 @@ function confidenceClass(meta?: ChatResponse): string {
 
 .chat__input textarea:focus {
   border-color: var(--primary);
+}
+
+.chat__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.chat__tools label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
 }
 
 .chat__actions {

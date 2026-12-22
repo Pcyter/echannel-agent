@@ -38,7 +38,8 @@ public class RequirementApproveTool implements AgentTool<RequirementApproveTool.
     @Override
     public String description() {
         return "审批需求平台(RDMP)中处于 REVIEWING 的需求，使其流转到 SCHEDULED。"
-                + "仅在用户明确要求审批/通过且会话已授权本工具时调用；"
+                + "必填参数：id。"
+                + "仅在用户明确要求审批/通过时调用；"
                 + "reviewer 软约束由上游校验，不要用于驳回(reject)或其他流转动作。";
     }
 

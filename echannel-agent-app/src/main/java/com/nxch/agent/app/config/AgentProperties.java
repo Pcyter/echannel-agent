@@ -195,7 +195,7 @@ public class AgentProperties {
 
     public static class Newland {
         /** 内部 Anthropic 兼容代理端点（不含 /v1/messages 后缀） */
-        private String baseUrl = "http://172.32.153.217:4000";
+        private String baseUrl = "http://172.32.150.226:4000";
         /** 从环境变量 NEWLAND_AUTH_TOKEN 注入，Bearer 鉴权，禁止入库 */
         private String authToken = "";
         private String model = "newland-coding";

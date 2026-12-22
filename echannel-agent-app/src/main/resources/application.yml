@@ -48,7 +48,7 @@ agent:
       model: ${AGNES_MODEL:agnes-3.0-flash}
       anthropic-version: 2023-06-01
     newland:
-      base-url: ${NEWLAND_BASE_URL:http://172.32.153.217:4000}
+      base-url: ${NEWLAND_BASE_URL:http://172.32.150.226:4000}
       auth-token: ${NEWLAND_AUTH_TOKEN:}
       model: ${NEWLAND_MODEL:newland-coding}
       anthropic-version: 2023-06-01

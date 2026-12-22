@@ -39,7 +39,7 @@ public class NewlandRawModelGateway implements RawModelGateway {
     private final String anthropicVersion;
 
     public NewlandRawModelGateway(
-            @Value("${agent.model.newland.base-url:http://172.32.153.217:4000}") String baseUrl,
+            @Value("${agent.model.newland.base-url:http://172.32.150.226:4000}") String baseUrl,
             @Value("${agent.model.newland.auth-token:}") String authToken,
             @Value("${agent.model.newland.model:newland-coding}") String model,
             @Value("${agent.model.newland.anthropic-version:2023-06-01}") String anthropicVersion,
