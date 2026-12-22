@@ -21,6 +21,40 @@ class LogMaskerTest {
     }
 
     @Test
+    void masksMobileWithPhoneLabel() {
+        String out = LogMasker.mask("phone=13812345678");
+        assertThat(out).doesNotContain("13812345678");
+        assertThat(out).contains("138****5678");
+    }
+
+    @Test
+    void masksMobileWithoutLabel() {
+        // 无标签的真手机号同样必须脱敏——宁可误伤不可漏脱敏
+        String out = LogMasker.mask("联系 13812345678 处理");
+        assertThat(out).doesNotContain("13812345678");
+        assertThat(out).contains("138****5678");
+    }
+
+    @Test
+    void keepsBusinessIdNotMistakenAsMobile() {
+        // 业务 ID 与手机号同为 11 位纯数字，不能误伤——影响排障取证
+        assertThat(LogMasker.mask("订单号 13800138000 已发货")).contains("13800138000");
+        assertThat(LogMasker.mask("流水号=13800138000")).contains("13800138000");
+        assertThat(LogMasker.mask("reqId: 13800138000")).contains("13800138000");
+        assertThat(LogMasker.mask("traceId=13800138000 span")).contains("13800138000");
+        assertThat(LogMasker.mask("库存 SKU 13800138000")).contains("13800138000");
+    }
+
+    @Test
+    void idLabelDoesNotShieldFollowingMobile() {
+        // ID 标签只豁免紧邻其后的数字；后续独立出现的手机号仍要脱敏
+        String out = LogMasker.mask("订单号 13800138000 联系人 13812345678");
+        assertThat(out).contains("13800138000");
+        assertThat(out).contains("138****5678");
+        assertThat(out).doesNotContain("13812345678");
+    }
+
+    @Test
     void masksLandline() {
         String out = LogMasker.mask("电话 0951-12345678 无法接通");
         assertThat(out).doesNotContain("12345678");

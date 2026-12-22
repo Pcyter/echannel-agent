@@ -98,3 +98,6 @@ echannel-agent-rdmp/pom.xml
 | 2026-12-20 | 门禁接入 run_all.py 与看板 | run_all.py GATES 改为四道（开工准入置首）；gen_dashboard.py 同步 GATES 与横幅文案，看板红绿灯含"开工准入" | Opus |
 | 2026-12-20 | 开工门禁验证 | config-module 四道全 PASS（EXIT=0）；TASK-20261212-example（待契约评审）开工准入 FAIL 被拦；看板 18 任务，example 标红、其余已放行任务 PASS/PASS/PASS/PASS | Opus（执行验证） |
 | 2026-12-20 | 提交入库并回填 commit | feat(config) 9ff64fa（config 模块 + 三服务接入 + 日志脱敏，28 文件）；commit 号已回填 trace.json | Opus（执行） |
+| 2026-12-22 | 手机号正则误伤面实测取证 | 扫 38 个真实日志文件：手机号模式命中 0 处、11 位纯数字串仅 1 处（UUID 片段 `9b82aa4b-ef19-...`，被连字符断开，`\b` 边界天然不误伤）。项目 ID 实际形态：需求号 `REQ-日期-序号`、traceId/taskId 为 UUID（36 位带连字符）——均不匹配裸 11 位 | Opus（执行取证） |
+| 2026-12-22 | 手机号正则收窄：ID 标签排除 | 手机号与订单号/流水号/traceId 同为 11 位纯数字，仅凭数字形态无法区分，裸匹配会把「订单号 13800138000」一并打星影响排障取证。新增 ID_LABEL 规则：紧邻订单号/流水号/reqId/traceId/SKU 等标签的 11 位数字按 ID 放行；标签之外裸 11 位数字仍按手机号脱敏（宁可误伤不可漏脱敏，无标签真手机号必须盖住） | Opus |
+| 2026-12-22 | 收窄后验证 | 脱敏单测 7→11 条全 PASS（新增 4 条：带标签/无标签手机号、ID 不误伤、ID 标签不掩盖后续手机号）；全量回归 125 测试 0 失败；端到端用 gateway 薄壳跑真实 logback：用户 138****5678 / 订单号与 traceId 原样保留 / SKU 原样保留 / 姓名地址身份证照常脱敏 | Opus（执行验证） |
