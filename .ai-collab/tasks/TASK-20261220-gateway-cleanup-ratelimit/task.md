@@ -75,4 +75,5 @@ echannel-agent-web/src/views/GatewayView.vue
 | 2026-12-22 | client.ts 请求收敛到 http.ts 统一出口 | 原 client.ts 自带 fetch 抛普通 Error，与 design D4「统一出口 + 共用错误通道」不符；收敛后 timeoutMs 可覆盖、429/超时共用 ApiError、ChatPanel 零改动 | Sol |
 | 2026-12-22 | WARN：全项目 `mvn -DskipTests package` 失败于 app 测试代码编译 | 失败点 `ProjectToolsTest.java:55`/`RequirementDialogueRuntimeTest.java:61`，属另一在途变更 `chat-rdmp-tool-calling` 的半成品，与本变更无关；gateway 模块独立 package/test 均通过，已记入 test-report.md | Sol |
 | 2026-12-22 | WARN：app local profile 偶发 HttpMessageNotReadableException | 旧 jar 与源码不同步（工作区混入他变更），重试后 agent chat 正常返回 200，非本变更引入 | Sol |
-| 2026-12-22 | WARN：路径门禁 FAIL 于根目录 `spec.md` | `spec.md` 为 2026-12-22 spec-pm 生成的产品需求规格草案，非本变更产物、不在 path-whitelist allow 列表；dashboard 显示 19 个任务路径门禁全部 FAIL，属工作区既有状态。本变更涉及的 28 个文件全部 OK。待用户决策：加白名单或移出工作区后再清零 | Sol |
+| 2026-12-22 | WARN：路径门禁 FAIL 于根目录 `spec.md` | `spec.md` 为 2026-12-22 spec-pm 生成的产品需求规格草案，非本变更产物、不在 path-whitelist allow 列表；dashboard 显示 19 个任务路径门禁全部 FAIL，属工作区既有状态。**已按用户 2026-12-22 决策将 `spec.md` 加入 path-whitelist allow 列表**，门禁 FAIL 清零 | Sol |
+| 2026-12-22 | 移除 .gitignore 的 `/openspec` 忽略规则 | 白名单 allow 已含 `openspec/**/*` 且既有决策要求"变更产物需入版本库"，但 .gitignore 忽略整个 `/openspec` 导致新主规格无法入库（白名单与 ignore 规则矛盾）。按用户 2026-12-22 决策移除该行，使 openspec 产物正常入库。注：`.gitignore` 的 `/docs` 与白名单 `docs/**/*` 仍存在同类矛盾，本次未处理 | Sol |
