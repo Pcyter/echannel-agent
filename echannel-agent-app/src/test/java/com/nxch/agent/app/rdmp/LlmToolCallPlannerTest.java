@@ -94,15 +94,20 @@ class LlmToolCallPlannerTest {
     void bindInputRejectsUnknownFieldsAndCoercesNumbers() {
         RequirementCreateTool create = new RequirementCreateTool(Mockito.mock(RdmpClient.class));
         assertThatThrownBy(() -> LlmToolCallPlanner.bindInput(create,
-                Map.of("projectId", 1, "title", "x", "deleted", true)))
+                Map.of("title", "x", "deleted", true)))
                 .isInstanceOf(ToolException.class)
                 .hasMessageContaining("未知参数: deleted");
 
+        // 项目标识已下线：projectId 不再是合法入参，模型若仍输出应被拒绝
+        assertThatThrownBy(() -> LlmToolCallPlanner.bindInput(create,
+                Map.of("projectId", 1, "title", "x")))
+                .isInstanceOf(ToolException.class)
+                .hasMessageContaining("未知参数: projectId");
+
         Object bound = LlmToolCallPlanner.bindInput(create,
-                Map.of("projectId", "1", "title", "登录失败重试", "priority", "P1"));
+                Map.of("title", "登录失败重试", "priority", "P1"));
         assertThat(bound).isInstanceOf(RequirementCreateTool.Input.class);
         RequirementCreateTool.Input input = (RequirementCreateTool.Input) bound;
-        assertThat(input.projectId()).isEqualTo(1L);
         assertThat(input.title()).isEqualTo("登录失败重试");
         assertThat(input.priority()).isEqualTo("P1");
         assertThat(input.description()).isNull();

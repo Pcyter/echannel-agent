@@ -27,7 +27,6 @@ public class RequirementCreateTool implements AgentTool<RequirementCreateTool.In
     }
 
     public record Input(
-            Long projectId,
             String title,
             String description,
             String type,
@@ -45,7 +44,7 @@ public class RequirementCreateTool implements AgentTool<RequirementCreateTool.In
     @Override
     public String description() {
         return "在需求平台(RDMP)新建一个需求，返回编号(reqCode)与状态(DRAFT)。"
-                + "必填参数：projectId、title。"
+                + "必填参数：title。"
                 + "仅在用户明确要求新增/创建需求时调用；"
                 + "不要用于修改已有需求，也不要在用户只是查询时调用。";
     }
@@ -62,11 +61,11 @@ public class RequirementCreateTool implements AgentTool<RequirementCreateTool.In
 
     @Override
     public ToolResult invoke(Input input, ToolContext ctx) {
-        if (input == null || input.projectId() == null || input.title() == null || input.title().isBlank()) {
-            throw new com.nxch.agent.core.tool.ToolException(name(), "projectId 与 title 必填");
+        if (input == null || input.title() == null || input.title().isBlank()) {
+            throw new com.nxch.agent.core.tool.ToolException(name(), "title 必填");
         }
         CreateRequirementRequest body = new CreateRequirementRequest(
-                input.projectId(), input.title().trim(), input.description(),
+                input.title().trim(), input.description(),
                 input.type(), input.priority(), input.owner(), input.reviewer(),
                 parseDate(input.expectDate()));
         RequirementView view = rdmpClient.create(body, ctx.userId());
@@ -75,12 +74,11 @@ public class RequirementCreateTool implements AgentTool<RequirementCreateTool.In
         data.put("id", view.id());
         data.put("reqCode", view.reqCode());
         data.put("status", view.status());
-        data.put("projectId", view.projectId());
         data.put("version", view.version());
         data.put("reporter", view.reporter());
 
-        String summary = "已新增需求 %s（id=%d，status=%s，projectId=%d，reporter=%s）"
-                .formatted(view.reqCode(), view.id(), view.status(), view.projectId(), view.reporter());
+        String summary = "已新增需求 %s（id=%d，status=%s，reporter=%s）"
+                .formatted(view.reqCode(), view.id(), view.status(), view.reporter());
         boolean truncated = summary.getBytes(StandardCharsets.UTF_8).length > maxResultBytes();
         return new ToolResult(data, truncated, summary);
     }

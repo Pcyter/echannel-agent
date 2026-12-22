@@ -92,7 +92,7 @@ class RequirementDialogueRuntimeTest {
         assertThat(projQuery.text()).contains("共 1 个");
 
         // 4 个 WRITE 工具在显式授权后执行
-        modelReturns(gateway, "{\"tool\":\"rdmp_requirement_create\",\"arguments\":{\"projectId\":1,\"title\":\"登录失败重试\"}}");
+        modelReturns(gateway, "{\"tool\":\"rdmp_requirement_create\",\"arguments\":{\"title\":\"登录失败重试\"}}");
         AgentReply reqCreate = runtime.invoke(request("新建需求", List.of("rdmp_requirement_create")), ctx("alice"));
         assertThat(reqCreate.degraded()).isFalse();
         assertThat(reqCreate.text()).contains("REQ-C-0001");
@@ -122,7 +122,7 @@ class RequirementDialogueRuntimeTest {
         ModelGateway gateway = Mockito.mock(ModelGateway.class);
         RequirementDialogueRuntime runtime = runtime(client, gateway);
         Map<String, String> calls = Map.of(
-                "rdmp_requirement_create", "{\"tool\":\"rdmp_requirement_create\",\"arguments\":{\"projectId\":1,\"title\":\"x\"}}",
+                "rdmp_requirement_create", "{\"tool\":\"rdmp_requirement_create\",\"arguments\":{\"title\":\"x\"}}",
                 "rdmp_requirement_approve", "{\"tool\":\"rdmp_requirement_approve\",\"arguments\":{\"id\":3}}",
                 "rdmp_project_create", "{\"tool\":\"rdmp_project_create\",\"arguments\":{\"projectCode\":\"DEMO_1\",\"name\":\"x\"}}",
                 "rdmp_project_archive", "{\"tool\":\"rdmp_project_archive\",\"arguments\":{\"id\":7}}");

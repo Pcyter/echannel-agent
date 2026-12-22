@@ -22,7 +22,6 @@ public final class RdmpDtos {
     }
 
     public record CreateRequirementRequest(
-            Long projectId,
             String title,
             String description,
             String type,
