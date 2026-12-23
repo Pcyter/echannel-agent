@@ -25,6 +25,7 @@ import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolRegistry;
 import com.nxch.agent.model.ModelAccessDeniedException;
 import com.nxch.agent.model.ModelGateway;
+import com.nxch.agent.model.ModelOutputIncompleteException;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.message.Msg;
@@ -63,13 +64,13 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
     static final List<String> DIALOGUE_TOOLS = List.of(
             "rdmp_requirement_create", "rdmp_requirement_query", "rdmp_requirement_approve");
 
-    private static final Duration TIMEOUT = Duration.ofSeconds(90);
-
     private final ModelGateway modelGateway;
     private final ToolRegistry toolRegistry;
     private final SessionStore sessionStore;
     private final AgentProperties properties;
     private final String modelName;
+    /** 单轮整体超时：带思维链的通道单次调用就几十秒，ReAct 一轮还可能多次调模型，不写死 90 秒。 */
+    private final Duration timeout;
 
     public AgentScopeDialogueRuntime(ModelGateway modelGateway, ToolRegistry toolRegistry,
                                      SessionStore sessionStore, AgentProperties properties) {
@@ -78,6 +79,7 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         this.sessionStore = sessionStore;
         this.properties = properties;
         this.modelName = properties.getModel().getProvider();
+        this.timeout = Duration.ofSeconds(properties.getDialogue().effectiveTimeoutSeconds());
     }
 
     @Override
@@ -91,15 +93,23 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
 
         int maxIters = Math.max(1, Math.min(request.maxRounds(), AgentRequest.HARD_MAX_ROUNDS));
         ToolRunRecorder recorder = new ToolRunRecorder();
-        AgentScopeModelAdapter adapter = new AgentScopeModelAdapter(modelGateway, modelName);
+        AgentScopeModelAdapter adapter = new AgentScopeModelAdapter(modelGateway, modelName,
+                properties.getModel().getMaxTokens());
         ReActAgent agent = buildAgent(adapter, recorder, request, context, maxIters);
 
         Msg reply;
         try {
-            reply = agent.call(toMessages(session, request), RuntimeContext.empty()).block(TIMEOUT);
+            reply = agent.call(toMessages(session, request), RuntimeContext.empty()).block(timeout);
+        } catch (ModelOutputIncompleteException e) {
+            return degradeIncomplete(taskId, e, usageOf(adapter));
         } catch (ModelAccessDeniedException e) {
             return degradeWithUserText(taskId, "出网内容被安全策略拦截：" + e.getMessage(), usageOf(adapter));
         } catch (RuntimeException e) {
+            // 框架可能把异常包进自己的错误类型，按 cause 链再认一次「输出不完整」
+            ModelOutputIncompleteException incomplete = causeOf(e, ModelOutputIncompleteException.class);
+            if (incomplete != null) {
+                return degradeIncomplete(taskId, incomplete, usageOf(adapter));
+            }
             log.warn("对话运行时异常 taskId={}", taskId, e);
             return degradeWithUserText(taskId, "模型通道异常：" + rootMessage(e), usageOf(adapter));
         }
@@ -287,6 +297,31 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         return new AgentReply(taskId, UserFacingText.reason(reason, TraceContext.traceIdOr("-")),
                 List.of(), Confidence.LOW, List.of(), usage, true, UserFacingText.category(reason),
                 TurnStatus.DEGRADED, steps("理解你的需求", "未能完成，已给出可操作提示"), null);
+    }
+
+    /** 输出不完整（截断/空内容）：用户看到可操作原因，内部原因写日志，用量不能因为失败就丢。 */
+    private static AgentReply degradeIncomplete(String taskId, ModelOutputIncompleteException e, Usage usage) {
+        log.warn("对话降级 taskId={} reason={} stopReason={} blocks={} in={} out={}",
+                taskId, e.getReason(), e.getStopReason(), String.join("+", e.getBlockTypes()),
+                e.getInputTokens(), e.getOutputTokens());
+        Usage spent = new Usage(usage.promptTokens() + e.getInputTokens(),
+                usage.completionTokens() + e.getOutputTokens(), usage.latencyMs(), usage.model());
+        return degradeWithUserText(taskId, "输出截断 / ModelOutputIncomplete", spent);
+    }
+
+    private static <T extends Throwable> T causeOf(Throwable error, Class<T> type) {
+        Throwable current = error;
+        int guard = 0;
+        while (current != null && guard++ < 16) {
+            if (type.isInstance(current)) {
+                return type.cast(current);
+            }
+            if (current.getCause() == current) {
+                break;
+            }
+            current = current.getCause();
+        }
+        return null;
     }
 
     private static Usage usageOf(AgentScopeModelAdapter adapter) {

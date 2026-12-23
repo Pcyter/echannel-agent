@@ -15,6 +15,8 @@ import io.agentscope.core.model.ChatResponse;
 import io.agentscope.core.model.ChatUsage;
 import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.ToolSchema;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
 
 import java.util.ArrayList;
@@ -36,23 +38,34 @@ import java.util.UUID;
 public class AgentScopeModelAdapter extends ChatModelBase {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final Logger log = LoggerFactory.getLogger(AgentScopeModelAdapter.class);
 
     private final ModelGateway gateway;
     private final String modelName;
+    private final int maxTokens;
     private int promptTokens;
     private int completionTokens;
     private String lastModel;
 
     public AgentScopeModelAdapter(ModelGateway gateway, String modelName) {
+        this(gateway, modelName, ModelOptions.defaults().maxTokens());
+    }
+
+    /**
+     * @param maxTokens 单次调用输出上限，由配置（agent.model.max-tokens）决定；思维链通道需更大余量
+     */
+    public AgentScopeModelAdapter(ModelGateway gateway, String modelName, int maxTokens) {
         this.gateway = gateway;
         this.modelName = modelName == null ? "gateway" : modelName;
+        this.maxTokens = maxTokens > 0 ? maxTokens : ModelOptions.defaults().maxTokens();
         setContextWindowSize(32_000);
     }
 
     @Override
     protected Flux<ChatResponse> doStream(List<Msg> messages, List<ToolSchema> tools,
                                           GenerateOptions options) {
-        ModelResponse response = gateway.chat(toModelMessages(messages, tools), ModelOptions.defaults());
+        ModelResponse response = gateway.chat(toModelMessages(messages, tools),
+                new ModelOptions(maxTokens, ModelOptions.defaults().temperature()));
         if (response != null) {
             promptTokens += response.promptTokens();
             completionTokens += response.completionTokens();
@@ -124,6 +137,13 @@ public class AgentScopeModelAdapter extends ChatModelBase {
         } else {
             String answer = parsed.get("answer") instanceof String a && !a.isBlank() ? a : content;
             blocks.add(TextBlock.builder().text(answer).build());
+            if (content.isBlank()) {
+                // 其他通道（非 newland）也可能回空串：标记结束原因，便于运行时/日志区分「空回答」与正常结束
+                finishReason = "empty";
+                log.warn("模型返回空内容 model={} promptTokens={} completionTokens={}",
+                        modelName, response == null ? 0 : response.promptTokens(),
+                        response == null ? 0 : response.completionTokens());
+            }
         }
         int promptTokens = response == null ? 0 : response.promptTokens();
         int completionTokens = response == null ? 0 : response.completionTokens();

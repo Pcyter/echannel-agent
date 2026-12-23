@@ -78,6 +78,9 @@ public final class UserFacingText {
      */
     public static String category(String internalReason) {
         String s = internalReason == null ? "" : internalReason.trim();
+        if (isOutputIncomplete(s)) {
+            return "回答被截断";
+        }
         if (s.contains("ToolNotAllowed")) {
             return "需要授权";
         }
@@ -122,6 +125,11 @@ public final class UserFacingText {
         if (s.isEmpty()) {
             return "本次操作未能完成，请稍后重试。";
         }
+        // 必须排在「模型」分支之前：截断原因的键里带 Model，否则会被误判成「模型服务不可用」
+        if (isOutputIncomplete(s)) {
+            return "这次的回答因长度限制没能完整生成。可以把要求拆小一些（例如一次只让我办一件事），"
+                    + "或先告诉我要看哪一部分；本次没有改动任何数据。";
+        }
         if (s.contains("ToolNotAllowed")) {
             return "这项操作会修改数据，需要先授权。请在输入框下方勾选对应操作后再试；" + notExecuted();
         }
@@ -161,6 +169,12 @@ public final class UserFacingText {
         if (s.contains("拦截") || s.contains("守门")) {
             return "输入中包含疑似密钥或敏感凭据，为保护数据安全已在出网前拦截。请删除相关内容后重试。";
         }
-        return "本次操作未能完成，请稍后重试或换个说法。";
+        return "本次没能完成，原因暂未归类。可以把请求拆小一些或换成更具体的说法重试，并把追踪号发给我们排查。";
+    }
+
+    /** 输出不完整（截断/空内容）：与「模型通道不可用」区分开，两者对用户意味着不同的下一步。 */
+    private static boolean isOutputIncomplete(String reason) {
+        return reason.contains("截断") || reason.contains("Truncated") || reason.contains("空回答")
+                || reason.contains("ModelOutputIncomplete");
     }
 }

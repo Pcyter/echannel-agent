@@ -17,6 +17,7 @@ import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolRegistry;
 import com.nxch.agent.model.ModelGateway;
 import com.nxch.agent.model.ModelInvocationException;
+import com.nxch.agent.model.ModelOutputIncompleteException;
 import com.nxch.agent.model.ModelResponse;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -147,6 +148,29 @@ class AgentScopeDialogueRuntimeTest {
 
         assertThat(reply.degraded()).isTrue();
         assertThat(reply.status()).isEqualTo(TurnStatus.DEGRADED);
+    }
+
+    @Test
+    void incompleteOutputDegradesWithTruncationReason() {
+        ModelGateway gateway = (messages, options) -> {
+            throw new ModelOutputIncompleteException("newland", ModelOutputIncompleteException.Reason.TRUNCATED,
+                    "max_tokens", List.of("thinking", "text"), 903, 9216);
+        };
+
+        com.nxch.agent.core.guard.TraceContext.set("trace-1", "task-1", "u1");
+        try {
+            AgentReply reply = runtime(queryClient(), gateway)
+                    .invoke(request("完成本周开发需求的交付任务报告计划", List.of()), context);
+
+            assertThat(reply.degraded()).isTrue();
+            assertThat(reply.status()).isEqualTo(TurnStatus.DEGRADED);
+            assertThat(reply.degradeReason()).isEqualTo("回答被截断");
+            assertThat(reply.text()).contains("长度限制", "追踪号：trace-1");
+            assertThat(reply.text()).doesNotContain("max_tokens", "ModelOutputIncomplete", "Exception");
+            assertNoInternalTerms(reply);
+        } finally {
+            com.nxch.agent.core.guard.TraceContext.clear();
+        }
     }
 }
 

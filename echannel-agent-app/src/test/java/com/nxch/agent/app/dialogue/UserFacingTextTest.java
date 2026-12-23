@@ -25,6 +25,8 @@ class UserFacingTextTest {
             "需求平台调用失败，未执行任何写操作。",
             "模型通道异常：connection refused",
             "出网内容被安全策略拦截：secret_key",
+            "输出截断 / ModelOutputIncomplete",
+            "空回答",
             "");
 
     @Test
@@ -68,8 +70,7 @@ class UserFacingTextTest {
     }
 
     @Test
-    void reasonTableCoversEveryMappedInternalCode() {
-        Map<String, String> expected = Map.of(
+    void reasonTableCoversEveryMappedInternalCode() {        Map<String, String> expected = Map.of(
                 "1004", "编码已经被使用",
                 "1005", "刷新",
                 "1006", "信息不完整",
@@ -80,5 +81,23 @@ class UserFacingTextTest {
                 "1010", "编码");
         expected.forEach((code, phrase) ->
                 assertThat(UserFacingText.reason("RDMP code=" + code, null)).as(code).contains(phrase));
+    }
+
+    @Test
+    void truncationReasonsGiveActionableCopy() {
+        String truncated = UserFacingText.reason("输出截断 / ModelOutputIncomplete", "tr-9");
+
+        assertThat(truncated).contains("长度限制", "拆小", "没有改动任何数据", "追踪号：tr-9");
+        assertThat(truncated).doesNotContain("Model", "Truncated", "max_tokens");
+        assertThat(UserFacingText.category("输出截断 / ModelOutputIncomplete")).isEqualTo("回答被截断");
+        assertThat(UserFacingText.category("空回答")).isEqualTo("回答被截断");
+        assertThat(UserFacingText.reason("空回答", null)).contains("长度限制");
+    }
+
+    @Test
+    void unmappedReasonStaysActionable() {
+        String text = UserFacingText.reason("某个未登记的原因 xyz", "tr-7");
+
+        assertThat(text).contains("暂未归类", "追踪号：tr-7").doesNotContain("换个说法", "xyz");
     }
 }

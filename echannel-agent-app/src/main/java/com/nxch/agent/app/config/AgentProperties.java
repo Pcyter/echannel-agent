@@ -76,6 +76,11 @@ public class AgentProperties {
     public static class Model {
         /** mock / dashscope / ollama / agnes / newland */
         private String provider = "mock";
+        /**
+         * 单次模型调用的输出上限（token）。思维链类通道需要更大余量，按 profile 覆盖，
+         * 见 application-newland.yml；缺省保持 1024 不影响其他通道。
+         */
+        private int maxTokens = 1024;
         private final DashScope dashscope = new DashScope();
         private final Ollama ollama = new Ollama();
         private final Agnes agnes = new Agnes();
@@ -87,6 +92,14 @@ public class AgentProperties {
 
         public void setProvider(String provider) {
             this.provider = provider;
+        }
+
+        public int getMaxTokens() {
+            return maxTokens;
+        }
+
+        public void setMaxTokens(int maxTokens) {
+            this.maxTokens = maxTokens;
         }
 
         public DashScope getDashscope() {
@@ -207,6 +220,8 @@ public class AgentProperties {
         private String anthropicVersion = "2023-06-01";
         /** 读超时（毫秒），内部代理长任务场景默认 50 分钟，对应 API_TIMEOUT_MS */
         private long timeoutMs = 3_000_000L;
+        /** 输出被截断时的单次重试上限；该通道模型必先输出思维链，需留足余量 */
+        private int retryMaxTokens = 8192;
 
         public String getBaseUrl() {
             return baseUrl;
@@ -247,6 +262,14 @@ public class AgentProperties {
         public void setTimeoutMs(long timeoutMs) {
             this.timeoutMs = timeoutMs;
         }
+
+        public int getRetryMaxTokens() {
+            return retryMaxTokens;
+        }
+
+        public void setRetryMaxTokens(int retryMaxTokens) {
+            this.retryMaxTokens = retryMaxTokens;
+        }
     }
 
     public static class Session {
@@ -275,12 +298,34 @@ public class AgentProperties {
         /** 规划时注入模型的最近会话消息条数 */
         private int historyRounds = 10;
 
+        /**
+         * 单轮对话的整体超时秒数。带思维链的通道一次调用就可能几十秒，
+         * 且 ReAct 一轮可能调用多次模型，默认 180 秒；上限 600 秒。
+         */
+        private int timeoutSeconds = 180;
+
         public int getHistoryRounds() {
             return historyRounds;
         }
 
         public void setHistoryRounds(int historyRounds) {
             this.historyRounds = historyRounds;
+        }
+
+        public int getTimeoutSeconds() {
+            return timeoutSeconds;
+        }
+
+        public void setTimeoutSeconds(int timeoutSeconds) {
+            this.timeoutSeconds = timeoutSeconds;
+        }
+
+        /** 收敛到 [30,600]，避免误配成 0 或无限等待。 */
+        public int effectiveTimeoutSeconds() {
+            if (timeoutSeconds < 30) {
+                return 30;
+            }
+            return Math.min(timeoutSeconds, 600);
         }
     }
 

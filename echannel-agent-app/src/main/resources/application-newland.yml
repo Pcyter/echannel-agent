@@ -5,3 +5,13 @@ agent:
   env: beta
   model:
     provider: newland
+    # 该通道模型必先输出思维链，1024 会把预算吃光导致正文为空；默认 4096，改后需重启
+    max-tokens: 4096
+    newland:
+      # 输出被截断时的一次性重试上限（单轮最多重试一次）
+      retry-max-tokens: 8192
+      # 首次调用超过该耗时就不再重试，避免整轮被拖到超时（见 design.md D9）
+      retry-budget-ms: 90000
+  dialogue:
+    # 单轮整体超时：思维链通道单次 20~70 秒，ReAct 一轮可能多次调用；默认 180，收敛到 [30,600]
+    timeout-seconds: 180

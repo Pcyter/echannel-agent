@@ -19,6 +19,7 @@
 |---|---|---|
 | V1.0 | 2026-12-22 | 初稿：基于项目现状与近期已确认决策（内网演示定位、模型通道、验证基线）编写 |
 | V2.0 | 2026-12-23 | ① 新增 §7「多轮思考与问答需求」：现状痛点分析、基于 AgentScope 的多轮思考（思考-行动-观察/澄清追问/分步推理/会话记忆）交互流程、状态机、接口与数据契约、AgentScope 实现约束、FR-QA 需求清单与可验证验收标准；② 新增 §8「友好度优化要求」：禁用内部术语、友好文案映射、引导与澄清、步骤与结论结构化、异常/降级/脱敏提示、前端展示与 AC 验收；③ 新增 §2.2 平台定位与边界、§14 与既有文档对应关系、附录 A 平台定位校准记录；④ 删除原 §6.5 协作治理（FR-CO-01~05）及原 §2.3/§4.1/§8.1 等与「电子渠道 Agent 能力底座（内网演示）」定位不符的 AI 协作治理、P3 协作框架、任务卡/门禁/OpenSpec 流程类描述；⑤ 按当前代码事实校正视图与工具现状：网关只读视图与项目管理能力先后下线（前端四视图、注册工具 5 个、对话 3 工具），Agent 限流与前端超时已实现、对话记忆/有界循环已提交（commit `0559e82`），`remove-project-management` 已实施完成（工作区待提交，详见 §10.3），并统一 newland 端点为 `172.32.150.226:4000`。 |
+| V2.1 | 2026-12-23 | 按 `openspec/changes/model-truncation-empty-reply` 同步模型通道输出完整性口径：§5.2/§5.3 补 `agent.model.max-tokens`（newland 4096）、`retry-max-tokens`（8192）、`retry-budget-ms`（90000）、`agent.dialogue.timeout-seconds`（180，收敛 [30,600]）；§8.1 文案映射补「回答被截断」与改写后的兜底句（废弃「请稍后重试或换个说法」）；§10 成本与限制补截断重试与整轮超时；Q-07 标注部分解决（对话整轮超时已统一，其余通道待统一） |
 
 ---
 
@@ -183,7 +184,7 @@
 
 | profile | 通道 | 端点 / 模型 | 鉴权 / 环境变量 | 会话 | 说明 |
 |---|---|---|---|---|---|
-| `newland`（`application.yml` 默认 active） | 内部模型（Anthropic Messages 协议） | `http://172.32.150.226:4000` / `newland-coding` | `NEWLAND_AUTH_TOKEN`（`Authorization: Bearer`）+ `anthropic-version: 2023-06-01` | memory（默认）；`prod` 切 Redis | connect 10s；读超时默认 `3000000ms`；可选 `NEWLAND_BASE_URL` / `NEWLAND_MODEL` / `NEWLAND_TIMEOUT_MS`。**已实测可正常对话** |
+| `newland`（`application.yml` 默认 active） | 内部模型（Anthropic Messages 协议） | `http://172.32.150.226:4000` / `newland-coding` | `NEWLAND_AUTH_TOKEN`（`Authorization: Bearer`）+ `anthropic-version: 2023-06-01` | memory（默认）；`prod` 切 Redis | connect 10s；读超时默认 `3000000ms`；输出上限 `agent.model.max-tokens: 4096`（该通道必先输出思维链，1024 会吃光预算导致正文为空）；截断后按 `agent.model.newland.retry-max-tokens: 8192` 重试一次，首次耗时超 `retry-budget-ms: 90000` 则不再重试；单轮整体超时 `agent.dialogue.timeout-seconds: 180`（收敛 `[30,600]`）。**已实测可正常对话（4096 实测 21~35s 完成）** |
 | `local`（演示脚本默认） | Mock（离线、零外部依赖） | 本地模拟（无独立 yml，走 `application.yml` 的 `provider: mock`） | 无 | memory | 输出标注 `[MOCK]`；冒烟脱敏断言依赖其确定性输出；不产出工具调用 JSON |
 | `agnes` | agnes（Anthropic Messages 协议） | `https://api.agnes-ai.cn/v1` / `agnes-3.0-flash` | `AGNES_API_KEY`（`x-api-key`） | memory | 客户端裸 RestClient，无显式超时 |
 | `prod` | DashScope + Redis 会话 | `https://dashscope.aliyuncs.com/compatible-mode/v1` / `qwen-plus` | `DASHSCOPE_API_KEY` + Redis | redis | 客户端裸 RestClient，无显式超时 |
@@ -197,6 +198,8 @@
 |---|---|---|---|
 | `NEWLAND_AUTH_TOKEN` | 空（必填才可调用） | 内部模型 Bearer 鉴权 | `echannel-agent-app/src/main/resources/application.yml`、`application-newland.yml` |
 | `NEWLAND_BASE_URL` / `NEWLAND_MODEL` / `NEWLAND_TIMEOUT_MS` | `http://172.32.150.226:4000` / `newland-coding` / `3000000` | newland 覆盖项 | 同上 |
+| `agent.model.max-tokens` / `agent.model.newland.retry-max-tokens` / `agent.model.newland.retry-budget-ms` | `1024`（代码缺省）/ `8192` / `90000`；`application-newland.yml` 覆盖 `max-tokens: 4096` | 单次输出上限、截断重试上限、重试时间预算；改后需重启 | `AgentProperties.java`、`NewlandRawModelGateway.java`、`application-newland.yml` |
+| `agent.dialogue.timeout-seconds` | `180`（收敛 `[30,600]`） | 单轮对话整体超时；思维链通道单次即 20~70s，写死 90s 会误判成「模型服务不可用」 | `AgentProperties.Dialogue`、`AgentScopeDialogueRuntime.java`、`application-newland.yml` |
 | `RDMP_DB_URL` / `RDMP_DB_USER` / `RDMP_DB_PASSWORD` | `jdbc:mysql://localhost:3306/rdmpdb?...` / `root` / `123456` | rdmp 数据源（联调环境覆盖） | `echannel-agent-config/src/main/resources/config/datasource.yml` |
 | `AGENT_APP_BASE_URL` | `http://localhost:8081` | rdmp Feign 回调 app 地址 | `echannel-agent-rdmp/src/main/resources/application.yml` |
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | `127.0.0.1` / `6379` / 空 | app Redis（prod 会话） | `echannel-agent-config/src/main/resources/config/redis.yml` |
@@ -559,6 +562,8 @@ RECEIVED
 | 上游 `RDMP code=1008`（非审批人） | 「当前操作人不是这条需求的审批人，无法执行审批。」 |
 | 上游不可用/超时 | 「需求平台暂时不可用，本次未执行任何写入，请稍后重试。（追踪号：{traceId}）」 |
 | 模型通道不可用 | 「助手暂时无法连接模型服务，请稍后重试。（追踪号：{traceId}）」 |
+| 模型输出被截断（`输出截断 / ModelOutputIncomplete`，含 `空回答`） | 「这次的回答因长度限制没能完整生成。可以把要求拆小一些（例如一次只让我办一件事），或先告诉我要看哪一部分；本次没有改动任何数据。（追踪号：{traceId}）」——分类标签「回答被截断」 |
+| 降级原因未归类（兜底） | 「本次没能完成，原因暂未归类。可以把请求拆小一些或换成更具体的说法重试，并把追踪号发给我们排查。（追踪号：{traceId}）」——**已废弃**旧兜底句「本次操作未能完成，请稍后重试或换个说法。」 |
 | L2 拦截 | 「输入中包含疑似密钥或敏感凭据，为保护数据安全已在出网前拦截。请删除后重试。」 |
 | L1 脱敏触发 | 「已对输入中的手机号/证件号等敏感信息做脱敏处理，原始内容不会发送给外部模型。」 |
 | 网关 429 | 「请求过于频繁，请稍后再试。」 |
@@ -643,7 +648,8 @@ RECEIVED
 
 - 单机部署、演示规模；1 万条需求分页查询 < 200ms（索引 `idx_project_status` / `idx_status` / `idx_priority`）；`size` 上限 100；字典每类型 200 项上限。
 - 任务包同进程串行扇出，workers 上限 3；判分为纯函数。
-- **多轮问答成本**：单次请求模型调用次数受 `maxRounds`（默认 8）与早停约束；每轮调用计入 `usage`；对话响应目标（内网演示）：普通问答 1 轮内返回；工具场景受模型通道延迟影响，前端 chat 超时 180s（`client.ts:34`），服务端模型超时策略待统一（Q-07）。
+- **多轮问答成本**：单次请求模型调用次数受 `maxRounds`（默认 8）与早停约束；每轮调用计入 `usage`；对话响应目标（内网演示）：普通问答 1 轮内返回；工具场景受模型通道延迟影响，前端 chat 超时 180s（`client.ts:34`），服务端单轮整体超时已统一为可配置的 180s（`agent.dialogue.timeout-seconds`，收敛 `[30,600]`）；其余通道读超时仍待统一（Q-07）。
+- 截断/空内容不再以空回答成功返回：`newland` 通道读 `stop_reason`，截断时按 `retry-max-tokens` 有限重试一次（受 `retry-budget-ms` 约束），仍失败则给「回答被截断」可操作提示并记录诊断日志（`provider/model/attempt/stop/blocks/in/out/traceId`）。
 - 会话历史注入条数默认 10（`history-rounds`），Redis 单值超 64KB 裁剪（保留最近 10 条）；多轮思考不无界增长上下文。
 - `newland` 同步调用，读超时默认 3000000ms（需按演示/生产场景分层，见 Q-07）；网关令牌桶 capacity 10、refill 5/s（已实现，单实例进程内计数）。
 
@@ -831,7 +837,7 @@ JDK 21（虚拟线程启用）、Spring Boot 4.0.8、Spring Cloud 2025.1.3（Ope
 | Q-04 | `openspec/changes/remove-project-management`（需求平铺）是否在本次演示前收口？ | 决定 6 工具/项目视图/项目接口/1003/1004 是否保留；影响 §6.2 与 §7 验收口径 | **已决议收口**：项目能力整体下线（工具目录 3 个、项目四接口 404/1001、1003/1004 退役），本规格已同步 |
 | Q-05 | 面向用户对话是否展示元信息（步骤、置信度、token/模型、evidence、traceId）及写操作确认交互形态？ | 影响 `ChatPanel` 信息密度与「写操作前确认」实现 | 建议保留步骤与置信度，token/model/traceId 放入可展开详情；写操作在 `ANSWER` 或 `clarification` 中明确参数后执行 |
 | Q-06 | 运行时默认策略：`agent.runtime.type` 默认 `agentscope` 还是 `legacy`？降级/回退阈值如何定义？ | 影响演示默认体验与稳定性 | 建议演示验证通过后默认 `agentscope`，验证前默认 `legacy` 可切换；异常自动回退并记录日志 |
-| Q-07 | 模型超时是否统一？newland 默认 3000000ms 是否按对话场景降为 60-180s？ | 影响请求挂起、线程占用与多轮问答体验 | 建议统一可配超时（对话场景 60-180s，后台任务另行配置）；与前端 chat 180s 对齐 |
+| Q-07 | 模型超时是否统一？newland 默认 3000000ms 是否按对话场景降为 60-180s？ | 影响请求挂起、线程占用与多轮问答体验 | **部分已解决**：对话整轮超时统一为 `agent.dialogue.timeout-seconds`（默认 180，收敛 `[30,600]`，与前端 chat 180s 对齐）；newland 单次读超时仍为 3000000ms（由重试预算 90s 与整轮 180s 双重兜底）；DashScope/Ollama/Agnes 仍无显式超时，待统一 |
 | Q-08 | 工作区两处未提交改动是否误操作：`SummarizeLogTool.description()` 被改为「对需求信息摘要：XXX」；`RequirementDialogueRuntimeTest.java` 被删除？ | 影响工具描述正确性与回归测试覆盖 | **已关闭**：工具描述现为原日志摘要（工作区无该改动）；`RequirementDialogueRuntimeTest` 已按需求维度重写并全绿 |
 | Q-09 | 演示数据库是否每次从空库开始并可重建？是否接受测试数据留在演示库？ | 影响演示数据准备与清理脚本 | 建议提供 DROP + 01/02/03/04 的重置步骤，演示前人工确认执行 |
 | Q-10 | 是否需要在本次交付中补齐 Docker 构建对 rdmp/gateway 的支持，或继续以本地 `demo-up` 脚本为准？ | 影响交付形态与运维文档 | 建议内网演示以 `demo-up` 为准；Docker 补齐放 P1 |

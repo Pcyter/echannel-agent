@@ -111,6 +111,10 @@ java -jar echannel-agent-app/target/echannel-agent.jar --spring.profiles.active=
 - agnes：`AGNES_BASE_URL` / `AGNES_MODEL`
 - ollama：`OLLAMA_BASE_URL`
 
+输出上限（对话回答长度）：`agent.model.max-tokens` 默认 1024，`newland` profile 在 `application-newland.yml` 里设为 **4096**——该通道模型必先输出思维链，1024 会被思维链吃光、正文为空（历史故障见 `openspec/changes/model-truncation-empty-reply`）。截断时通道会用 `agent.model.newland.retry-max-tokens`（默认 8192）自动重试一次，但首次调用耗时超过 `agent.model.newland.retry-budget-ms`（默认 90000）就不再重试，直接给「回答被截断」提示。
+
+单轮超时：`agent.dialogue.timeout-seconds`（默认 180，收敛到 30~600）。该通道单次答复实测 21~71 秒，整轮写死 90 秒会把正常回答判成「模型服务不可用」。以上配置改后都需重启进程。
+
 多通道并行演示时用 `--server.port` 区分端口，例如：
 
 ```bash
@@ -141,6 +145,10 @@ npm run dev
 | `agent.guard.default-class` | `L1` | 默认数据分级；调成 `L2` 即全拦截 |
 | `agent.guard.max-payload-bytes` | `32768` | 单次出网体积上限 |
 | `agent.session.store` | `memory` | `memory` / `redis` |
+| `agent.conversation.retention-days` | `7` | 历史对话保留天数（按会话最后活跃时间） |
+| `agent.conversation.max-sessions` | `50` | 每用户最多保留的会话数，超出淘汰最久未活跃的 |
+| `agent.conversation.max-turns` | `50` | 每会话最多保留的轮次数 |
+| `agent.conversation.snippet-length` | `60` | 历史列表末条摘要的字符数 |
 | `agent.approval.timeout-minutes` | `10` | 审批超时，超时默认拒绝 |
 
 生产 profile：`--spring.profiles.active=prod`，切换到 DashScope + Redis。各模型通道的完整启动命令见上文[「启动 → 后端各模型通道」](#后端各模型通道)。
@@ -160,6 +168,29 @@ npm run dev
 | GET | `/actuator/health` | 健康检查 |
 
 请求头可选：`X-Trace-Id`、`X-Task-Id`、`X-User-Id`。缺省时自动生成。
+
+### 对话历史
+
+对话历史与运行时会话分开存放，保留 7 天，供前端侧栏浏览与续问；`POST /api/v1/chat` 的契约不变。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/conversations?limit=20&before=<毫秒>` | 会话列表，按最近活跃倒序；存储不可用时 `available=false` |
+| GET | `/api/v1/conversations/{sessionId}` | 会话详情，按时间正序返回每轮用户输入与助手结果 |
+| PATCH | `/api/v1/conversations/{sessionId}` | 重命名，请求体 `{"title":"渠道酬金对账"}` |
+| DELETE | `/api/v1/conversations/{sessionId}` | 删除会话（幂等） |
+
+历史按 `X-User-Id` 隔离；网关需剥离外部同名头并注入可信用户标识，否则所有请求都会落到同一个 `anonymous`/`web-console` 用户。
+
+```bash
+curl -s -H "X-User-Id: web-console" "http://localhost:8081/api/v1/conversations?limit=20"
+curl -s -H "X-User-Id: web-console" "http://localhost:8081/api/v1/conversations/sess-1a2b3c4d"
+curl -s -X PATCH -H "Content-Type: application/json" -H "X-User-Id: web-console" \
+  -d '{"title":"渠道酬金对账"}' "http://localhost:8081/api/v1/conversations/sess-1a2b3c4d"
+curl -s -X DELETE -H "X-User-Id: web-console" "http://localhost:8081/api/v1/conversations/sess-1a2b3c4d"
+```
+
+历史保存在 Redis（未起 Redis 时对话仍可用，历史接口降级为空列表）。
 
 ## 验收
 

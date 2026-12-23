@@ -62,8 +62,7 @@ class AgentScopeModelAdapterTest {
     }
 
     @Test
-    void toolSchemasGoIntoTheSystemPrompt() {
-        AgentScopeModelAdapter adapter = new AgentScopeModelAdapter((m, o) -> ModelResponse.ok("x", 0, 0, "mock"), "mock");
+    void toolSchemasGoIntoTheSystemPrompt() {        AgentScopeModelAdapter adapter = new AgentScopeModelAdapter((m, o) -> ModelResponse.ok("x", 0, 0, "mock"), "mock");
         List<Msg> messages = List.of(Msg.builderForRole(MsgRole.USER)
                 .textContent("帮我建一条需求")
                 .build());
@@ -80,5 +79,45 @@ class AgentScopeModelAdapterTest {
         assertThat(converted.get(0).content()).contains("rdmp_requirement_create").contains("\"tool\"");
         assertThat(converted.get(1).role()).isEqualTo("user");
         assertThat(converted.get(1).content()).isEqualTo("帮我建一条需求");
+    }
+
+    @Test
+    void configuredMaxTokensGoToTheModelChannel() {
+        List<com.nxch.agent.model.ModelOptions> captured = new ArrayList<>();
+        AgentScopeModelAdapter adapter = new AgentScopeModelAdapter((messages, options) -> {
+            captured.add(options);
+            return ModelResponse.ok("ok", 1, 1, "mock");
+        }, "mock", 4096);
+
+        adapter.doStream(List.of(Msg.builderForRole(MsgRole.USER).textContent("hi").build()),
+                List.of(), null).blockFirst();
+
+        assertThat(captured).hasSize(1);
+        assertThat(captured.get(0).maxTokens()).isEqualTo(4096);
+    }
+
+    @Test
+    void defaultAdapterKeepsLegacyLimit() {
+        List<com.nxch.agent.model.ModelOptions> captured = new ArrayList<>();
+        AgentScopeModelAdapter adapter = new AgentScopeModelAdapter((messages, options) -> {
+            captured.add(options);
+            return ModelResponse.ok("ok", 1, 1, "mock");
+        }, "mock");
+
+        adapter.doStream(List.of(Msg.builderForRole(MsgRole.USER).textContent("hi").build()),
+                List.of(), null).blockFirst();
+
+        assertThat(captured.get(0).maxTokens()).isEqualTo(1024);
+    }
+
+    @Test
+    void emptyContentIsMarkedWithEmptyFinishReason() {
+        AgentScopeModelAdapter adapter = new AgentScopeModelAdapter(
+                (m, o) -> ModelResponse.ok("", 0, 0, "mock"), "mock");
+
+        ChatResponse response = adapter.toChatResponse(ModelResponse.ok("   ", 0, 0, "mock"));
+
+        assertThat(response.getFinishReason()).isEqualTo("empty");
+        assertThat(response.getContent()).hasSize(1);
     }
 }
