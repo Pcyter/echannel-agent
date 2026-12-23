@@ -98,3 +98,5 @@
 - 归档前跑 `openspec validate agentscope-qa-runtime --strict`。
 - 归档时先同步增量到主规格再移动目录：新建 `chat-response-traceability`，并覆盖 `agent-dialogue-memory-reasoning`（含修正「有界循环思考」的终止原因/思考轮次/待确认清单旧口径）与 `rdmp-dialogue-tool-calling`。
 - 私服代理若未落地，本变更停在任务 1.1，阻塞原因与运维跟进事项记录在 `design.md` 的 Risks 第 1 条。
+- 落地提交：`0175673 feat(app): 对话运行时切换为 AgentScope 并补齐响应阶段字段`（117 文件；同批包含本变更代码、前端、文档与三份归档目录）。
+- 归档后修订：`openspec/specs/agent-dialogue-memory-reasoning`「幻觉工具名仍被拒绝」场景由「不在 6 工具目录内」改为「不在当前对话工具目录内」，去掉会随工具数量变化而过期的数字，`openspec validate --specs --strict` 7/7 通过。
