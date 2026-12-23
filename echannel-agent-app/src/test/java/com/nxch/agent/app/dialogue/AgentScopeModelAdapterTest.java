@@ -1,0 +1,84 @@
+package com.nxch.agent.app.dialogue;
+
+import com.nxch.agent.model.ModelResponse;
+import io.agentscope.core.message.ContentBlock;
+import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.MsgRole;
+import io.agentscope.core.message.TextBlock;
+import io.agentscope.core.message.ToolUseBlock;
+import io.agentscope.core.model.ChatResponse;
+import io.agentscope.core.model.ToolSchema;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class AgentScopeModelAdapterTest {
+
+    @Test
+    void plainTextBecomesTextBlock() {
+        List<List<com.nxch.agent.model.ModelMessage>> captured = new ArrayList<>();
+        AgentScopeModelAdapter adapter = new AgentScopeModelAdapter((messages, options) -> {
+            captured.add(messages);
+            return ModelResponse.ok("我是能力底座演示助手，可以帮你查询需求。", 12, 18, "mock");
+        }, "mock");
+
+        ChatResponse response = adapter.toChatResponse(ModelResponse.ok("我是能力底座演示助手。", 12, 18, "mock"));
+
+        assertThat(response.getContent()).hasSize(1);
+        assertThat(response.getContent().get(0)).isInstanceOf(TextBlock.class);
+        assertThat(((TextBlock) response.getContent().get(0)).getText()).contains("能力底座演示助手");
+        assertThat(response.getFinishReason()).isEqualTo("stop");
+        assertThat(response.getUsage().getInputTokens()).isEqualTo(12);
+    }
+
+    @Test
+    void toolJsonBecomesToolUseBlock() {
+        AgentScopeModelAdapter adapter = new AgentScopeModelAdapter((m, o) -> ModelResponse.ok("x", 0, 0, "mock"), "mock");
+
+        ChatResponse response = adapter.toChatResponse(ModelResponse.ok(
+                "{\"tool\":\"rdmp_requirement_query\",\"arguments\":{\"status\":\"DRAFT\"},\"reason\":\"用户要查草稿\"}",
+                5, 9, "mock"));
+
+        ContentBlock block = response.getContent().get(0);
+        assertThat(block).isInstanceOf(ToolUseBlock.class);
+        ToolUseBlock toolUse = (ToolUseBlock) block;
+        assertThat(toolUse.getName()).isEqualTo("rdmp_requirement_query");
+        assertThat(toolUse.getInput()).containsEntry("status", "DRAFT");
+        assertThat(response.getFinishReason()).isEqualTo("tool_calls");
+    }
+
+    @Test
+    void answerFieldIsPreferredOverRawJson() {
+        AgentScopeModelAdapter adapter = new AgentScopeModelAdapter((m, o) -> ModelResponse.ok("x", 0, 0, "mock"), "mock");
+
+        ChatResponse response = adapter.toChatResponse(ModelResponse.ok(
+                "{\"tool\":null,\"answer\":\"可以帮你做三类事。\"}", 3, 4, "mock"));
+
+        assertThat(((TextBlock) response.getContent().get(0)).getText()).isEqualTo("可以帮你做三类事。");
+    }
+
+    @Test
+    void toolSchemasGoIntoTheSystemPrompt() {
+        AgentScopeModelAdapter adapter = new AgentScopeModelAdapter((m, o) -> ModelResponse.ok("x", 0, 0, "mock"), "mock");
+        List<Msg> messages = List.of(Msg.builderForRole(MsgRole.USER)
+                .textContent("帮我建一条需求")
+                .build());
+        ToolSchema schema = ToolSchema.builder()
+                .name("rdmp_requirement_create")
+                .description("新建需求")
+                .parameters(Map.of("type", "object"))
+                .build();
+
+        List<com.nxch.agent.model.ModelMessage> converted = adapter.toModelMessages(messages, List.of(schema));
+
+        assertThat(converted).hasSize(2);
+        assertThat(converted.get(0).role()).isEqualTo("system");
+        assertThat(converted.get(0).content()).contains("rdmp_requirement_create").contains("\"tool\"");
+        assertThat(converted.get(1).role()).isEqualTo("user");
+        assertThat(converted.get(1).content()).isEqualTo("帮我建一条需求");
+    }
+}

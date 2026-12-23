@@ -24,7 +24,7 @@ public class RequirementQueryTool implements AgentTool<RequirementQueryTool.Inpu
         this.rdmpClient = rdmpClient;
     }
 
-    public record Input(Long projectId, String status, String priority, String type, String keyword,
+    public record Input(String status, String priority, String type, String keyword,
                         int page, int size) {
     }
 
@@ -53,9 +53,9 @@ public class RequirementQueryTool implements AgentTool<RequirementQueryTool.Inpu
 
     @Override
     public ToolResult invoke(Input input, ToolContext ctx) {
-        Input in = input == null ? new Input(null, null, null, null, null, 1, 20) : input;
+        Input in = input == null ? new Input(null, null, null, null, 1, 20) : input;
         PageResult<RequirementView> page = rdmpClient.page(
-                in.projectId(), in.status(), in.priority(), in.type(), in.keyword(), in.page(), in.size());
+                in.status(), in.priority(), in.type(), in.keyword(), in.page(), in.size());
 
         Map<String, Object> statusDist = new LinkedHashMap<>();
         Map<String, Object> priorityDist = new LinkedHashMap<>();

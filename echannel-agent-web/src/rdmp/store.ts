@@ -141,8 +141,6 @@ export function errorText(code: number, fallback: string): string {
   const map: Record<number, string> = {
     1001: '数据不存在',
     1002: '当前状态不允许该操作',
-    1003: '项目已归档，禁止操作',
-    1004: '项目编码已存在',
     1005: '数据已被他人修改，已刷新为最新内容',
     1006: '参数不合法',
     1007: '终态需求不可修改',

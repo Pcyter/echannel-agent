@@ -2,7 +2,7 @@
 
 电子渠道 Agent 能力底座（P0）。JDK 21 + Spring Boot 4.0.8，Maven 多模块 + Vue 3 前端。
 
-对应方案：`AgentScope-Java-落地方案-v2.0.md` 与 `P0-启动清单.md`。
+需求与变更记录见 `openspec/`：`openspec/specs/` 是当前能力基线，`openspec/changes/` 是在途变更（提案 / 规格增量 / 设计 / 任务）。产品化说明与历史方案见 `docs/`。
 
 ## 模块结构
 
@@ -12,7 +12,7 @@
 | `echannel-agent-model` | 模型适配：Mock / DashScope / Ollama / agnes / newland（后两者为 Anthropic Messages 协议），统一走出网守门 | core |
 | `echannel-agent-tools` | AgentTool 实现，全部只读起步 | core |
 | `echannel-agent-app` | 启动模块：HTTP 接入、配置装配、Redis 会话、P3 编排（:8081） | core + model + tools |
-| `echannel-agent-rdmp` | 需求平台管理（RDMP）：项目/需求/评论/历史/统计/字典，自有 MySQL（:8084） | 独立（编译不依赖 app/core） |
+| `echannel-agent-rdmp` | 需求平台管理（RDMP）：需求/评论/历史/统计/字典，自有 MySQL（:8084）；项目管理能力已下线（`t_req_project` 为历史遗留表） | 独立（编译不依赖 app/core） |
 | `echannel-agent-gateway` | 后端网关：统一出口、yml 路由、前缀剥离、服务端探活（:8080） | 独立 |
 | `echannel-agent-web` | 前端控制台（Vue 3 + Vite + TS，:5173） | 独立构建 |
 
@@ -27,8 +27,11 @@
 ```bash
 mysql -h127.0.0.1 -uroot -p < scripts/mysql/01_schema.sql
 mysql -h127.0.0.1 -uroot -p rdmpdb < scripts/mysql/02_dict_init.sql
-mysql -h127.0.0.1 -uroot -p rdmpdb < scripts/mysql/03_dict_item_version.sql   # 幂等
+mysql -h127.0.0.1 -uroot -p rdmpdb < scripts/mysql/03_dict_item_version.sql          # 幂等
+mysql -h127.0.0.1 -uroot -p rdmpdb < scripts/mysql/04_requirement_project_id_nullable.sql  # 幂等，旧库补迁移
 ```
+
+脚本序列固定为 `01 → 02 → 03 → 04`：01 建表（`project_id` 已为可空）、02 初始化三类需求字典、03 补字典项版本列、04 对旧库把 `project_id` 改可空并清理 `PROJECT_STATUS` 字典（幂等，新库执行只输出跳过提示）。
 
 默认库名 `rdmpdb`、账号 `root`；联调环境用 `RDMP_DB_URL` / `RDMP_DB_USER` / `RDMP_DB_PASSWORD` 覆盖（`echannel-agent-rdmp/src/main/resources/application.yml:10-14`）。
 
@@ -51,12 +54,12 @@ bash scripts/demo-up.sh down
 
 | 入口 | 地址 |
 | --- | --- |
-| 前端控制台 | http://localhost:5173 （对话 / 状态 / 需求 / 项目 / 字典 / 网关） |
+| 前端控制台 | http://localhost:5173 （对话 / 状态 / 需求 / 字典） |
 | 网关健康聚合 | http://localhost:8080/api/v1/gateway/health |
 | 需求平台健康 | http://localhost:8084/actuator/health |
 | Agent 健康 | http://localhost:8081/actuator/health |
 
-建议演示路径：对话（Mock 回答 + 脱敏/L2 拦截）→ 状态（运行摘要/工具/审批）→ 需求（新建 → 提交评审 → 审批通过 → 启动开发 → 验收 → 关闭）→ 项目（统计）→ 字典（改文案不发版）→ 网关（只读路由 + 在线状态）。
+建议演示路径：对话（Mock 回答 + 脱敏/L2 拦截）→ 状态（运行摘要/工具/审批）→ 需求（新建 → 提交评审 → 审批通过 → 启动开发 → 验收 → 关闭）→ 字典（改文案不发版）。
 
 审批通过会经 Feign 异步回调 app `POST /api/v1/tasks/run`；app 不在线时审批照常成功，只在需求历史留一条降级备注。
 
@@ -195,11 +198,18 @@ npm run build
 | JDK | 17 | **21**（用户指定，满足 17+ 要求） |
 | 模型 | DashScope 主 + Ollama 备 | 已实现 mock / DashScope / Ollama / agnes / newland 五通道，默认 Mock 便于离线开发 |
 | 多 Agent | 同进程 Supervisor + Worker | 已闭环：`POST /api/v1/tasks/run` 直接入参 TaskPackage JSON，串行扇出（上限 3），按 `expected`/`acceptance` 规则判分（`TaskEvaluator`：rootCauseIn / evidenceMustContain / forbidden / mustCiteSource / evidenceRequired，score 从 100 起扣，passed 需达阈值且无违禁命中），响应含每个 worker 的 evidence/confidence/actions 与整体 evaluation；未接真实 ReAct 循环 |
-| AgentScope 适配 | 单独适配层 | **未接入**，待 API spike 后替换 `DefaultAgentRuntime` |
+| AgentScope 适配 | 单独适配层 | **已接入**：`AgentScopeDialogueRuntime`（`@Primary`）用 `ReActAgent` 承载多轮「理解—决策—执行—复核」，模型经 `AgentScopeModelAdapter` 回到 `GuardedModelGateway`，工具经 `AuthorizingAgentTool` 统一授权；版本 `io.agentscope:agentscope-core:2.0.5`，Jackson 2.x 与 Boot 4 的 Jackson 3.x 并存（`JacksonCoexistenceTest` 兜底） |
+
+### 对话运行时与依赖说明
+
+- 对话链路：`ChatController` → `AgentScopeDialogueRuntime` → `AgentScopeModelAdapter` → `GuardedModelGateway` → 模型通道。
+- 记忆：不启用 AgentScope 自带持久化，历史每轮从 `SessionStore` 取最近 `historyRounds×2` 条折成消息；工具实际入参回写 `DialogueSlots`，跨轮继承「刚才的标题」。
+- 授权：`READ_ONLY` 直接放行，写操作必须在请求 `allowedTools` 里显式出现；被拒不会执行任何写入，用户看到的是「需要先授权」提示。
+- 响应新增可选字段 `status`（`COMPLETED`/`NEEDS_CLARIFICATION`/`DEGRADED`）、`steps`（中文动作摘要）、`clarification`（待确认字段），旧字段名与语义不变。
+- **构建前置**：`io.agentscope:agentscope-core:2.0.5` 需能从私服 `echannel_virtual` 解析；私服未代理时，本地可临时用只声明 `mirrorOf=central` 的 settings 从中央仓拉取（见 `design.md` Risks 第 1 条）。
 
 ## 尚未实现（按 P0 清单）
 
-- AgentScope 真实适配（`AgentScopeAdapter`）
 - 审计落库（当前输出到 `AUDIT` logger）
 - 脱敏可逆映射表
 - 任务包评测脚本与 30 条样本

@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ApiError } from '../api/http'
@@ -22,34 +22,9 @@ import {
   setUser,
   userOptions
 } from '../rdmp/store'
-import { listProjects, type ProjectView } from '../api/rdmp'
 import RequirementDrawer from './RequirementDrawer.vue'
 
-// ---------- 字典 / 项目下拉数据 ----------
-
-const projects = ref<ProjectView[]>([])
-const projectsLoading = ref(false)
-const projectsError = ref('')
-
-async function loadProjects(): Promise<void> {
-  projectsLoading.value = true
-  projectsError.value = ''
-  try {
-    projects.value = await listProjects(userOptions())
-  } catch (err) {
-    projectsError.value = errText(err)
-  } finally {
-    projectsLoading.value = false
-  }
-}
-
-const projectName = computed(() => {
-  const map = new Map<number, string>()
-  for (const p of projects.value) map.set(p.id, p.name)
-  return (id: number) => map.get(id) ?? String(id)
-})
-
-// ---------- 统计卡片（8 状态） ----------
+// ---------- 统计卡片（8 状态，全局口径） ----------
 
 const stats = ref<Record<string, number>>({})
 const statsError = ref('')
@@ -57,7 +32,7 @@ const statsError = ref('')
 async function loadStats(): Promise<void> {
   statsError.value = ''
   try {
-    stats.value = await requirementStats(filters.projectId ?? undefined, userOptions())
+    stats.value = await requirementStats(userOptions())
   } catch (err) {
     stats.value = {}
     statsError.value = errText(err)
@@ -67,7 +42,6 @@ async function loadStats(): Promise<void> {
 // ---------- 过滤 + 分页列表（U06 口径白名单） ----------
 
 const filters = reactive({
-  projectId: null as number | null,
   status: '',
   priority: '',
   type: '',
@@ -86,7 +60,6 @@ async function loadList(): Promise<void> {
   try {
     const result = await pageRequirements(
       {
-        projectId: filters.projectId,
         status: filters.status || undefined,
         priority: filters.priority || undefined,
         type: filters.type || undefined,
@@ -114,7 +87,6 @@ function search(): void {
 }
 
 function resetFilters(): void {
-  filters.projectId = null
   filters.status = ''
   filters.priority = ''
   filters.type = ''
@@ -138,7 +110,6 @@ function onSizeChange(s: number): void {
 const createVisible = ref(false)
 const creating = ref(false)
 const createForm = reactive<{
-  projectId: number | null
   title: string
   description: string
   type: string
@@ -147,7 +118,6 @@ const createForm = reactive<{
   reviewer: string
   expectDate: string
 }>({
-  projectId: null,
   title: '',
   description: '',
   type: '',
@@ -159,7 +129,6 @@ const createForm = reactive<{
 
 const createFormRef = ref()
 const createRules = {
-  projectId: [{ required: true, message: '请选择所属项目', trigger: 'change' }],
   title: [
     { required: true, message: '标题不能为空', trigger: 'blur' },
     { max: 200, message: '标题长度≤200', trigger: 'blur' }
@@ -167,7 +136,6 @@ const createRules = {
 }
 
 function openCreate(): void {
-  createForm.projectId = filters.projectId
   createForm.title = ''
   createForm.description = ''
   createForm.type = ''
@@ -185,7 +153,6 @@ async function submitCreate(): Promise<void> {
   creating.value = true
   try {
     const body: CreateRequirementRequest = {
-      projectId: createForm.projectId as number,
       title: createForm.title.trim(),
       description: createForm.description.trim() || undefined,
       type: createForm.type || undefined,
@@ -236,11 +203,10 @@ function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-const offline = computed(() => statsError.value !== '' || listError.value !== '' || projectsError.value !== '')
+const offline = computed(() => statsError.value !== '' || listError.value !== '')
 
 onMounted(() => {
   void loadCoreDicts()
-  void loadProjects()
   void loadStats()
   void loadList()
 })
@@ -251,7 +217,7 @@ onMounted(() => {
     <div class="rdmp-view__head">
       <div>
         <h2>需求管理</h2>
-        <p class="muted">统计 8 状态；列表支持项目/状态/优先级/类型/关键词过滤与分页。</p>
+        <p class="muted">统计 8 状态（全局口径）；列表支持状态/优先级/类型/关键词过滤与分页。</p>
       </div>
       <div class="rdmp-view__actions">
         <span class="muted rdmp-view__user">当前用户</span>
@@ -267,7 +233,7 @@ onMounted(() => {
       :closable="false"
       show-icon
       title="RDMP 后端暂不可用（8084 可能未启动或网关地址已改），以下数据可能为空；页面保持可用。"
-      :description="[projectsError, statsError, listError].filter(Boolean).join('；')"
+      :description="[statsError, listError].filter(Boolean).join('；')"
       class="rdmp-view__alert"
     />
 
@@ -281,16 +247,6 @@ onMounted(() => {
 
     <!-- 过滤栏 -->
     <div class="filter-bar">
-      <el-select
-        v-model="filters.projectId"
-        placeholder="全部项目"
-        clearable
-        filterable
-        :loading="projectsLoading"
-        class="filter-bar__item filter-bar__item--wide"
-      >
-        <el-option v-for="p in projects" :key="p.id" :value="p.id" :label="`${p.name}（${p.projectCode}）`" />
-      </el-select>
       <el-select v-model="filters.status" placeholder="全部状态" clearable class="filter-bar__item">
         <el-option v-for="i in dictItems(DICT_STATUS)" :key="i.itemCode" :value="i.itemCode" :label="i.itemLabel" />
       </el-select>
@@ -322,9 +278,6 @@ onMounted(() => {
     >
       <el-table-column prop="reqCode" label="编码" width="130" />
       <el-table-column prop="title" label="标题" min-width="200" show-overflow-tooltip />
-      <el-table-column label="项目" min-width="120">
-        <template #default="{ row }">{{ projectName(row.projectId) }}</template>
-      </el-table-column>
       <el-table-column label="状态" width="110">
         <template #default="{ row }">
           <el-tag>{{ dictLabel(DICT_STATUS, row.status) }}</el-tag>
@@ -358,11 +311,6 @@ onMounted(() => {
     <!-- S1：新建弹层（提交置灰防重） -->
     <el-dialog v-model="createVisible" title="新建需求" width="640px" :close-on-click-modal="false">
       <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-width="90px">
-        <el-form-item label="所属项目" prop="projectId">
-          <el-select v-model="createForm.projectId" filterable placeholder="选择项目" style="width: 100%">
-            <el-option v-for="p in projects" :key="p.id" :value="p.id" :label="`${p.name}（${p.projectCode}）`" />
-          </el-select>
-        </el-form-item>
         <el-form-item label="标题" prop="title">
           <el-input v-model="createForm.title" maxlength="200" show-word-limit placeholder="一句话说明需求" />
         </el-form-item>

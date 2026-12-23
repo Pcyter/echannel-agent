@@ -70,7 +70,7 @@ class AgnesRawModelGatewayTest {
                 base, "test-key", "agnes-3.0-flash", "2023-06-01");
 
         ModelResponse response = gateway.chat(
-                List.of(ModelMessage.system("排障助手"), ModelMessage.user("登录失败原因")),
+                List.of(ModelMessage.system("能力底座助手"), ModelMessage.user("登录失败原因")),
                 ModelOptions.defaults());
 
         assertThat(path.get()).isEqualTo("/messages");
@@ -78,7 +78,7 @@ class AgnesRawModelGatewayTest {
                 .containsEntry("X-api-key", "test-key")
                 .containsEntry("Anthropic-version", "2023-06-01");
         assertThat(body.get())
-                .contains("\"system\":\"排障助手\"")
+                .contains("\"system\":\"能力底座助手\"")
                 .contains("\"model\":\"agnes-3.0-flash\"")
                 .doesNotContain("\"role\":\"system\"");
         assertThat(response.content()).isEqualTo("结论：连接池耗尽\n建议：扩容");

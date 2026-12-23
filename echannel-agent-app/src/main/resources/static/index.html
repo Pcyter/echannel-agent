@@ -161,6 +161,13 @@
       font-size: 12px;
     }
 
+    .steps {
+      margin: 8px 0 0;
+      padding-left: 16px;
+      font-size: 12px;
+      line-height: 1.7;
+    }
+
     .composer { border-top: 1px solid var(--line); padding: 12px 18px 14px; }
 
     .composer textarea {
@@ -289,17 +296,18 @@
       </div>
 
       <div class="messages" id="messages">
-        <p class="muted">输入问题开始。示例：分析最近 10 分钟认证失败的原因。</p>
+        <p class="muted">
+          我是「电子渠道 Agent 能力底座演示助手」：可以介绍平台能做什么、查询需求，勾选下方授权项后还能帮你新增或审批需求。
+          试试：你能做什么？／帮我查一下最近的需求／帮我建一条需求
+        </p>
       </div>
 
       <div class="composer">
-        <textarea id="input" rows="3" placeholder="描述现象、实例与时间窗，Ctrl + Enter 发送"></textarea>
+        <textarea id="input" rows="3" placeholder="用一句话说明你想办的事，例如「帮我查一下最近的需求」，Ctrl + Enter 发送"></textarea>
         <div class="composer__tools">
-          <span class="muted">工具授权（默认拒绝；需配置真实模型通道）：</span>
+          <span class="muted">允许助手执行以下修改（默认不勾选）：</span>
           <label><input type="checkbox" class="toolAuth" value="rdmp_requirement_create" /> 新增需求</label>
           <label><input type="checkbox" class="toolAuth" value="rdmp_requirement_approve" /> 审批需求</label>
-          <label><input type="checkbox" class="toolAuth" value="rdmp_project_create" /> 创建项目</label>
-          <label><input type="checkbox" class="toolAuth" value="rdmp_project_archive" /> 归档项目</label>
         </div>
         <div class="composer__actions">
           <span class="muted">Ctrl + Enter</span>
@@ -388,8 +396,15 @@
         if (meta.degraded) {
           const d = document.createElement('span');
           d.className = 'tag warn';
-          d.textContent = '已降级';
+          d.textContent = '本次未完成';
           row.appendChild(d);
+        }
+
+        if (meta.status === 'NEEDS_CLARIFICATION') {
+          const c = document.createElement('span');
+          c.className = 'tag warn';
+          c.textContent = '待补充';
+          row.appendChild(c);
         }
 
         const usage = document.createElement('span');
@@ -399,10 +414,30 @@
 
         el.appendChild(row);
 
+        // 步骤摘要与待确认信息都是可选字段：缺失就不渲染，旧响应照常显示
+        if (meta.steps && meta.steps.length) {
+          const ol = document.createElement('ol');
+          ol.className = 'steps muted';
+          meta.steps.forEach(function (step) {
+            const li = document.createElement('li');
+            li.textContent = step;
+            ol.appendChild(li);
+          });
+          el.appendChild(ol);
+        }
+
+        if (meta.clarification && meta.clarification.fields && meta.clarification.fields.length) {
+          const box = document.createElement('div');
+          box.className = 'warnbox';
+          box.textContent = '待确认：' + meta.clarification.fields.join('、') +
+            (meta.clarification.prompt ? '｜' + meta.clarification.prompt : '');
+          el.appendChild(box);
+        }
+
         if (meta.degradeReason) {
           const box = document.createElement('div');
           box.className = 'warnbox';
-          box.textContent = '降级原因：' + meta.degradeReason;
+          box.textContent = '本次未能完成：' + meta.degradeReason;
           el.appendChild(box);
         }
 

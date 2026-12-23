@@ -73,7 +73,6 @@ public final class RequirementDtos {
     public record RequirementView(
             Long id,
             String reqCode,
-            Long projectId,
             String title,
             String description,
             String type,
@@ -91,7 +90,7 @@ public final class RequirementDtos {
             LocalDateTime updatedAt) {
 
         public static RequirementView from(com.nxch.agent.rdmp.entity.ReqRequirement r) {
-            return new RequirementView(r.getId(), r.getReqCode(), r.getProjectId(), r.getTitle(),
+            return new RequirementView(r.getId(), r.getReqCode(), r.getTitle(),
                     r.getDescription(), r.getType(), r.getPriority(), r.getStatus(),
                     r.getOwner(), r.getReporter(), r.getReviewer(), r.getExpectDate(), r.getAcceptDate(),
                     r.getVersion(), r.getCreatedBy(), r.getUpdatedBy(),

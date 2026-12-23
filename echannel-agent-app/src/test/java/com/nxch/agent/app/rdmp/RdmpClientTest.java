@@ -1,9 +1,10 @@
 package com.nxch.agent.app.rdmp;
 
 import com.nxch.agent.app.config.RdmpProperties;
-import com.nxch.agent.app.rdmp.RdmpDtos.CreateProjectRequest;
-import com.nxch.agent.app.rdmp.RdmpDtos.ProjectDetail;
-import com.nxch.agent.app.rdmp.RdmpDtos.ProjectView;
+import com.nxch.agent.app.rdmp.RdmpDtos.CreateRequirementRequest;
+import com.nxch.agent.app.rdmp.RdmpDtos.PageResult;
+import com.nxch.agent.app.rdmp.RdmpDtos.RequirementDetail;
+import com.nxch.agent.app.rdmp.RdmpDtos.RequirementView;
 import com.nxch.agent.core.tool.ToolException;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -15,7 +16,6 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -25,6 +25,7 @@ class RdmpClientTest {
     private HttpServer server;
     private RdmpClient client;
     private final List<String> receivedPaths = new ArrayList<>();
+    private final List<String> receivedQueries = new ArrayList<>();
     private final List<String> receivedUsers = new ArrayList<>();
     private volatile String responseBody = "";
     private volatile int responseStatus = 200;
@@ -32,12 +33,13 @@ class RdmpClientTest {
     @BeforeEach
     void start() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/api/v1/projects", exchange -> {
+        server.createContext("/api/v1/requirements", exchange -> {
             receivedPaths.add(exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath());
+            receivedQueries.add(String.valueOf(exchange.getRequestURI().getQuery()));
             receivedUsers.add(exchange.getRequestHeaders().getFirst("X-User-Id"));
             byte[] out = responseBody.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
-            exchange.sendResponseHeaders(responseStatus, out.length);
+            exchange.sendResponseHeaders(responseStatus, out.length == 0 ? -1 : out.length);
             try (var os = exchange.getResponseBody()) {
                 os.write(out);
             }
@@ -53,66 +55,60 @@ class RdmpClientTest {
         server.stop(0);
     }
 
+    private static final String VIEW_JSON = "{\"id\":7,\"reqCode\":\"REQ-20261223-0001\",\"title\":\"登录失败重试\","
+            + "\"description\":null,\"type\":\"FEATURE\",\"priority\":\"P2\",\"status\":\"DRAFT\","
+            + "\"owner\":null,\"reporter\":\"alice\",\"reviewer\":null,\"expectDate\":null,\"acceptDate\":null,"
+            + "\"version\":1,\"createdBy\":\"alice\",\"updatedBy\":\"alice\",\"createdAt\":\"-\",\"updatedAt\":\"-\"}";
+
     @Test
-    void createProjectCallsU01AndReturnsView() {
-        responseBody = "{\"code\":0,\"message\":\"ok\",\"data\":{\"id\":7,\"projectCode\":\"DEMO_P1\","
-                + "\"name\":\"演示项目\",\"description\":\"d\",\"owner\":\"alice\",\"status\":1,"
-                + "\"createdAt\":null,\"updatedAt\":null},\"traceId\":\"tr1\"}";
-        ProjectView view = client.createProject(new CreateProjectRequest("DEMO_P1", "演示项目", "d", "alice"), "alice");
+    void createCallsU05AndReturnsView() {
+        responseBody = "{\"code\":0,\"message\":\"ok\",\"data\":" + VIEW_JSON + ",\"traceId\":\"tr1\"}";
+        RequirementView view = client.create(
+                new CreateRequirementRequest("登录失败重试", null, null, null, null, null, null), "alice");
 
         assertThat(view.id()).isEqualTo(7L);
-        assertThat(view.projectCode()).isEqualTo("DEMO_P1");
-        assertThat(view.status()).isEqualTo(1);
-        assertThat(receivedPaths).containsExactly("POST /api/v1/projects");
+        assertThat(view.reqCode()).isEqualTo("REQ-20261223-0001");
+        assertThat(view.status()).isEqualTo("DRAFT");
+        assertThat(receivedPaths).containsExactly("POST /api/v1/requirements");
         assertThat(receivedUsers).containsExactly("alice");
     }
 
     @Test
-    void listProjectsCallsU02() {
-        responseBody = "{\"code\":0,\"message\":\"ok\",\"data\":[{\"id\":7,\"projectCode\":\"DEMO_P1\","
-                + "\"name\":\"演示项目\",\"description\":null,\"owner\":\"alice\",\"status\":1,"
-                + "\"createdAt\":null,\"updatedAt\":null}],\"traceId\":\"tr1\"}";
-        List<ProjectView> views = client.listProjects();
+    void pageCallsU06WithoutProjectDimension() {
+        responseBody = "{\"code\":0,\"message\":\"ok\",\"data\":{\"total\":1,\"page\":1,\"size\":20,"
+                + "\"records\":[" + VIEW_JSON + "]},\"traceId\":\"tr1\"}";
+        PageResult<RequirementView> page = client.page("DRAFT", null, null, null, 1, 20);
 
-        assertThat(views).hasSize(1);
-        assertThat(views.get(0).name()).isEqualTo("演示项目");
-        assertThat(receivedPaths).containsExactly("GET /api/v1/projects");
+        assertThat(page.total()).isEqualTo(1);
+        assertThat(page.records()).hasSize(1);
+        assertThat(receivedPaths).containsExactly("GET /api/v1/requirements");
+        assertThat(receivedQueries.get(0)).doesNotContain("projectId").contains("status=DRAFT");
     }
 
     @Test
-    void projectDetailCallsU03() {
-        responseBody = "{\"code\":0,\"message\":\"ok\",\"data\":{\"id\":7,\"projectCode\":\"DEMO_P1\","
-                + "\"name\":\"演示项目\",\"description\":null,\"owner\":\"alice\",\"status\":1,"
-                + "\"createdAt\":null,\"updatedAt\":null,\"statusCounts\":{\"DRAFT\":2,\"REVIEWING\":1}},"
-                + "\"traceId\":\"tr1\"}";
-        ProjectDetail detail = client.projectDetail(7L);
+    void detailCallsU07() {
+        responseBody = "{\"code\":0,\"message\":\"ok\",\"data\":{\"requirement\":" + VIEW_JSON + ","
+                + "\"type\":{\"code\":\"FEATURE\",\"label\":\"功能\",\"color\":\"primary\"},"
+                + "\"priority\":{\"code\":\"P2\",\"label\":\"P2 中\",\"color\":\"primary\"},"
+                + "\"status\":{\"code\":\"DRAFT\",\"label\":\"草稿\",\"color\":\"info\"}},\"traceId\":\"tr1\"}";
+        RequirementDetail detail = client.detail(7L);
 
-        assertThat(detail.statusCounts()).containsEntry("DRAFT", 2L);
-        assertThat(receivedPaths).containsExactly("GET /api/v1/projects/7");
-    }
-
-    @Test
-    void archiveProjectCallsU04AndReturnsFrozenView() {
-        responseBody = "{\"code\":0,\"message\":\"ok\",\"data\":{\"id\":7,\"projectCode\":\"DEMO_P1\","
-                + "\"name\":\"演示项目\",\"description\":null,\"owner\":\"alice\",\"status\":0,"
-                + "\"createdAt\":null,\"updatedAt\":null},\"traceId\":\"tr1\"}";
-        ProjectView view = client.archiveProject(7L, "alice");
-
-        assertThat(view.status()).isEqualTo(0);
-        assertThat(receivedPaths).containsExactly("POST /api/v1/projects/7/archive");
-        assertThat(receivedUsers).containsExactly("alice");
+        assertThat(detail.requirement().reqCode()).isEqualTo("REQ-20261223-0001");
+        assertThat(detail.status().label()).isEqualTo("草稿");
+        assertThat(receivedPaths).containsExactly("GET /api/v1/requirements/7");
     }
 
     @Test
     void upstreamErrorCodeSurfacesInToolException() {
-        responseBody = "{\"code\":1004,\"message\":\"项目编码重复\",\"data\":null,\"traceId\":\"tr1\"}";
-        assertThatThrownBy(() -> client.createProject(new CreateProjectRequest("DEMO_P1", "x", null, null), "alice"))
+        responseBody = "{\"code\":1006,\"message\":\"标题不能为空\",\"data\":null,\"traceId\":\"tr1\"}";
+        assertThatThrownBy(() -> client.create(
+                new CreateRequirementRequest("", null, null, null, null, null, null), "alice"))
                 .isInstanceOf(ToolException.class)
-                .hasMessageContaining("RDMP code=1004");
+                .hasMessageContaining("RDMP code=1006");
 
         receivedPaths.clear();
-        responseBody = "{\"code\":1001,\"message\":\"项目不存在\",\"data\":null,\"traceId\":\"tr1\"}";
-        assertThatThrownBy(() -> client.projectDetail(99L))
+        responseBody = "{\"code\":1001,\"message\":\"需求不存在\",\"data\":null,\"traceId\":\"tr1\"}";
+        assertThatThrownBy(() -> client.detail(99L))
                 .isInstanceOf(ToolException.class)
                 .hasMessageContaining("RDMP code=1001");
     }
@@ -121,12 +117,12 @@ class RdmpClientTest {
     void httpErrorBodyIsConvertedToUnifiedErrorCode() {
         // RDMP 业务错误以 HTTP 400 返回，错误体仍是 {code,message,traceId}
         responseStatus = 400;
-        responseBody = "{\"code\":1004,\"message\":\"项目编码重复\",\"data\":null,\"traceId\":\"tr9\"}";
+        responseBody = "{\"code\":1005,\"message\":\"需求已被他人修改\",\"data\":null,\"traceId\":\"tr9\"}";
 
-        assertThatThrownBy(() -> client.createProject(new CreateProjectRequest("DEMO_P1", "x", null, null), "alice"))
+        assertThatThrownBy(() -> client.detail(7L))
                 .isInstanceOf(ToolException.class)
-                .hasMessageContaining("RDMP code=1004")
-                .hasMessageContaining("项目编码重复")
+                .hasMessageContaining("RDMP code=1005")
+                .hasMessageContaining("需求已被他人修改")
                 .hasMessageContaining("tr9");
     }
 }

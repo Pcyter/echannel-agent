@@ -29,8 +29,7 @@ public class DictService {
             // [业务表, 业务列] + [历史列, 历史field]
             "REQ_TYPE", new String[][]{{"t_req_requirement", "type"}, {"history", "type"}},
             "REQ_PRIORITY", new String[][]{{"t_req_requirement", "priority"}, {"history", "priority"}},
-            "REQ_STATUS_LABEL", new String[][]{{"t_req_requirement", "status"}, {"history", "status"}},
-            "PROJECT_STATUS", new String[][]{{"t_req_project", "status"}, {"history", null}}
+            "REQ_STATUS_LABEL", new String[][]{{"t_req_requirement", "status"}, {"history", "status"}}
     );
 
     private static final int MAX_ITEMS_PER_TYPE = 200;
@@ -130,7 +129,7 @@ public class DictService {
             if ("history".equals(scan[0])) {
                 String field = scan[1];
                 if (field == null) {
-                    continue; // PROJECT_STATUS 无历史行
+                    continue; // 该类型未登记历史字段，跳过历史扫描
                 }
                 Integer hits = jdbc.queryForObject(
                         "SELECT COUNT(*) FROM t_req_history WHERE field = ? AND (old_value = ? OR new_value = ?)",

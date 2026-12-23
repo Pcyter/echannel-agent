@@ -70,7 +70,7 @@ class NewlandRawModelGatewayTest {
                 base, "internal-token", "newland-coding", "2023-06-01", 60_000L);
 
         ModelResponse response = gateway.chat(
-                List.of(ModelMessage.system("排障助手"), ModelMessage.user("登录失败原因")),
+                List.of(ModelMessage.system("能力底座助手"), ModelMessage.user("登录失败原因")),
                 ModelOptions.defaults());
 
         assertThat(path.get()).isEqualTo("/v1/messages");
@@ -78,7 +78,7 @@ class NewlandRawModelGatewayTest {
                 .containsEntry("Authorization", "Bearer internal-token")
                 .containsEntry("Anthropic-version", "2023-06-01");
         assertThat(body.get())
-                .contains("\"system\":\"排障助手\"")
+                .contains("\"system\":\"能力底座助手\"")
                 .contains("\"model\":\"newland-coding\"")
                 .doesNotContain("\"role\":\"system\"");
         assertThat(response.content()).isEqualTo("结论：认证服务故障");

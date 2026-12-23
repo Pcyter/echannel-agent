@@ -17,52 +17,11 @@ export interface PageResult<T> {
   records: T[]
 }
 
-// ---------- 项目（U01-U04） ----------
-
-export interface ProjectView {
-  id: number
-  projectCode: string
-  name: string
-  description: string | null
-  owner: string | null
-  status: number
-  createdAt: string
-  updatedAt: string
-}
-
-export interface ProjectDetail extends ProjectView {
-  statusCounts: Record<string, number>
-}
-
-export interface CreateProjectRequest {
-  projectCode: string
-  name: string
-  description?: string
-  owner?: string
-}
-
-export function listProjects(options?: HttpOptions): Promise<ProjectView[]> {
-  return httpGet<ProjectView[]>(`${BASE}/projects`, options)
-}
-
-export function getProject(id: number, options?: HttpOptions): Promise<ProjectDetail> {
-  return httpGet<ProjectDetail>(`${BASE}/projects/${id}`, options)
-}
-
-export function createProject(body: CreateProjectRequest, options?: HttpOptions): Promise<ProjectView> {
-  return httpPost<ProjectView>(`${BASE}/projects`, body, options)
-}
-
-export function archiveProject(id: number, options?: HttpOptions): Promise<ProjectView> {
-  return httpPost<ProjectView>(`${BASE}/projects/${id}/archive`, undefined, options)
-}
-
 // ---------- 需求（U05-U08） ----------
 
 export interface RequirementView {
   id: number
   reqCode: string
-  projectId: number
   title: string
   description: string | null
   type: string | null
@@ -94,7 +53,6 @@ export interface RequirementDetail {
 }
 
 export interface RequirementQuery {
-  projectId?: number | null
   status?: string | null
   priority?: string | null
   type?: string | null
@@ -104,7 +62,6 @@ export interface RequirementQuery {
 }
 
 export interface CreateRequirementRequest {
-  projectId: number
   title: string
   description?: string
   type?: string
@@ -127,7 +84,6 @@ export interface UpdateRequirementRequest {
 
 export function pageRequirements(query: RequirementQuery, options?: HttpOptions): Promise<PageResult<RequirementView>> {
   const params = new URLSearchParams()
-  if (query.projectId != null) params.set('projectId', String(query.projectId))
   if (query.status) params.set('status', query.status)
   if (query.priority) params.set('priority', query.priority)
   if (query.type) params.set('type', query.type)
@@ -209,9 +165,8 @@ export function listHistory(id: number, options?: HttpOptions): Promise<HistoryV
 
 // ---------- 统计（U12） ----------
 
-export function requirementStats(projectId?: number | null, options?: HttpOptions): Promise<Record<string, number>> {
-  const qs = projectId != null ? `?projectId=${projectId}` : ''
-  return httpGet<Record<string, number>>(`${BASE}/requirements/stats${qs}`, options)
+export function requirementStats(options?: HttpOptions): Promise<Record<string, number>> {
+  return httpGet<Record<string, number>>(`${BASE}/requirements/stats`, options)
 }
 
 // ---------- 字典（O01-O05） ----------

@@ -24,8 +24,8 @@ class ApiResponseAndTraceTest {
         assertThat(ok.data()).isEqualTo("pong");
         assertThat(ok.traceId()).isEqualTo("t-1");
 
-        ApiResponse<Void> fail = ApiResponse.fail(1004, "项目编码重复");
-        assertThat(fail.code()).isEqualTo(1004);
+        ApiResponse<Void> fail = ApiResponse.fail(1005, "需求已被他人修改，请刷新后重试");
+        assertThat(fail.code()).isEqualTo(1005);
         assertThat(fail.data()).isNull();
         assertThat(fail.traceId()).isEqualTo("t-1");
     }

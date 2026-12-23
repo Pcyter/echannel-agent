@@ -90,13 +90,12 @@ public class RequirementService {
         throw new IllegalStateException("编号生成冲突重试耗尽", last);
     }
 
-    /** B03 分页过滤：projectId/status/priority/type eq + title like，id 倒序，size 钳制 ≤100。 */
-    public Page<ReqRequirement> page(Long projectId, String status, String priority, String type,
+    /** B03 分页过滤：status/priority/type eq + title like，id 倒序，size 钳制 ≤100（无项目维度）。 */
+    public Page<ReqRequirement> page(String status, String priority, String type,
                                      String keyword, int page, int size) {
         int p = Math.max(page, 1);
         int s = size <= 0 ? 20 : Math.min(size, 100);
         QueryWrapper qw = QueryWrapper.create();
-        if (projectId != null) qw.and(REQ_REQUIREMENT.PROJECT_ID.eq(projectId));
         if (notBlank(status)) qw.and(REQ_REQUIREMENT.STATUS.eq(status));
         if (notBlank(priority)) qw.and(REQ_REQUIREMENT.PRIORITY.eq(priority));
         if (notBlank(type)) qw.and(REQ_REQUIREMENT.TYPE.eq(type));

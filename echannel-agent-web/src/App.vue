@@ -3,10 +3,10 @@ import { ref } from 'vue'
 import ChatPanel from './components/ChatPanel.vue'
 import StatusPanel from './components/StatusPanel.vue'
 import RequirementsView from './views/RequirementsView.vue'
-import ProjectsView from './views/ProjectsView.vue'
 import DictsView from './views/DictsView.vue'
 
-type ViewName = 'chat' | 'status' | 'requirements' | 'projects' | 'dicts'
+// 项目视图已随项目管理能力下线（变更 remove-project-management）
+type ViewName = 'chat' | 'status' | 'requirements' | 'dicts'
 
 // FE-04~09（ADR-20261213-12）：顶栏扩为多视图切换，默认对话视图；不引入路由库
 const activeView = ref<ViewName>('chat')
@@ -15,7 +15,6 @@ const views: Array<{ key: ViewName; label: string }> = [
   { key: 'chat', label: '对话' },
   { key: 'status', label: '状态' },
   { key: 'requirements', label: '需求' },
-  { key: 'projects', label: '项目' },
   { key: 'dicts', label: '字典' }
 ]
 </script>
@@ -58,7 +57,6 @@ const views: Array<{ key: ViewName; label: string }> = [
 
     <!-- RDMP 业务视图（FE-04~09）：详情抽屉内嵌于需求视图 -->
     <RequirementsView v-else-if="activeView === 'requirements'" />
-    <ProjectsView v-else-if="activeView === 'projects'" />
     <DictsView v-else-if="activeView === 'dicts'" />
   </div>
 </template>

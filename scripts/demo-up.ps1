@@ -258,7 +258,7 @@ if ($failed.Count -gt 0) {
 
 Write-Host ''
 Write-Host '提示：' -ForegroundColor Cyan
-Write-Host '  1) 首次演示前先建库：mysql -uroot -p < scripts/mysql/01_schema.sql，再执行 02_dict_init.sql 与 03_dict_item_version.sql'
+Write-Host '  1) 首次演示前先建库：mysql -uroot -p < scripts/mysql/01_schema.sql，再依次执行 02_dict_init.sql、03_dict_item_version.sql、04_requirement_project_id_nullable.sql'
 Write-Host '  2) rdmp 接口报错时先查 MySQL：默认库 rdmpdb，可用 RDMP_DB_URL/RDMP_DB_USER/RDMP_DB_PASSWORD 覆盖'
 Write-Host '  3) 演示身份用请求头 X-User-Id（无鉴权，仅限内网；审批人校验是防误操作的软约束）'
 Write-Host '  4) 需要真实模型时：$env:NEWLAND_AUTH_TOKEN=... 后重跑 -Profile newland'

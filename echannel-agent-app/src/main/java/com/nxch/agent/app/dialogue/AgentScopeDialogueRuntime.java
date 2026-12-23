@@ -1,0 +1,345 @@
+package com.nxch.agent.app.dialogue;
+
+import com.nxch.agent.app.config.AgentProperties;
+import com.nxch.agent.app.rdmp.DialogueExchange;
+import com.nxch.agent.app.rdmp.DialogueSlots;
+import com.nxch.agent.app.rdmp.ToolFieldPolicy;
+import com.nxch.agent.core.guard.TraceContext;
+import com.nxch.agent.core.runtime.Action;
+import com.nxch.agent.core.runtime.AgentReply;
+import com.nxch.agent.core.runtime.AgentRequest;
+import com.nxch.agent.core.runtime.AgentRuntime;
+import com.nxch.agent.core.runtime.Clarification;
+import com.nxch.agent.core.runtime.Confidence;
+import com.nxch.agent.core.runtime.DialoguePersona;
+import com.nxch.agent.core.runtime.Evidence;
+import com.nxch.agent.core.runtime.RiskLevel;
+import com.nxch.agent.core.runtime.TurnStatus;
+import com.nxch.agent.core.runtime.Usage;
+import com.nxch.agent.core.session.SessionData;
+import com.nxch.agent.core.session.SessionMessage;
+import com.nxch.agent.core.session.SessionStore;
+import com.nxch.agent.core.tool.AgentTool;
+import com.nxch.agent.core.tool.Permission;
+import com.nxch.agent.core.tool.ToolContext;
+import com.nxch.agent.core.tool.ToolRegistry;
+import com.nxch.agent.model.ModelAccessDeniedException;
+import com.nxch.agent.model.ModelGateway;
+import io.agentscope.core.ReActAgent;
+import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.MsgRole;
+import io.agentscope.core.tool.Toolkit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Primary;
+import org.springframework.stereotype.Component;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * 基于 AgentScope 的对话运行时：由 {@link ReActAgent} 承载「理解—决策—执行—复核」循环，
+ * 本项目只保留守门、授权、会话与文案四件事（design.md D3）。
+ *
+ * <p>四条出口全部走 {@link UserFacingText}：自然回答、需要补充、需要授权、降级；
+ * 不把工具内部名、协议字段或异常类名带到用户面前。</p>
+ */
+@Component
+@Primary
+public class AgentScopeDialogueRuntime implements AgentRuntime {
+
+    private static final Logger log = LoggerFactory.getLogger(AgentScopeDialogueRuntime.class);
+
+    /** 对话运行时只挂这三件事，目录白名单在注册阶段就固定。 */
+    static final List<String> DIALOGUE_TOOLS = List.of(
+            "rdmp_requirement_create", "rdmp_requirement_query", "rdmp_requirement_approve");
+
+    private static final Duration TIMEOUT = Duration.ofSeconds(90);
+
+    private final ModelGateway modelGateway;
+    private final ToolRegistry toolRegistry;
+    private final SessionStore sessionStore;
+    private final AgentProperties properties;
+    private final String modelName;
+
+    public AgentScopeDialogueRuntime(ModelGateway modelGateway, ToolRegistry toolRegistry,
+                                     SessionStore sessionStore, AgentProperties properties) {
+        this.modelGateway = modelGateway;
+        this.toolRegistry = toolRegistry;
+        this.sessionStore = sessionStore;
+        this.properties = properties;
+        this.modelName = properties.getModel().getProvider();
+    }
+
+    @Override
+    public AgentReply invoke(AgentRequest request, ToolContext context) {
+        String taskId = TraceContext.taskId().orElseGet(() -> UUID.randomUUID().toString());
+        DialogueExchange exchange = exchangeOf(request);
+        SessionData session = sessionStore.load(request.sessionId()).orElse(null);
+        DialogueSlots slots = exchange != null
+                ? exchange.slots()
+                : DialogueSlots.fromJson(session == null ? null : session.attributes().get(DialogueSlots.SESSION_ATTRIBUTE));
+
+        int maxIters = Math.max(1, Math.min(request.maxRounds(), AgentRequest.HARD_MAX_ROUNDS));
+        ToolRunRecorder recorder = new ToolRunRecorder();
+        AgentScopeModelAdapter adapter = new AgentScopeModelAdapter(modelGateway, modelName);
+        ReActAgent agent = buildAgent(adapter, recorder, request, context, maxIters);
+
+        Msg reply;
+        try {
+            reply = agent.call(toMessages(session, request), RuntimeContext.empty()).block(TIMEOUT);
+        } catch (ModelAccessDeniedException e) {
+            return degradeWithUserText(taskId, "出网内容被安全策略拦截：" + e.getMessage(), usageOf(adapter));
+        } catch (RuntimeException e) {
+            log.warn("对话运行时异常 taskId={}", taskId, e);
+            return degradeWithUserText(taskId, "模型通道异常：" + rootMessage(e), usageOf(adapter));
+        }
+        Usage usage = usageOf(adapter);
+
+        // 被拒优先：无论模型后来怎么说，只要发生了未授权写操作，就按「需要授权」回答
+        if (recorder.anyDenied()) {
+            log.info("写操作未授权 taskId={} tools={}", taskId, recorder.deniedTools());
+            return degradeWithUserText(taskId, "ToolNotAllowed / 授权", usage);
+        }
+
+        ToolRunRecorder.Run lastRun = recorder.last().orElse(null);
+        if (lastRun != null) {
+            slots = absorbArguments(slots, recorder);
+            publishSlots(exchange, slots);
+            if (lastRun.ok()) {
+                return executed(taskId, lastRun, usage, slots, recorder);
+            }
+        }
+
+        // 缺必填字段优先于模型解释：把「还差什么」结构化地告诉用户，而不是让模型自由发挥
+        List<String> pending = pendingFields(slots, recorder);
+        if (!pending.isEmpty()) {
+            publishSlots(exchange, slots);
+            return clarified(taskId, pending, slots, usage);
+        }
+
+        Optional<String> answer = AssistantTextResolver.lastAssistantText(
+                reply == null ? List.of() : List.of(reply));
+        publishSlots(exchange, slots);
+        if (answer.isPresent()) {
+            return new AgentReply(taskId, answer.get(), List.of(), Confidence.MEDIUM, List.of(),
+                    usage, false, null, TurnStatus.COMPLETED,
+                    steps("理解你的需求", "组织回答"), null);
+        }
+        if (lastRun != null) {
+            return degradeWithUserText(taskId, "ToolCallInvalid / 参数", usage);
+        }
+        return degradeWithUserText(taskId, "空回答", usage);
+    }
+
+    private ReActAgent buildAgent(AgentScopeModelAdapter adapter, ToolRunRecorder recorder,
+                                  AgentRequest request, ToolContext context, int maxIters) {
+        Toolkit toolkit = new Toolkit();
+        for (String name : DIALOGUE_TOOLS) {
+            AgentTool<?, ?> tool = toolRegistry.find(name).orElse(null);
+            if (tool == null) {
+                continue;
+            }
+            toolkit.registerAgentTool(new AuthorizingAgentTool(tool, Set.copyOf(request.allowedTools()), context, recorder));
+        }
+        return ReActAgent.builder()
+                .name("echannel-dialogue")
+                .description(DialoguePersona.POSITIONING)
+                .sysPrompt(DialoguePersona.systemPrompt(String.join(", ", DIALOGUE_TOOLS)))
+                .model(adapter)
+                .toolkit(toolkit)
+                .maxIters(maxIters)
+                .enableMetaTool(false)
+                .enableTaskList(false)
+                .build();
+    }
+
+    /** 会话历史折成 AgentScope 消息；末尾若还没有本轮输入则补上。 */
+    private List<Msg> toMessages(SessionData session, AgentRequest request) {
+        List<Msg> messages = new ArrayList<>();
+        if (session != null) {
+            int keep = Math.max(2, properties.getDialogue().getHistoryRounds() * 2);
+            List<SessionMessage> history = session.messages();
+            List<SessionMessage> tail = history.size() > keep
+                    ? history.subList(history.size() - keep, history.size())
+                    : history;
+            for (SessionMessage message : tail) {
+                messages.add(toMsg(message));
+            }
+        }
+        if (messages.isEmpty() || !isSameInput(messages.get(messages.size() - 1), request.input())) {
+            messages.add(Msg.builderForRole(MsgRole.USER).textContent(request.input()).build());
+        }
+        return messages;
+    }
+
+    private static Msg toMsg(SessionMessage message) {
+        MsgRole role = "assistant".equalsIgnoreCase(message.role()) ? MsgRole.ASSISTANT : MsgRole.USER;
+        return Msg.builderForRole(role).textContent(message.content() == null ? "" : message.content()).build();
+    }
+
+    private static boolean isSameInput(Msg message, String input) {
+        return message.getRole() == MsgRole.USER
+                && message.getTextContent() != null
+                && message.getTextContent().trim().equals(input.trim());
+    }
+
+    /** 把工具实际用过的入参记进槽位：跨轮继承「刚才的标题」靠它。 */
+    private static DialogueSlots absorbArguments(DialogueSlots slots, ToolRunRecorder recorder) {
+        DialogueSlots next = slots;
+        for (ToolRunRecorder.Run run : recorder.runs()) {
+            next = next.withTool(run.tool());
+            for (Map.Entry<String, Object> arg : run.arguments().entrySet()) {
+                if (arg.getValue() == null) {
+                    continue;
+                }
+                String value = String.valueOf(arg.getValue());
+                if (value.isBlank()) {
+                    continue;
+                }
+                next = next.withField(arg.getKey(), value, DialogueSlots.SOURCE_USER);
+            }
+        }
+        List<String> missing = next.tool() == null ? List.of() : ToolFieldPolicy.missingUserFields(next.tool(), next);
+        return next.withMissingFields(missing);
+    }
+
+    private static List<String> pendingFields(DialogueSlots slots, ToolRunRecorder recorder) {
+        Set<String> pending = new LinkedHashSet<>();
+        String tool = slots.tool();
+        if (tool == null) {
+            tool = recorder.last().map(ToolRunRecorder.Run::tool).orElse(null);
+        }
+        if (tool != null) {
+            pending.addAll(ToolFieldPolicy.missingUserFields(tool, slots));
+        }
+        return List.copyOf(pending);
+    }
+
+    private static AgentReply executed(String taskId, ToolRunRecorder.Run run,
+                                       Usage usage, DialogueSlots slots, ToolRunRecorder recorder) {
+        String action = UserFacingText.actionName(run.tool());
+        StringBuilder text = new StringBuilder();
+        text.append("结论：").append(run.summary()).append('\n');
+        text.append("依据：本次通过「").append(action).append("」完成操作，结果以需求平台当前数据为准。\n");
+        text.append("下一步：").append(nextStepOf(run.tool())).append('\n');
+        String facts = factsOf(slots);
+        if (!facts.isBlank()) {
+            text.append("已记下的信息：").append(facts).append("。\n");
+        }
+        text.append("置信度：中（操作已执行成功，结果以上游平台数据为准）。");
+        RiskLevel risk = isReadOnly(run.tool()) ? RiskLevel.LOW : RiskLevel.MEDIUM;
+        return new AgentReply(taskId, text.toString(),
+                List.of(new Evidence(action, 0L, Instant.now().toString(), run.summary(), false)),
+                Confidence.MEDIUM,
+                List.of(new Action("已执行「" + action + "」", risk, false)),
+                usage, false, null, TurnStatus.COMPLETED,
+                steps("理解你的需求", action, "整理结果"), null);
+    }
+
+    private static boolean isReadOnly(String tool) {
+        return "rdmp_requirement_query".equals(tool);
+    }
+
+    private static AgentReply clarified(String taskId, List<String> pending, DialogueSlots slots, Usage usage) {
+        String pendingText = UserFacingText.pending(pending);
+        StringBuilder text = new StringBuilder();
+        text.append("还需要你确认：").append(pendingText).append("。补充后我就能继续。\n");
+        String facts = factsOf(slots);
+        if (!facts.isBlank()) {
+            text.append("已记下的信息：").append(facts).append("。\n");
+        }
+        text.append(UserFacingText.notExecuted()).append('\n');
+        text.append("置信度：低（还缺少必要信息，暂时无法判断与执行）。");
+        List<String> labels = pending.stream().map(UserFacingText::fieldLabel).toList();
+        Clarification clarification = new Clarification(labels, "请补充" + pendingText + "，我再继续。");
+        return new AgentReply(taskId, text.toString(), List.of(), Confidence.LOW, List.of(), usage, false, null,
+                TurnStatus.NEEDS_CLARIFICATION, steps("理解你的需求", "需要确认" + pendingText), clarification);
+    }
+
+    /** 步骤摘要：最多 5 条，每条截断到 20 个汉字，避免内部措辞与长句外泄。 */
+    private static List<String> steps(String... raw) {
+        List<String> out = new ArrayList<>();
+        for (String step : raw) {
+            if (step == null || step.isBlank()) {
+                continue;
+            }
+            if (out.size() >= 5) {
+                break;
+            }
+            String trimmed = step.strip();
+            out.add(trimmed.length() > 20 ? trimmed.substring(0, 20) : trimmed);
+        }
+        return List.copyOf(out);
+    }
+
+    private static AgentReply degradeWithUserText(String taskId, String reason, Usage usage) {
+        log.warn("对话降级 taskId={} reason={}", taskId, reason);
+        return new AgentReply(taskId, UserFacingText.reason(reason, TraceContext.traceIdOr("-")),
+                List.of(), Confidence.LOW, List.of(), usage, true, UserFacingText.category(reason),
+                TurnStatus.DEGRADED, steps("理解你的需求", "未能完成，已给出可操作提示"), null);
+    }
+
+    private static Usage usageOf(AgentScopeModelAdapter adapter) {
+        return new Usage(adapter.promptTokens(), adapter.completionTokens(), 0L, adapter.lastModel());
+    }
+
+    private static DialogueExchange exchangeOf(AgentRequest request) {
+        Object raw = request.variables().get(DialogueExchange.VARIABLE_KEY);
+        return raw instanceof DialogueExchange exchange ? exchange : null;
+    }
+
+    private static void publishSlots(DialogueExchange exchange, DialogueSlots slots) {
+        if (exchange != null) {
+            exchange.updateSlots(slots);
+        }
+    }
+
+    private static String nextStepOf(String tool) {
+        if (tool == null) {
+            return "如需继续，告诉我下一步即可。";
+        }
+        return switch (tool) {
+            case "rdmp_requirement_create" -> "新建的需求需要提交评审后才会进入审批；如需继续，可以让我提交或审批。";
+            case "rdmp_requirement_approve" -> "审批已完成，可在需求详情查看最新状态。";
+            case "rdmp_requirement_query" -> "如需查看某条需求的详情，把需求编号告诉我即可。";
+            default -> "如需继续，告诉我下一步即可。";
+        };
+    }
+
+    /** 已收集信息的用户可读摘要，最多 4 项。 */
+    private static String factsOf(DialogueSlots slots) {
+        if (slots == null || slots.fields().isEmpty()) {
+            return "";
+        }
+        List<String> parts = new ArrayList<>();
+        Map<String, String> ordered = new LinkedHashMap<>(slots.fields());
+        ordered.forEach((field, value) -> {
+            if (parts.size() < 4) {
+                parts.add(UserFacingText.fieldLabel(field) + "=" + value);
+            }
+        });
+        return String.join("、", parts);
+    }
+
+    private static String rootMessage(Throwable e) {
+        Throwable cur = e;
+        String last = e.getMessage();
+        while (cur.getCause() != null && cur.getCause() != cur) {
+            cur = cur.getCause();
+            if (cur.getMessage() != null) {
+                last = cur.getMessage();
+            }
+        }
+        return last == null ? e.getClass().getSimpleName() : last;
+    }
+}

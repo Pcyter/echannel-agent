@@ -1,39 +1,65 @@
 package com.nxch.agent.app.web;
 
+import com.nxch.agent.app.dialogue.UserFacingText;
+import com.nxch.agent.core.guard.TraceContext;
 import com.nxch.agent.core.tool.ToolNotAllowedException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import java.util.Map;
 import java.util.stream.Collectors;
 
+/**
+ * 统一异常出口。响应文案面向使用者：说明发生了什么与可以怎么做，技术细节只写日志；
+ * 追踪号由 {@link ApiResponse#traceId()} 提供，便于用户报障时对齐日志。
+ */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    /** 请求字段 -> 用户可读名称。 */
+    private static final Map<String, String> FIELD_LABELS = Map.of(
+            "sessionId", "会话标识",
+            "input", "问题内容",
+            "maxRounds", "最大思考轮次",
+            "allowedTools", "已授权的操作");
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponse<Void>> handleValidation(MethodArgumentNotValidException e) {
         String message = e.getBindingResult().getFieldErrors().stream()
-                .map(err -> err.getField() + ": " + err.getDefaultMessage())
-                .collect(Collectors.joining("; "));
-        return ResponseEntity.badRequest().body(ApiResponse.fail(400, message));
+                .map(err -> label(err.getField()) + err.getDefaultMessage())
+                .collect(Collectors.joining("；"));
+        return ResponseEntity.badRequest().body(ApiResponse.fail(400, "请求还需要调整：" + message));
     }
 
     @ExceptionHandler(ToolNotAllowedException.class)
     public ResponseEntity<ApiResponse<Void>> handleToolDenied(ToolNotAllowedException e) {
+        log.warn("工具调用被拒绝 traceId={} reason={} detail={}",
+                TraceContext.traceIdOr("-"), e.getReason(), e.getMessage());
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                .body(ApiResponse.fail(403, e.getMessage()));
+                .body(ApiResponse.fail(403, UserFacingText.reason("ToolNotAllowed", null)));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ApiResponse<Void>> handleBadRequest(IllegalArgumentException e) {
-        return ResponseEntity.badRequest().body(ApiResponse.fail(400, e.getMessage()));
+        log.warn("请求参数非法 traceId={} detail={}", TraceContext.traceIdOr("-"), e.getMessage());
+        return ResponseEntity.badRequest().body(ApiResponse.fail(400, "请求还需要调整，请检查后重试。"));
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleUnexpected(Exception e) {
+        log.error("未预期异常 traceId={}", TraceContext.traceIdOr("-"), e);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(ApiResponse.fail(500, "服务内部错误: " + e.getClass().getSimpleName()));
+                .body(ApiResponse.fail(500, "服务暂时不可用，请稍后重试。"));
+    }
+
+    private static String label(String field) {
+        return FIELD_LABELS.getOrDefault(field, field) + "：";
     }
 }

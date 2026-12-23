@@ -39,17 +39,17 @@ class RedisSessionStoreTest {
     @Test
     void v2RoundTripPreservesMessagesAndAttributes() {
         SessionData data = new SessionData("s2",
-                List.of(SessionMessage.of("user", "创建一个项目，名称为：测试项目"),
-                        SessionMessage.of("assistant", "已识别名称")),
-                Map.of("dialogueSlots", "{\"tool\":\"rdmp_project_create\"}"),
+                List.of(SessionMessage.of("user", "新建一个需求，标题：登录失败重试"),
+                        SessionMessage.of("assistant", "已识别标题")),
+                Map.of("dialogueSlots", "{\"tool\":\"rdmp_requirement_create\"}"),
                 Instant.ofEpochMilli(1000L), Instant.ofEpochMilli(2000L));
 
         SessionData restored = RedisSessionStore.decode("s2", RedisSessionStore.encode(data));
 
         assertThat(restored.messages()).extracting(SessionMessage::role).containsExactly("user", "assistant");
         assertThat(restored.messages()).extracting(SessionMessage::content)
-                .containsExactly("创建一个项目，名称为：测试项目", "已识别名称");
-        assertThat(restored.attributes()).containsEntry("dialogueSlots", "{\"tool\":\"rdmp_project_create\"}");
+                .containsExactly("新建一个需求，标题：登录失败重试", "已识别标题");
+        assertThat(restored.attributes()).containsEntry("dialogueSlots", "{\"tool\":\"rdmp_requirement_create\"}");
     }
 
     @Test
@@ -64,7 +64,7 @@ class RedisSessionStoreTest {
                 .mapToObj(i -> SessionMessage.of("user", "x".repeat(4096)))
                 .toList();
         SessionData data = new SessionData("s3", messages,
-                Map.of("dialogueSlots", "{\"tool\":\"rdmp_project_create\"}"),
+                Map.of("dialogueSlots", "{\"tool\":\"rdmp_requirement_create\"}"),
                 Instant.now(), Instant.now());
         store.save(data);
 

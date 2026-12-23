@@ -11,11 +11,18 @@ class RequirementIntentRouterTest {
 
     @Test
     void detectsCreateWithSlots() {
-        RequirementIntent i = router.parse("新增需求 项目=1 标题:登录失败重试 优先级=P1");
+        RequirementIntent i = router.parse("新增需求 标题:登录失败重试 优先级=P1");
         assertThat(i.kind()).isEqualTo(Kind.CREATE);
-        assertThat(i.get("projectId")).isEqualTo("1");
         assertThat(i.get("title")).isEqualTo("登录失败重试");
         assertThat(i.get("priority")).isEqualTo("P1");
+    }
+
+    @Test
+    void projectIdAliasIsNoLongerRecognised() {
+        // 项目维度已下线：旧写法里的「项目」不再映射成 projectId 槽位
+        RequirementIntent i = router.parse("新增需求 项目=1 标题:登录失败重试");
+        assertThat(i.get("projectId")).isNull();
+        assertThat(i.get("title")).isEqualTo("登录失败重试");
     }
 
     @Test

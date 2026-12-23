@@ -26,6 +26,13 @@ export interface Usage {
   model: string
 }
 
+export type TurnStatus = 'IN_PROGRESS' | 'NEEDS_CLARIFICATION' | 'COMPLETED' | 'DEGRADED'
+
+export interface Clarification {
+  fields: string[]
+  prompt: string
+}
+
 export interface ChatResponse {
   sessionId: string
   taskId: string
@@ -36,6 +43,12 @@ export interface ChatResponse {
   usage: Usage
   degraded: boolean
   degradeReason: string | null
+  /** 可选：本轮阶段，缺失时按 COMPLETED 处理 */
+  status?: TurnStatus
+  /** 可选：用户能看懂的动作摘要 */
+  steps?: string[]
+  /** 可选：需要补充的信息 */
+  clarification?: Clarification | null
 }
 
 export interface ToolInfo {

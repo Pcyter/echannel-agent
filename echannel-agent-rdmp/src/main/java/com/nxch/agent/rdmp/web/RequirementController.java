@@ -44,17 +44,16 @@ public class RequirementController {
         return ApiResponse.ok(RequirementView.from(r));
     }
 
-    /** U06 分页过滤查询（size≤100，id 倒序） */
+    /** U06 分页过滤查询（size≤100，id 倒序；无项目维度，遗留 projectId 参数被忽略） */
     @GetMapping
     public ApiResponse<PageResult<RequirementView>> page(
-            @RequestParam(required = false) Long projectId,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String priority,
             @RequestParam(required = false) String type,
             @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
-        Page<ReqRequirement> p = requirementService.page(projectId, status, priority, type, keyword, page, size);
+        Page<ReqRequirement> p = requirementService.page(status, priority, type, keyword, page, size);
         return ApiResponse.ok(new PageResult<>(p.getTotalRow(), (int) p.getPageNumber(), (int) p.getPageSize(),
                 p.getRecords().stream().map(RequirementView::from).toList()));
     }

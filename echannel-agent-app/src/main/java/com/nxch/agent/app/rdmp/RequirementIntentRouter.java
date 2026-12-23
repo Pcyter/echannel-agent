@@ -21,7 +21,6 @@ public class RequirementIntentRouter {
 
     /** 字段别名 → 规范化 key。 */
     private static final Map<String, String> ALIASES = Map.ofEntries(
-            Map.entry("projectid", "projectId"), Map.entry("项目", "projectId"), Map.entry("项目id", "projectId"),
             Map.entry("title", "title"), Map.entry("标题", "title"),
             Map.entry("description", "description"), Map.entry("描述", "description"),
             Map.entry("type", "type"), Map.entry("类型", "type"),

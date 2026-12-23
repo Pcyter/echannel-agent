@@ -19,11 +19,14 @@ const loading = ref(false)
 const authorizedTools = ref<string[]>([])
 const writeTools = [
   { value: 'rdmp_requirement_create', label: '新增需求' },
-  { value: 'rdmp_requirement_approve', label: '审批需求' },
-  { value: 'rdmp_project_create', label: '创建项目' },
-  { value: 'rdmp_project_archive', label: '归档项目' }
+  { value: 'rdmp_requirement_approve', label: '审批需求' }
 ]
+const examples = ['你能做什么？', '帮我查一下最近的需求', '帮我建一条需求']
 const listRef = ref<HTMLElement | null>(null)
+
+function useExample(text: string) {
+  input.value = text
+}
 
 function newTrace(): string {
   return 'sess-' + Math.random().toString(16).slice(2, 10)
@@ -98,9 +101,17 @@ function confidenceClass(meta?: ChatResponse): string {
     </header>
 
     <div ref="listRef" class="chat__list">
-      <p v-if="items.length === 0" class="empty muted">
-        输入问题开始。示例：分析最近 10 分钟认证失败的原因。
-      </p>
+      <div v-if="items.length === 0" class="empty muted">
+        <p class="empty__lead">
+          我是「电子渠道 Agent 能力底座演示助手」：可以介绍平台能做什么、查询需求，
+          勾选下方授权项后还能帮你新增或审批需求。
+        </p>
+        <div class="empty__examples">
+          <button v-for="example in examples" :key="example" class="ghost" type="button" @click="useExample(example)">
+            {{ example }}
+          </button>
+        </div>
+      </div>
 
       <div
         v-for="item in items"
@@ -114,14 +125,24 @@ function confidenceClass(meta?: ChatResponse): string {
           <span class="tag" :class="confidenceClass(item.meta)">
             置信度 {{ confidenceText(item.meta) }}
           </span>
+          <span v-if="item.meta.status === 'NEEDS_CLARIFICATION'" class="tag tag--warn">待补充</span>
           <span class="tag" v-if="item.meta.degraded">已降级</span>
           <span class="muted">
             {{ item.meta.usage.model }} · {{ item.meta.usage.completionTokens }} tok
           </span>
         </div>
 
+        <ol v-if="item.meta?.steps?.length" class="steps">
+          <li v-for="(step, i) in item.meta.steps" :key="i">{{ step }}</li>
+        </ol>
+
+        <div v-if="item.meta?.clarification?.fields?.length" class="warnbox">
+          待确认：{{ item.meta.clarification.fields.join('、') }}
+          <span v-if="item.meta.clarification.prompt">｜{{ item.meta.clarification.prompt }}</span>
+        </div>
+
         <div v-if="item.meta?.degradeReason" class="warnbox">
-          降级原因：{{ item.meta.degradeReason }}
+          本次未能完成：{{ item.meta.degradeReason }}
         </div>
 
         <ul v-if="item.meta?.evidence?.length" class="evidence">
@@ -133,18 +154,18 @@ function confidenceClass(meta?: ChatResponse): string {
         </ul>
       </div>
 
-      <p v-if="loading" class="muted">推理中…</p>
+      <p v-if="loading" class="muted">正在理解并处理…</p>
     </div>
 
     <footer class="chat__input">
       <textarea
         v-model="input"
         rows="3"
-        placeholder="描述现象、实例与时间窗，Ctrl + Enter 发送"
+        placeholder="用一句话说明你想办的事，例如「帮我查一下最近的需求」，Ctrl + Enter 发送"
         @keydown="onKeydown"
       ></textarea>
       <div class="chat__tools">
-        <span>工具授权（默认拒绝；需配置真实模型通道）：</span>
+        <span>允许助手执行以下修改（默认不勾选）：</span>
         <label v-for="tool in writeTools" :key="tool.value">
           <input v-model="authorizedTools" type="checkbox" :value="tool.value" /> {{ tool.label }}
         </label>
@@ -203,7 +224,19 @@ function confidenceClass(meta?: ChatResponse): string {
 
 .empty {
   margin: auto;
+  max-width: 460px;
   font-size: 13px;
+  line-height: 1.75;
+}
+
+.empty__lead {
+  margin: 0 0 10px;
+}
+
+.empty__examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .msg {
@@ -245,6 +278,14 @@ function confidenceClass(meta?: ChatResponse): string {
   background: var(--warn-soft);
   color: var(--warn);
   font-size: 12px;
+}
+
+.steps {
+  margin: 8px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.7;
 }
 
 .evidence {

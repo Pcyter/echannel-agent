@@ -6,11 +6,8 @@ import com.nxch.agent.app.config.RdmpProperties;
 import com.nxch.agent.core.guard.TraceContext;
 import com.nxch.agent.core.tool.ToolException;
 import com.nxch.agent.app.rdmp.RdmpDtos.ApiResponse;
-import com.nxch.agent.app.rdmp.RdmpDtos.CreateProjectRequest;
 import com.nxch.agent.app.rdmp.RdmpDtos.CreateRequirementRequest;
 import com.nxch.agent.app.rdmp.RdmpDtos.PageResult;
-import com.nxch.agent.app.rdmp.RdmpDtos.ProjectDetail;
-import com.nxch.agent.app.rdmp.RdmpDtos.ProjectView;
 import com.nxch.agent.app.rdmp.RdmpDtos.RequirementDetail;
 import com.nxch.agent.app.rdmp.RdmpDtos.RequirementView;
 import com.nxch.agent.app.rdmp.RdmpDtos.TransitionRequest;
@@ -20,7 +17,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestClient;
 
-import java.util.List;
 import java.util.function.Supplier;
 
 /**
@@ -33,9 +29,6 @@ public class RdmpClient {
     static final String TOOL_CREATE = "rdmp_requirement_create";
     static final String TOOL_APPROVE = "rdmp_requirement_approve";
     static final String TOOL_QUERY = "rdmp_requirement_query";
-    static final String TOOL_PROJECT_CREATE = "rdmp_project_create";
-    static final String TOOL_PROJECT_QUERY = "rdmp_project_query";
-    static final String TOOL_PROJECT_ARCHIVE = "rdmp_project_archive";
 
     private static final ParameterizedTypeReference<ApiResponse<RequirementView>> VIEW_TYPE =
             new ParameterizedTypeReference<>() {
@@ -44,15 +37,6 @@ public class RdmpClient {
             new ParameterizedTypeReference<>() {
             };
     private static final ParameterizedTypeReference<ApiResponse<PageResult<RequirementView>>> PAGE_TYPE =
-            new ParameterizedTypeReference<>() {
-            };
-    private static final ParameterizedTypeReference<ApiResponse<ProjectView>> PROJECT_VIEW_TYPE =
-            new ParameterizedTypeReference<>() {
-            };
-    private static final ParameterizedTypeReference<ApiResponse<List<ProjectView>>> PROJECT_LIST_TYPE =
-            new ParameterizedTypeReference<>() {
-            };
-    private static final ParameterizedTypeReference<ApiResponse<ProjectDetail>> PROJECT_DETAIL_TYPE =
             new ParameterizedTypeReference<>() {
             };
 
@@ -160,14 +144,13 @@ public class RdmpClient {
                 .body(DETAIL_TYPE));
     }
 
-    /** U06 分页查询。 */
-    public PageResult<RequirementView> page(Long projectId, String status, String priority, String type,
+    /** U06 分页查询（无项目维度）。 */
+    public PageResult<RequirementView> page(String status, String priority, String type,
                                             String keyword, int page, int size) {
         int p = Math.max(page, 1);
         int s = size <= 0 ? 20 : Math.min(size, 100);
         return call(TOOL_QUERY, () -> rest.get()
                 .uri(uri -> uri.path("/api/v1/requirements")
-                        .queryParamIfPresent("projectId", java.util.Optional.ofNullable(projectId))
                         .queryParamIfPresent("status", java.util.Optional.ofNullable(status))
                         .queryParamIfPresent("priority", java.util.Optional.ofNullable(priority))
                         .queryParamIfPresent("type", java.util.Optional.ofNullable(type))
@@ -178,46 +161,6 @@ public class RdmpClient {
                 .header("X-User-Id", "agent-reader")
                 .retrieve()
                 .body(PAGE_TYPE));
-    }
-
-    /** U01 创建项目。 */
-    public ProjectView createProject(CreateProjectRequest body, String userId) {
-        return call(TOOL_PROJECT_CREATE, () -> rest.post()
-                .uri("/api/v1/projects")
-                .header("Content-Type", "application/json")
-                .header("X-User-Id", userId)
-                .header("X-Trace-Id", TraceContext.traceIdOr("-"))
-                .body(body)
-                .retrieve()
-                .body(PROJECT_VIEW_TYPE));
-    }
-
-    /** U02 项目列表。 */
-    public List<ProjectView> listProjects() {
-        return call(TOOL_PROJECT_QUERY, () -> rest.get()
-                .uri("/api/v1/projects")
-                .header("X-User-Id", "agent-reader")
-                .retrieve()
-                .body(PROJECT_LIST_TYPE));
-    }
-
-    /** U03 项目详情。 */
-    public ProjectDetail projectDetail(long id) {
-        return call(TOOL_PROJECT_QUERY, () -> rest.get()
-                .uri("/api/v1/projects/{id}", id)
-                .header("X-User-Id", "agent-reader")
-                .retrieve()
-                .body(PROJECT_DETAIL_TYPE));
-    }
-
-    /** U04 归档项目（幂等）。 */
-    public ProjectView archiveProject(long id, String userId) {
-        return call(TOOL_PROJECT_ARCHIVE, () -> rest.post()
-                .uri("/api/v1/projects/{id}/archive", id)
-                .header("X-User-Id", userId)
-                .header("X-Trace-Id", TraceContext.traceIdOr("-"))
-                .retrieve()
-                .body(PROJECT_VIEW_TYPE));
     }
 
     private static <T> T unwrap(String tool, ApiResponse<T> resp) {

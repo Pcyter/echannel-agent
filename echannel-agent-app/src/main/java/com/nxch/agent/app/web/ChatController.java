@@ -66,7 +66,8 @@ public class ChatController {
         ChatResponse response = new ChatResponse(
                 request.sessionId(), reply.taskId(), reply.text(), reply.evidence(),
                 reply.confidence(), reply.actions(), reply.usage(),
-                reply.degraded(), reply.degradeReason());
+                reply.degraded(), reply.degradeReason(),
+                reply.status(), reply.steps(), reply.clarification());
 
         return ApiResponse.ok(response);
     }

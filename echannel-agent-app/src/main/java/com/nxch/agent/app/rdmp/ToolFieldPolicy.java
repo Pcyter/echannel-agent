@@ -29,11 +29,6 @@ public final class ToolFieldPolicy {
 
     private static Map<String, Map<String, Kind>> policies() {
         Map<String, Map<String, Kind>> all = new LinkedHashMap<>();
-        all.put("rdmp_project_create", Map.of(
-                "projectCode", Kind.GENERABLE,
-                "name", Kind.REQUIRED_USER,
-                "description", Kind.OPTIONAL,
-                "owner", Kind.OPTIONAL));
         all.put("rdmp_requirement_create", Map.of(
                 "title", Kind.REQUIRED_USER,
                 "description", Kind.OPTIONAL,
@@ -46,9 +41,7 @@ public final class ToolFieldPolicy {
                 "id", Kind.REQUIRED_USER,
                 "remark", Kind.OPTIONAL,
                 "version", Kind.OPTIONAL));
-        all.put("rdmp_project_archive", Map.of("id", Kind.REQUIRED_USER));
         all.put("rdmp_requirement_query", Map.of());
-        all.put("rdmp_project_query", Map.of());
         return Collections.unmodifiableMap(all);
     }
 

@@ -5,6 +5,7 @@ import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
 import com.nxch.agent.core.runtime.AgentRuntime;
 import com.nxch.agent.core.runtime.Confidence;
+import com.nxch.agent.core.runtime.DialoguePersona;
 import com.nxch.agent.core.runtime.Usage;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolRegistry;
@@ -14,24 +15,13 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * 默认运行时：单轮推理占位实现。
+ * 默认运行时：单轮问答实现。
  *
- * <p>P0 阶段用于打通「接入 -> 守门 -> 模型 -> 审计」链路；
- * P3 阶段由 AgentScope 适配层替换为多轮 ReAct 循环，本类保留作为降级实现。</p>
+ * <p>负责「接入 -> 守门 -> 模型 -> 审计」链路，并按 {@link DialoguePersona} 的平台定位与回答结构作答；
+ * 多轮工具编排由上层对话运行时承担，本类同时作为其自然回答与异常降级的回退实现。</p>
  */
 @Component
 public class DefaultAgentRuntime implements AgentRuntime {
-
-    private static final String SYSTEM_PROMPT = """
-            你是宁夏移动电渠的排障助手，只能依据给定材料回答。
-            回答必须包含四部分：
-            1. 结论：一句话根因或判断
-            2. 证据：带来源与位置；没有证据时明确写「无证据」
-            3. 建议：标注风险等级与是否需要人工审批
-            4. 置信度：high / medium / low
-            禁止编造材料中未出现的组件名、配置项或错误码。
-            材料不足时输出「未决问题」，不得猜测。
-            """;
 
     private final ModelGateway modelGateway;
     private final ToolRegistry toolRegistry;
@@ -49,7 +39,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 : String.join(", ", toolRegistry.names());
 
         List<ModelMessage> messages = List.of(
-                ModelMessage.system(SYSTEM_PROMPT + "\n当前会话可用工具: " + toolHint),
+                ModelMessage.system(DialoguePersona.systemPrompt(toolHint)),
                 ModelMessage.user(request.input())
         );
 
@@ -60,12 +50,12 @@ public class DefaultAgentRuntime implements AgentRuntime {
                     List.of(), usage, response.degraded(), response.degradeReason());
         } catch (ModelAccessDeniedException e) {
             return AgentReply.degraded(taskId,
-                    "请求中包含禁止出网的数据，已在守门层拦截。请先脱敏或改用本地模型通道。",
-                    e.getMessage());
+                    "输入中包含疑似密钥或敏感凭据，为保护数据安全已在出网前拦截。请删除相关内容后重试。",
+                    "出网内容被安全策略拦截：" + e.getMessage());
         } catch (RuntimeException e) {
             return AgentReply.degraded(taskId,
-                    "模型通道暂不可用，已降级为文本提示。",
-                    e.getMessage());
+                    "助手暂时无法连接模型服务，请稍后重试。",
+                    "模型通道异常：" + e.getMessage());
         }
     }
 }
