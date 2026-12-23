@@ -1,22 +1,22 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import ChatPanel from './components/ChatPanel.vue'
-import StatusPanel from './components/StatusPanel.vue'
+import AssistantDock from './components/AssistantDock.vue'
 import RequirementsView from './views/RequirementsView.vue'
 import DictsView from './views/DictsView.vue'
 
-// 项目视图已随项目管理能力下线（变更 remove-project-management）
-type ViewName = 'chat' | 'status' | 'requirements' | 'dicts'
+/**
+ * 控制台外壳（ADR 后续调整，替代 ADR-20261213-12 的顶栏多视图）：
+ * - 首页固定为需求管理，顶栏只留品牌 + 一个文字按钮在需求/字典之间切换
+ * - 对话不再是视图，收进右下浮动按钮 + 右侧抽屉（AssistantDock）
+ * - 运行状态、工具清单界面下线，相关接口保留
+ */
+type ViewName = 'requirements' | 'dicts'
 
-// FE-04~09（ADR-20261213-12）：顶栏扩为多视图切换，默认对话视图；不引入路由库
-const activeView = ref<ViewName>('chat')
+const activeView = ref<ViewName>('requirements')
 
-const views: Array<{ key: ViewName; label: string }> = [
-  { key: 'chat', label: '对话' },
-  { key: 'status', label: '状态' },
-  { key: 'requirements', label: '需求' },
-  { key: 'dicts', label: '字典' }
-]
+function toggleView(): void {
+  activeView.value = activeView.value === 'requirements' ? 'dicts' : 'requirements'
+}
 </script>
 
 <template>
@@ -29,35 +29,20 @@ const views: Array<{ key: ViewName; label: string }> = [
           <p class="muted">电子渠道 Agent 能力底座（P0）</p>
         </div>
       </div>
-      <nav class="topbar__views">
-        <button
-          v-for="view in views"
-          :key="view.key"
-          type="button"
-          class="topbar__view-btn"
-          :class="{ 'topbar__view-btn--active': activeView === view.key }"
-          @click="activeView = view.key"
-        >
-          {{ view.label }}
+      <div class="topbar__right">
+        <span class="topbar__meta muted">所有回答仅供参考，不构成操作依据</span>
+        <button type="button" class="topbar__link" @click="toggleView">
+          {{ activeView === 'requirements' ? '字典维护' : '返回需求' }}
         </button>
-      </nav>
-      <div class="topbar__meta muted">所有回答仅供参考，不构成操作依据</div>
+      </div>
     </header>
 
-    <!-- 对话视图：ChatPanel / StatusPanel 现有功能不动 -->
-    <main v-if="activeView === 'chat'" class="layout">
-      <ChatPanel />
-      <StatusPanel />
+    <main class="main">
+      <RequirementsView v-if="activeView === 'requirements'" />
+      <DictsView v-else />
     </main>
 
-    <!-- 状态视图（独立放大查看，复用现有面板；v-if 避免双实例重复轮询） -->
-    <main v-else-if="activeView === 'status'" class="layout layout--single">
-      <StatusPanel />
-    </main>
-
-    <!-- RDMP 业务视图（FE-04~09）：详情抽屉内嵌于需求视图 -->
-    <RequirementsView v-else-if="activeView === 'requirements'" />
-    <DictsView v-else-if="activeView === 'dicts'" />
+    <AssistantDock />
   </div>
 </template>
 
@@ -107,57 +92,41 @@ const views: Array<{ key: ViewName; label: string }> = [
   font-size: 12px;
 }
 
+.topbar__right {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
 .topbar__meta {
   font-size: 12px;
 }
 
-.layout {
+.topbar__link {
+  background: none;
+  border: none;
+  padding: 4px 2px;
+  color: var(--primary);
+  font-size: 13px;
+  border-bottom: 1px solid transparent;
+}
+
+.topbar__link:hover {
+  border-bottom-color: var(--primary);
+}
+
+.main {
   flex: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr);
-  gap: 18px;
-  padding: 18px 24px 24px;
   min-height: 0;
 }
 
-.layout--single {
-  grid-template-columns: minmax(0, 720px);
-  margin: 0 auto;
-  width: 100%;
-}
+@media (max-width: 640px) {
+  .topbar {
+    padding: 10px 14px;
+  }
 
-.topbar__views {
-  display: flex;
-  gap: 6px;
-}
-
-.topbar__view-btn {
-  border: 1px solid var(--line);
-  background: #fff;
-  color: inherit;
-  border-radius: 8px;
-  padding: 6px 12px;
-  font-size: 13px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  transition: background 0.15s, border-color 0.15s;
-}
-
-.topbar__view-btn:hover {
-  background: #f5f7fa;
-}
-
-.topbar__view-btn--active {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: #fff;
-}
-
-@media (max-width: 960px) {
-  .layout {
-    grid-template-columns: 1fr;
+  .topbar__meta {
+    display: none;
   }
 }
 </style>

@@ -80,3 +80,44 @@ button {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* ===== AI 抽屉：推开主体而非遮罩（AssistantDock 切换 body.ai-drawer-open） ===== */
+/* --ai-drawer-w 由 AssistantDock 按视口算出（360~520px，手机为全宽），
+   抽屉宽度与让位宽度同源，页面按钮不会被抽屉压住 */
+.shell {
+  transition: padding-right 0.22s ease;
+}
+
+body.ai-drawer-open .shell {
+  padding-right: var(--ai-drawer-w, 520px);
+}
+
+/* 让位后统计卡由 8 列降为 4 列，避免挤成细条 */
+body.ai-drawer-open .stat-cards {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* 让位后内容窄于 760px 时再降到 2 列，避免卡片文字被挤断 */
+@media (max-width: 1280px) {
+  body.ai-drawer-open .stat-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ai-drawer .el-drawer__body {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Element Plus 即便 modal=false 也会渲染一层铺满视口的 .el-overlay，
+   它默认 pointer-events:auto，会把页面上的点击全吃掉（观感就是"按钮全点不动"）。
+   这里让外层容器穿透点击，只有抽屉本体接事件。 */
+.ai-drawer-overlay {
+  pointer-events: none;
+}
+
+.ai-drawer-overlay .ai-drawer {
+  pointer-events: auto;
+}

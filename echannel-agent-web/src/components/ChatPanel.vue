@@ -9,6 +9,13 @@ import type {
   ConversationSummary
 } from '../types'
 
+/**
+ * 对话面板（ADR 后续调整）：内嵌于右侧 AI 抽屉，不再与运行状态/工具清单同屏。
+ * 会话历史收进「历史」按钮，点开才浮出（不常驻占宽），组件本身仍复用 ConversationSidebar。
+ */
+
+const emit = defineEmits<{ (e: 'close'): void }>()
+
 interface Item {
   id: number
   role: 'user' | 'assistant'
@@ -28,7 +35,8 @@ const loading = ref(false)
 const authorizedTools = ref<string[]>([])
 const historyItems = ref<ConversationSummary[]>([])
 const historyAvailable = ref(true)
-const historyOpen = ref(true)
+/** 抽屉里历史默认收起，点「历史」才浮出 */
+const historyOpen = ref(false)
 const writeTools = [
   { value: 'rdmp_requirement_create', label: '新增需求' },
   { value: 'rdmp_requirement_approve', label: '审批需求' }
@@ -115,6 +123,7 @@ async function openConversation(id: string) {
   }
   sessionId.value = id
   persistSession()
+  historyOpen.value = false
   try {
     const detail = await api.conversation(id)
     items.value = mapTurns(detail)
@@ -128,6 +137,7 @@ async function openConversation(id: string) {
 function newConversation() {
   sessionId.value = newTrace()
   items.value = []
+  historyOpen.value = false
   persistSession()
 }
 
@@ -212,16 +222,19 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="card chat">
+  <section class="chat">
     <header class="chat__head">
       <div class="chat__head-left">
         <button class="ghost chat__toggle" type="button" @click="historyOpen = !historyOpen">历史</button>
-        <div>
-          <h2>对话</h2>
+        <div class="chat__title">
+          <h2>AI 助手</h2>
           <p class="muted">会话 {{ sessionId }}</p>
         </div>
       </div>
-      <button class="ghost" type="button" @click="newConversation">新建会话</button>
+      <div class="chat__head-right">
+        <button class="ghost" type="button" @click="newConversation">新建会话</button>
+        <button class="icon-btn" type="button" aria-label="关闭 AI 助手" @click="emit('close')">✕</button>
+      </div>
     </header>
 
     <div class="chat__body">
@@ -298,7 +311,7 @@ onMounted(async () => {
         <footer class="chat__input">
           <textarea
             v-model="input"
-            rows="3"
+            rows="2"
             placeholder="用一句话说明你想办的事，例如「帮我查一下最近的需求」，Ctrl + Enter 发送"
             @keydown="onKeydown"
           ></textarea>
@@ -322,39 +335,63 @@ onMounted(async () => {
 .chat {
   display: flex;
   flex-direction: column;
+  height: 100%;
   min-height: 0;
-  overflow: hidden;
-  position: relative;
+  background: #fff;
 }
 
 .chat__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 18px;
+  gap: 10px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
 }
 
-.chat__head-left {
+.chat__head-left,
+.chat__head-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+  min-width: 0;
 }
 
-.chat__head h2 {
+.chat__title {
+  min-width: 0;
+}
+
+.chat__title h2 {
   margin: 0;
   font-size: 15px;
+  line-height: 1.3;
 }
 
-.chat__head p {
+.chat__title p {
   margin: 0;
   font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .chat__body {
   flex: 1;
   display: flex;
   min-height: 0;
+  position: relative;
+}
+
+/* 历史面板浮在消息区上方，不常驻占宽 */
+.chat__body :deep(.history) {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 248px;
+  z-index: 6;
+  box-shadow: 8px 0 24px rgba(23, 37, 63, 0.08);
 }
 
 .chat__main {
@@ -371,25 +408,42 @@ onMounted(async () => {
   border-radius: 8px;
   padding: 5px 12px;
   color: var(--muted);
+  font-size: 13px;
 }
 
 .chat__toggle {
   padding: 5px 10px;
 }
 
+.icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+}
+
+.icon-btn:hover {
+  background: #f5f7fa;
+}
+
 .chat__list {
   flex: 1;
   overflow: auto;
-  padding: 16px 18px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  min-height: 240px;
+  gap: 12px;
+  min-height: 0;
 }
 
 .empty {
   margin: auto;
-  max-width: 460px;
+  max-width: 420px;
   font-size: 13px;
   line-height: 1.75;
 }
@@ -405,7 +459,7 @@ onMounted(async () => {
 }
 
 .msg {
-  max-width: 86%;
+  max-width: 88%;
   border-radius: 10px;
   padding: 10px 12px;
   border: 1px solid var(--line);
@@ -431,6 +485,7 @@ onMounted(async () => {
 .msg__meta {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
   font-size: 12px;
@@ -470,7 +525,8 @@ onMounted(async () => {
 
 .chat__input {
   border-top: 1px solid var(--line);
-  padding: 12px 18px 14px;
+  padding: 12px 16px 14px;
+  flex-shrink: 0;
 }
 
 .chat__input textarea {
@@ -491,7 +547,7 @@ onMounted(async () => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   margin-top: 8px;
   font-size: 12px;
   color: var(--muted);
