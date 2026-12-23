@@ -3,6 +3,9 @@ package com.nxch.agent.app.web;
 import com.nxch.agent.app.config.AgentProperties;
 import com.nxch.agent.app.rdmp.DialogueExchange;
 import com.nxch.agent.app.rdmp.DialogueSlots;
+import com.nxch.agent.core.conversation.ConversationHistoryStore;
+import com.nxch.agent.core.conversation.ConversationTurn;
+import com.nxch.agent.core.guard.TraceContext;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
 import com.nxch.agent.core.runtime.AgentRuntime;
@@ -11,6 +14,7 @@ import com.nxch.agent.core.runtime.Confidence;
 import com.nxch.agent.core.runtime.TurnStatus;
 import com.nxch.agent.core.runtime.Usage;
 import com.nxch.agent.core.session.SessionData;
+import com.nxch.agent.core.session.SessionMessage;
 import com.nxch.agent.core.session.SessionStore;
 import com.nxch.agent.core.tool.ToolContext;
 import org.junit.jupiter.api.Test;
@@ -40,7 +44,8 @@ class ChatControllerTest {
                     Usage.unavailable(), false, null);
         }).when(runtime).invoke(any(AgentRequest.class), any(ToolContext.class));
 
-        ChatController controller = new ChatController(runtime, sessionStore, new AgentProperties());
+        ChatController controller = new ChatController(runtime, sessionStore, new AgentProperties(),
+                Mockito.mock(ConversationHistoryStore.class));
         ApiResponse<ChatResponse> response = controller.chat(
                 new ChatRequest("s1", "新建一个需求，标题：登录失败重试", List.of(), 8));
 
@@ -82,7 +87,8 @@ class ChatControllerTest {
         SessionStore sessionStore = Mockito.mock(SessionStore.class);
         Mockito.when(sessionStore.load(any())).thenReturn(Optional.empty());
         Mockito.when(runtime.invoke(any(AgentRequest.class), any(ToolContext.class))).thenReturn(reply);
-        ChatController controller = new ChatController(runtime, sessionStore, new AgentProperties());
+        ChatController controller = new ChatController(runtime, sessionStore, new AgentProperties(),
+                Mockito.mock(ConversationHistoryStore.class));
         return controller.chat(new ChatRequest("s1", "帮我建一条需求", List.of(), 8)).data();
     }
 
@@ -129,5 +135,71 @@ class ChatControllerTest {
         assertThat(response.degraded()).isTrue();
         assertThat(response.status()).isEqualTo(TurnStatus.DEGRADED);
         assertThat(response.degradeReason()).isEqualTo("模型服务不可用");
+    }
+
+    @Test
+    void historyWriteFailureDoesNotChangeChatResponse() {
+        AgentRuntime runtime = Mockito.mock(AgentRuntime.class);
+        SessionStore sessionStore = Mockito.mock(SessionStore.class);
+        ConversationHistoryStore history = Mockito.mock(ConversationHistoryStore.class);
+        Mockito.when(sessionStore.load("s1")).thenReturn(Optional.empty());
+        Mockito.when(runtime.invoke(any(AgentRequest.class), any(ToolContext.class)))
+                .thenReturn(new AgentReply("t1", "已执行查询。", List.of(), Confidence.MEDIUM, List.of(),
+                        Usage.unavailable(), false, null));
+        Mockito.doThrow(new IllegalStateException("历史存储不可用"))
+                .when(history).appendTurn(any(), any(), any());
+
+        ChatController controller = new ChatController(runtime, sessionStore, new AgentProperties(), history);
+        ApiResponse<ChatResponse> response = controller.chat(
+                new ChatRequest("s1", "帮我查一下最近的需求", List.of(), 8));
+
+        assertThat(response.code()).isZero();
+        assertThat(response.data().text()).isEqualTo("已执行查询。");
+        assertThat(response.data().sessionId()).isEqualTo("s1");
+    }
+
+    @Test
+    void expiredSessionIsRestoredFromHistoryBeforeRuntime() {
+        AgentRuntime runtime = Mockito.mock(AgentRuntime.class);
+        SessionStore sessionStore = Mockito.mock(SessionStore.class);
+        ConversationHistoryStore history = Mockito.mock(ConversationHistoryStore.class);
+        Mockito.when(sessionStore.load("s2")).thenReturn(Optional.empty());
+        Mockito.when(history.recentMessages("web-console", "s2", 20)).thenReturn(List.of(
+                SessionMessage.of("user", "上一问：最近的需求"),
+                SessionMessage.of("assistant", "上一答：共 2 条")));
+        Mockito.when(history.recentSlots("web-console", "s2"))
+                .thenReturn(Optional.of("{\"tool\":\"rdmp_requirement_query\"}"));
+        Mockito.when(runtime.invoke(any(AgentRequest.class), any(ToolContext.class)))
+                .thenReturn(new AgentReply("t1", "第二条是登录重试。", List.of(), Confidence.MEDIUM, List.of(),
+                        Usage.unavailable(), false, null));
+
+        ChatController controller = new ChatController(runtime, sessionStore, new AgentProperties(), history);
+        TraceContext.set("trace-1", "task-1", "web-console");
+        ApiResponse<ChatResponse> response;
+        try {
+            response = controller.chat(new ChatRequest("s2", "那第二条呢", List.of(), 8));
+        } finally {
+            TraceContext.clear();
+        }
+
+        assertThat(response.code()).isZero();
+        ArgumentCaptor<SessionData> saved = ArgumentCaptor.forClass(SessionData.class);
+        Mockito.verify(sessionStore, Mockito.times(2)).save(saved.capture());
+
+        SessionData restored = saved.getAllValues().get(0);
+        assertThat(restored.sessionId()).isEqualTo("s2");
+        assertThat(restored.messages()).extracting(SessionMessage::content)
+                .containsExactly("上一问：最近的需求", "上一答：共 2 条");
+        assertThat(restored.attributes())
+                .containsEntry(DialogueSlots.SESSION_ATTRIBUTE, "{\"tool\":\"rdmp_requirement_query\"}");
+
+        SessionData afterTurn = saved.getAllValues().get(1);
+        assertThat(afterTurn.messages()).extracting(SessionMessage::content)
+                .containsExactly("上一问：最近的需求", "上一答：共 2 条", "那第二条呢", "第二条是登录重试。");
+
+        ArgumentCaptor<ConversationTurn> turn = ArgumentCaptor.forClass(ConversationTurn.class);
+        Mockito.verify(history).appendTurn(Mockito.eq("web-console"), Mockito.eq("s2"), turn.capture());
+        assertThat(turn.getValue().user()).isEqualTo("那第二条呢");
+        assertThat(turn.getValue().assistant().text()).isEqualTo("第二条是登录重试。");
     }
 }

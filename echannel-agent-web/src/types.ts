@@ -51,6 +51,50 @@ export interface ChatResponse {
   clarification?: Clarification | null
 }
 
+/** 历史会话摘要（侧栏列表） */
+export interface ConversationSummary {
+  sessionId: string
+  title: string
+  createdAt: number
+  updatedAt: number
+  turnCount: number
+  lastSnippet: string
+}
+
+export interface ConversationPage {
+  items: ConversationSummary[]
+  /** false 表示历史暂不可用，界面只提示不报错 */
+  available: boolean
+  nextBefore: number | null
+}
+
+export interface ConversationAssistant {
+  text: string
+  status: TurnStatus
+  confidence: 'HIGH' | 'MEDIUM' | 'LOW'
+  steps: string[]
+  evidence: Evidence[]
+  actions: Action[]
+  clarification: Clarification | null
+  degraded: boolean
+  degradeReason: string | null
+}
+
+export interface ConversationTurn {
+  ts: number
+  user: string
+  assistant: ConversationAssistant
+}
+
+export interface ConversationDetail {
+  sessionId: string
+  title: string
+  createdAt: number
+  updatedAt: number
+  turnCount: number
+  turns: ConversationTurn[]
+}
+
 export interface ToolInfo {
   name: string
   permission: string

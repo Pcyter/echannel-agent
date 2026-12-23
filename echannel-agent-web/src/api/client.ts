@@ -2,6 +2,9 @@ import { http } from './http'
 import type {
   ApprovalView,
   ChatResponse,
+  ConversationDetail,
+  ConversationPage,
+  ConversationSummary,
   HealthSummary,
   ToolInfo
 } from '../types'
@@ -37,6 +40,31 @@ export const api = {
 
   summary(): Promise<HealthSummary> {
     return request<HealthSummary>('/admin/health/summary')
+  },
+
+  conversations(limit = 20, before?: number): Promise<ConversationPage> {
+    const query = new URLSearchParams({ limit: String(limit) })
+    if (before != null) {
+      query.set('before', String(before))
+    }
+    return request<ConversationPage>(`/conversations?${query.toString()}`)
+  },
+
+  conversation(sessionId: string): Promise<ConversationDetail> {
+    return request<ConversationDetail>(`/conversations/${encodeURIComponent(sessionId)}`)
+  },
+
+  renameConversation(sessionId: string, title: string): Promise<ConversationSummary> {
+    return request<ConversationSummary>(`/conversations/${encodeURIComponent(sessionId)}`, {
+      method: 'PATCH',
+      body: { title }
+    })
+  },
+
+  deleteConversation(sessionId: string): Promise<{ deleted: boolean }> {
+    return request<{ deleted: boolean }>(`/conversations/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE'
+    })
   },
 
   tools(): Promise<ToolInfo[]> {

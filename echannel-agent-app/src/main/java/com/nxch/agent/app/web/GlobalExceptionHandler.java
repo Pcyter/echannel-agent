@@ -1,10 +1,12 @@
 package com.nxch.agent.app.web;
 
 import com.nxch.agent.app.dialogue.UserFacingText;
+import com.nxch.agent.core.conversation.ConversationNotFoundException;
 import com.nxch.agent.core.guard.TraceContext;
 import com.nxch.agent.core.tool.ToolNotAllowedException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -44,6 +46,19 @@ public class GlobalExceptionHandler {
                 TraceContext.traceIdOr("-"), e.getReason(), e.getMessage());
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(ApiResponse.fail(403, UserFacingText.reason("ToolNotAllowed", null)));
+    }
+
+    @ExceptionHandler(ConversationNotFoundException.class)
+    public ResponseEntity<ApiResponse<Void>> handleConversationNotFound(ConversationNotFoundException e) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiResponse.fail(404, e.getMessage()));
+    }
+
+    @ExceptionHandler(DataAccessException.class)
+    public ResponseEntity<ApiResponse<Void>> handleHistoryUnavailable(DataAccessException e) {
+        log.warn("历史对话存储不可用 traceId={}", TraceContext.traceIdOr("-"), e);
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(ApiResponse.fail(503, "历史对话暂时无法加载，你的对话不受影响；可以稍后重试或新建会话。"));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

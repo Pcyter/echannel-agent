@@ -69,7 +69,8 @@ class DialogueMemoryIntegrationTest {
                 new RequirementQueryTool(client), new RequirementCreateTool(client), new RequirementApproveTool(client)));
         InMemorySessionStore store = new InMemorySessionStore(120);
         AgentRuntime runtime = new AgentScopeDialogueRuntime(gateway, registry, store, new AgentProperties());
-        ChatController controller = new ChatController(runtime, store, new AgentProperties());
+        ChatController controller = new ChatController(runtime, store, new AgentProperties(),
+                Mockito.mock(com.nxch.agent.core.conversation.ConversationHistoryStore.class));
 
         var turn1 = controller.chat(new ChatRequest("s", "帮我建一条需求",
                 List.of("rdmp_requirement_create"), 8)).data();

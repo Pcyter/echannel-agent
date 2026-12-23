@@ -56,6 +56,12 @@ agent:
   session:
     store: memory
     ttl-minutes: 120
+  # 对话历史：与运行时会话分开存储，供前端浏览与续问
+  conversation:
+    retention-days: 7
+    max-sessions: 50
+    max-turns: 50
+    snippet-length: 60
   approval:
     timeout-minutes: 10
   tools:

@@ -1,7 +1,13 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
+import ConversationSidebar from './ConversationSidebar.vue'
 import { api } from '../api/client'
-import type { ChatResponse } from '../types'
+import type {
+  ChatResponse,
+  ConversationAssistant,
+  ConversationDetail,
+  ConversationSummary
+} from '../types'
 
 interface Item {
   id: number
@@ -9,14 +15,20 @@ interface Item {
   text: string
   meta?: ChatResponse
   error?: boolean
+  /** 从历史记录回填的消息不展示本轮模型用量 */
+  fromHistory?: boolean
 }
 
+const STORAGE_KEY = 'echannel-agent.conversation'
 let seq = 0
 const sessionId = ref(newTrace())
 const input = ref('')
 const items = ref<Item[]>([])
 const loading = ref(false)
 const authorizedTools = ref<string[]>([])
+const historyItems = ref<ConversationSummary[]>([])
+const historyAvailable = ref(true)
+const historyOpen = ref(true)
 const writeTools = [
   { value: 'rdmp_requirement_create', label: '新增需求' },
   { value: 'rdmp_requirement_approve', label: '审批需求' }
@@ -32,10 +44,111 @@ function newTrace(): string {
   return 'sess-' + Math.random().toString(16).slice(2, 10)
 }
 
+function readStoredSession(): string {
+  try {
+    return localStorage.getItem(STORAGE_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function persistSession() {
+  try {
+    localStorage.setItem(STORAGE_KEY, sessionId.value)
+  } catch {
+    // 本地存储不可用时只在本次页面生命周期内保留会话
+  }
+}
+
 async function scrollToBottom() {
   await nextTick()
   if (listRef.value) {
     listRef.value.scrollTop = listRef.value.scrollHeight
+  }
+}
+
+async function refreshHistory() {
+  try {
+    const page = await api.conversations(20)
+    historyItems.value = page.items
+    historyAvailable.value = page.available
+  } catch {
+    historyAvailable.value = false
+  }
+}
+
+function toMeta(assistant: ConversationAssistant): ChatResponse {
+  return {
+    sessionId: sessionId.value,
+    taskId: '',
+    text: assistant.text,
+    evidence: assistant.evidence ?? [],
+    confidence: assistant.confidence ?? 'MEDIUM',
+    actions: assistant.actions ?? [],
+    usage: { promptTokens: 0, completionTokens: 0, latencyMs: 0, model: '历史记录' },
+    degraded: assistant.degraded ?? false,
+    degradeReason: assistant.degradeReason ?? null,
+    status: assistant.status ?? 'COMPLETED',
+    steps: assistant.steps ?? [],
+    clarification: assistant.clarification ?? null
+  }
+}
+
+function mapTurns(detail: ConversationDetail): Item[] {
+  const mapped: Item[] = []
+  for (const turn of detail.turns) {
+    mapped.push({ id: ++seq, role: 'user', text: turn.user })
+    mapped.push({
+      id: ++seq,
+      role: 'assistant',
+      text: turn.assistant.text,
+      meta: toMeta(turn.assistant),
+      fromHistory: true
+    })
+  }
+  return mapped
+}
+
+async function openConversation(id: string) {
+  if (loading.value || !id) {
+    return
+  }
+  sessionId.value = id
+  persistSession()
+  try {
+    const detail = await api.conversation(id)
+    items.value = mapTurns(detail)
+    await scrollToBottom()
+  } catch {
+    items.value = []
+    await refreshHistory()
+  }
+}
+
+function newConversation() {
+  sessionId.value = newTrace()
+  items.value = []
+  persistSession()
+}
+
+async function renameConversation(id: string, title: string) {
+  try {
+    await api.renameConversation(id, title)
+    await refreshHistory()
+  } catch (e) {
+    window.alert(e instanceof Error ? e.message : '重命名失败，请稍后重试')
+  }
+}
+
+async function deleteConversation(id: string) {
+  try {
+    await api.deleteConversation(id)
+    if (id === sessionId.value) {
+      newConversation()
+    }
+    await refreshHistory()
+  } catch (e) {
+    window.alert(e instanceof Error ? e.message : '删除失败，请稍后重试')
   }
 }
 
@@ -52,6 +165,8 @@ async function send() {
   try {
     const data = await api.chat(sessionId.value, text, authorizedTools.value)
     items.value.push({ id: ++seq, role: 'assistant', text: data.text, meta: data })
+    persistSession()
+    await refreshHistory()
   } catch (e) {
     items.value.push({
       id: ++seq,
@@ -72,11 +187,6 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
-function reset() {
-  sessionId.value = newTrace()
-  items.value = []
-}
-
 function confidenceText(meta?: ChatResponse): string {
   if (!meta) return ''
   return { HIGH: '高', MEDIUM: '中', LOW: '低' }[meta.confidence]
@@ -88,93 +198,123 @@ function confidenceClass(meta?: ChatResponse): string {
   if (meta.confidence === 'LOW') return 'tag--danger'
   return 'tag--warn'
 }
+
+onMounted(async () => {
+  const stored = readStoredSession()
+  if (stored) {
+    sessionId.value = stored
+  }
+  await refreshHistory()
+  if (stored) {
+    await openConversation(stored)
+  }
+})
 </script>
 
 <template>
   <section class="card chat">
     <header class="chat__head">
-      <div>
-        <h2>对话</h2>
-        <p class="muted">会话 {{ sessionId }}</p>
+      <div class="chat__head-left">
+        <button class="ghost chat__toggle" type="button" @click="historyOpen = !historyOpen">历史</button>
+        <div>
+          <h2>对话</h2>
+          <p class="muted">会话 {{ sessionId }}</p>
+        </div>
       </div>
-      <button class="ghost" type="button" @click="reset">新建会话</button>
+      <button class="ghost" type="button" @click="newConversation">新建会话</button>
     </header>
 
-    <div ref="listRef" class="chat__list">
-      <div v-if="items.length === 0" class="empty muted">
-        <p class="empty__lead">
-          我是「电子渠道 Agent 能力底座演示助手」：可以介绍平台能做什么、查询需求，
-          勾选下方授权项后还能帮你新增或审批需求。
-        </p>
-        <div class="empty__examples">
-          <button v-for="example in examples" :key="example" class="ghost" type="button" @click="useExample(example)">
-            {{ example }}
-          </button>
+    <div class="chat__body">
+      <ConversationSidebar
+        :items="historyItems"
+        :active-id="sessionId"
+        :available="historyAvailable"
+        :open="historyOpen"
+        @select="openConversation"
+        @create="newConversation"
+        @rename="renameConversation"
+        @remove="deleteConversation"
+      />
+
+      <div class="chat__main">
+        <div ref="listRef" class="chat__list">
+          <div v-if="items.length === 0" class="empty muted">
+            <p class="empty__lead">
+              我是「电子渠道 Agent 能力底座演示助手」：可以介绍平台能做什么、查询需求，
+              勾选下方授权项后还能帮你新增或审批需求。
+            </p>
+            <div class="empty__examples">
+              <button v-for="example in examples" :key="example" class="ghost" type="button" @click="useExample(example)">
+                {{ example }}
+              </button>
+            </div>
+          </div>
+
+          <div
+            v-for="item in items"
+            :key="item.id"
+            class="msg"
+            :class="[`msg--${item.role}`, item.error ? 'msg--error' : '']"
+          >
+            <div class="msg__body pre">{{ item.text }}</div>
+
+            <div v-if="item.meta" class="msg__meta">
+              <span class="tag" :class="confidenceClass(item.meta)">
+                置信度 {{ confidenceText(item.meta) }}
+              </span>
+              <span v-if="item.meta.status === 'NEEDS_CLARIFICATION'" class="tag tag--warn">待补充</span>
+              <span class="tag" v-if="item.meta.degraded">已降级</span>
+              <span v-if="!item.fromHistory" class="muted">
+                {{ item.meta.usage.model }} · {{ item.meta.usage.completionTokens }} tok
+              </span>
+              <span v-else class="muted">历史记录</span>
+            </div>
+
+            <ol v-if="item.meta?.steps?.length" class="steps">
+              <li v-for="(step, i) in item.meta.steps" :key="i">{{ step }}</li>
+            </ol>
+
+            <div v-if="item.meta?.clarification?.fields?.length" class="warnbox">
+              待确认：{{ item.meta.clarification.fields.join('、') }}
+              <span v-if="item.meta.clarification.prompt">｜{{ item.meta.clarification.prompt }}</span>
+            </div>
+
+            <div v-if="item.meta?.degradeReason" class="warnbox">
+              本次未能完成：{{ item.meta.degradeReason }}
+            </div>
+
+            <ul v-if="item.meta?.evidence?.length" class="evidence">
+              <li v-for="(e, i) in item.meta.evidence" :key="i">
+                <span class="evidence__src">{{ e.source }}:{{ e.line }}</span>
+                <span class="muted">{{ e.ts }}</span>
+                <div class="pre">{{ e.snippet }}</div>
+              </li>
+            </ul>
+          </div>
+
+          <p v-if="loading" class="muted">正在理解并处理…</p>
         </div>
+
+        <footer class="chat__input">
+          <textarea
+            v-model="input"
+            rows="3"
+            placeholder="用一句话说明你想办的事，例如「帮我查一下最近的需求」，Ctrl + Enter 发送"
+            @keydown="onKeydown"
+          ></textarea>
+          <div class="chat__tools">
+            <span>允许助手执行以下修改（默认不勾选）：</span>
+            <label v-for="tool in writeTools" :key="tool.value">
+              <input v-model="authorizedTools" type="checkbox" :value="tool.value" /> {{ tool.label }}
+            </label>
+          </div>
+          <div class="chat__actions">
+            <span class="muted">Ctrl + Enter</span>
+            <button type="button" :disabled="loading" @click="send">发送</button>
+          </div>
+        </footer>
       </div>
-
-      <div
-        v-for="item in items"
-        :key="item.id"
-        class="msg"
-        :class="[`msg--${item.role}`, item.error ? 'msg--error' : '']"
-      >
-        <div class="msg__body pre">{{ item.text }}</div>
-
-        <div v-if="item.meta" class="msg__meta">
-          <span class="tag" :class="confidenceClass(item.meta)">
-            置信度 {{ confidenceText(item.meta) }}
-          </span>
-          <span v-if="item.meta.status === 'NEEDS_CLARIFICATION'" class="tag tag--warn">待补充</span>
-          <span class="tag" v-if="item.meta.degraded">已降级</span>
-          <span class="muted">
-            {{ item.meta.usage.model }} · {{ item.meta.usage.completionTokens }} tok
-          </span>
-        </div>
-
-        <ol v-if="item.meta?.steps?.length" class="steps">
-          <li v-for="(step, i) in item.meta.steps" :key="i">{{ step }}</li>
-        </ol>
-
-        <div v-if="item.meta?.clarification?.fields?.length" class="warnbox">
-          待确认：{{ item.meta.clarification.fields.join('、') }}
-          <span v-if="item.meta.clarification.prompt">｜{{ item.meta.clarification.prompt }}</span>
-        </div>
-
-        <div v-if="item.meta?.degradeReason" class="warnbox">
-          本次未能完成：{{ item.meta.degradeReason }}
-        </div>
-
-        <ul v-if="item.meta?.evidence?.length" class="evidence">
-          <li v-for="(e, i) in item.meta.evidence" :key="i">
-            <span class="evidence__src">{{ e.source }}:{{ e.line }}</span>
-            <span class="muted">{{ e.ts }}</span>
-            <div class="pre">{{ e.snippet }}</div>
-          </li>
-        </ul>
-      </div>
-
-      <p v-if="loading" class="muted">正在理解并处理…</p>
     </div>
-
-    <footer class="chat__input">
-      <textarea
-        v-model="input"
-        rows="3"
-        placeholder="用一句话说明你想办的事，例如「帮我查一下最近的需求」，Ctrl + Enter 发送"
-        @keydown="onKeydown"
-      ></textarea>
-      <div class="chat__tools">
-        <span>允许助手执行以下修改（默认不勾选）：</span>
-        <label v-for="tool in writeTools" :key="tool.value">
-          <input v-model="authorizedTools" type="checkbox" :value="tool.value" /> {{ tool.label }}
-        </label>
-      </div>
-      <div class="chat__actions">
-        <span class="muted">Ctrl + Enter</span>
-        <button type="button" :disabled="loading" @click="send">发送</button>
-      </div>
-    </footer>
   </section>
 </template>
 
@@ -184,6 +324,7 @@ function confidenceClass(meta?: ChatResponse): string {
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
+  position: relative;
 }
 
 .chat__head {
@@ -192,6 +333,12 @@ function confidenceClass(meta?: ChatResponse): string {
   justify-content: space-between;
   padding: 14px 18px;
   border-bottom: 1px solid var(--line);
+}
+
+.chat__head-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .chat__head h2 {
@@ -204,12 +351,30 @@ function confidenceClass(meta?: ChatResponse): string {
   font-size: 12px;
 }
 
+.chat__body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.chat__main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
 .ghost {
   background: transparent;
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 5px 12px;
   color: var(--muted);
+}
+
+.chat__toggle {
+  padding: 5px 10px;
 }
 
 .chat__list {
