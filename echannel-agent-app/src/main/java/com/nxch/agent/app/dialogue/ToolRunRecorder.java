@@ -56,16 +56,6 @@ public final class ToolRunRecorder {
         return !denied.isEmpty();
     }
 
-    /** 最近一次成功执行的工具名（写操作优先判断用）。 */
-    public Optional<Run> lastOk() {
-        for (int i = runs.size() - 1; i >= 0; i--) {
-            if (runs.get(i).ok()) {
-                return Optional.of(runs.get(i));
-            }
-        }
-        return Optional.empty();
-    }
-
     public Optional<Run> last() {
         return runs.isEmpty() ? Optional.empty() : Optional.of(runs.get(runs.size() - 1));
     }

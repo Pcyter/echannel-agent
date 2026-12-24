@@ -144,7 +144,7 @@ public class RdmpClient {
                 .body(DETAIL_TYPE));
     }
 
-    /** U06 分页查询（无项目维度）。 */
+    /** U06 分页查询。 */
     public PageResult<RequirementView> page(String status, String priority, String type,
                                             String keyword, int page, int size) {
         int p = Math.max(page, 1);

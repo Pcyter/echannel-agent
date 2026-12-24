@@ -74,7 +74,7 @@ class RdmpClientTest {
     }
 
     @Test
-    void pageCallsU06WithoutProjectDimension() {
+    void pageCallsU06WithFilters() {
         responseBody = "{\"code\":0,\"message\":\"ok\",\"data\":{\"total\":1,\"page\":1,\"size\":20,"
                 + "\"records\":[" + VIEW_JSON + "]},\"traceId\":\"tr1\"}";
         PageResult<RequirementView> page = client.page("DRAFT", null, null, null, 1, 20);
@@ -82,7 +82,7 @@ class RdmpClientTest {
         assertThat(page.total()).isEqualTo(1);
         assertThat(page.records()).hasSize(1);
         assertThat(receivedPaths).containsExactly("GET /api/v1/requirements");
-        assertThat(receivedQueries.get(0)).doesNotContain("projectId").contains("status=DRAFT");
+        assertThat(receivedQueries.get(0)).contains("status=DRAFT");
     }
 
     @Test

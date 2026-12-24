@@ -8,7 +8,6 @@ import com.nxch.agent.rdmp.entity.SysDictItem;
 import com.nxch.agent.rdmp.mapper.ReqHistoryMapper;
 import com.nxch.agent.rdmp.mapper.ReqRequirementMapper;
 import com.nxch.agent.rdmp.mapper.SysDictItemMapper;
-import com.nxch.agent.rdmp.trace.TraceContext;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +21,8 @@ import java.util.Objects;
 
 import static com.nxch.agent.rdmp.entity.table.ReqRequirementTableDef.REQ_REQUIREMENT;
 import static com.nxch.agent.rdmp.entity.table.SysDictItemTableDef.SYS_DICT_ITEM;
+import static com.nxch.agent.rdmp.service.Services.notBlank;
+import static com.nxch.agent.rdmp.service.Services.operator;
 
 /**
  * 需求服务：B01 创建 / B02 编辑（diff+乐观锁）/ B03 分页 / B04 详情（字典翻译）。
@@ -50,7 +51,7 @@ public class RequirementService {
     public ReqRequirement create(String title, String description,
                                  String type, String priority, String owner, String reviewer,
                                  LocalDate expectDate) {
-        // 需求不再归属项目：不校验项目存在性(1001)与归档(1003)，也不再写 project_id
+        // 建单只校验字典 code 与必填项
 
         // 字典 code 校验（B01）
         String typeCode = type == null || type.isBlank() ? "FEATURE" : type;
@@ -87,7 +88,7 @@ public class RequirementService {
         throw new IllegalStateException("编号生成冲突重试耗尽", last);
     }
 
-    /** B03 分页过滤：status/priority/type eq + title like，id 倒序，size 钳制 ≤100（无项目维度）。 */
+    /** B03 分页过滤：status/priority/type eq + title like，id 倒序，size 钳制 ≤100。 */
     public Page<ReqRequirement> page(String status, String priority, String type,
                                      String keyword, int page, int size) {
         int p = Math.max(page, 1);
@@ -132,8 +133,7 @@ public class RequirementService {
         if (version == null || !version.equals(r.getVersion())) {
             throw new BizException(1005, "数据已被他人修改，请刷新");
         }
-        // 字典 code 校验（变更时）
-        if (notBlank(type) && !Objects.equals(type, r.getType())) ensureDictCode("REQ_TYPE", type);
+        // 字典 code 校验（变更时）        if (notBlank(type) && !Objects.equals(type, r.getType())) ensureDictCode("REQ_TYPE", type);
         if (notBlank(priority) && !Objects.equals(priority, r.getPriority())) ensureDictCode("REQ_PRIORITY", priority);
 
         // 字段级 diff 白名单（reporter/status 不可经编辑通道变更）
@@ -189,10 +189,6 @@ public class RequirementService {
         return d == null ? null : d.toString();
     }
 
-    private static boolean notBlank(String s) {
-        return s != null && !s.isBlank();
-    }
-
     /** C01-C05 流转：校验链 1001→1002(终态)→1002(动作/起始)→1008→1005，同事务写 TRANSITION 历史。 */
     @Transactional
     public ReqRequirement transition(long id, String actionCode, String remark, Integer version) {
@@ -200,7 +196,7 @@ public class RequirementService {
         if (TransitionAction.TERMINAL.contains(r.getStatus())) {
             throw new BizException(1002, "终态需求不可流转");
         }
-        // 不再校验项目归档(1003)：需求已不归属项目，新需求的 project_id 为空
+        // 编辑不改归属与编号，只更新可改字段
         TransitionAction action = TransitionAction.of(actionCode);
         if (action == null || !action.allowsFrom(r.getStatus())) {
             throw new BizException(1002, "非法流转动作: " + actionCode + "（当前 " + r.getStatus() + "）");
@@ -259,9 +255,5 @@ public class RequirementService {
         if (dictItemMapper.selectCountByQuery(qw) == 0) {
             throw new BizException(1006, "非法字典编码: " + dictType + "." + code);
         }
-    }
-
-    private static String operator() {
-        return TraceContext.userIdOr("anonymous");
     }
 }

@@ -16,7 +16,6 @@ import com.nxch.agent.core.session.InMemorySessionStore;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolRegistry;
 import com.nxch.agent.model.ModelGateway;
-import com.nxch.agent.model.ModelInvocationException;
 import com.nxch.agent.model.ModelOutputIncompleteException;
 import com.nxch.agent.model.ModelResponse;
 import org.junit.jupiter.api.Test;
@@ -47,7 +46,7 @@ class AgentScopeDialogueRuntimeTest {
     private AgentScopeDialogueRuntime runtime(RdmpClient client, ModelGateway gateway) {
         ToolRegistry registry = new ToolRegistry(List.of(
                 new RequirementQueryTool(client), new RequirementCreateTool(client), new RequirementApproveTool(client)));
-        return new AgentScopeDialogueRuntime(gateway, registry, new InMemorySessionStore(120), new AgentProperties());
+        return new AgentScopeDialogueRuntime(gateway, registry, new InMemorySessionStore(120), AgentProperties.defaults());
     }
 
     private static AgentRequest request(String input, List<String> allowed) {

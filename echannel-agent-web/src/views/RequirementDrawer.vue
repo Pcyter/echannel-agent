@@ -27,6 +27,7 @@ import {
   errorText,
   userOptions
 } from '../rdmp/store'
+import { errText } from '../rdmp/errors'
 
 /**
  * S2-S4：需求详情抽屉（内嵌于需求视图，ADR-20261213-12）。
@@ -305,10 +306,6 @@ watch(
   }
 )
 
-function errText(err: unknown): string {
-  if (err instanceof ApiError) return errorText(err.code, err.message)
-  return err instanceof Error ? err.message : String(err)
-}
 
 const statusColor = computed(() => dictColor(DICT_STATUS, detail.value?.requirement.status))
 

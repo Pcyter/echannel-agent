@@ -7,18 +7,17 @@ import com.nxch.agent.rdmp.entity.ReqRequirement;
 import com.nxch.agent.rdmp.mapper.ReqCommentMapper;
 import com.nxch.agent.rdmp.mapper.ReqHistoryMapper;
 import com.nxch.agent.rdmp.mapper.ReqRequirementMapper;
-import com.nxch.agent.rdmp.trace.TraceContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
 import static com.nxch.agent.rdmp.entity.table.ReqCommentTableDef.REQ_COMMENT;
-import static com.nxch.agent.rdmp.entity.table.ReqRequirementTableDef.REQ_REQUIREMENT;
+import static com.nxch.agent.rdmp.service.Services.operator;
 
 /**
  * 评论服务：D01 发表 / D02 列表。
- * 口径（ADR-20261213-08）：只校验需求存在；终态/归档项目均可评论；内容原样存储（BR-10）。
+ * 口径（ADR-20261213-08）：只校验需求存在；终态需求亦可评论；内容原样存储（BR-10）。
  */
 @Service
 public class CommentService {
@@ -61,7 +60,4 @@ public class CommentService {
         return commentMapper.selectListByQuery(qw);
     }
 
-    private static String operator() {
-        return TraceContext.userIdOr("anonymous");
-    }
 }

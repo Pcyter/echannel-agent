@@ -78,19 +78,6 @@ public class ApprovalService {
                 .toList();
     }
 
-    /** 供定时任务调用，批量过期 */
-    public int expireAll() {
-        Instant now = clock.instant();
-        int count = 0;
-        for (ApprovalRequest request : store.values()) {
-            if (request.isExpired(now)) {
-                request.expire(now);
-                count++;
-            }
-        }
-        return count;
-    }
-
     public int size() {
         return store.size();
     }

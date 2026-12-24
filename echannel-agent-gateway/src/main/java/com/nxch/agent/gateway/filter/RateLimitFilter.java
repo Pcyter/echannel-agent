@@ -44,8 +44,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     @PostConstruct
     public void initBucket() {
-        GatewayProps.RateLimit cfg = props.getRateLimit();
-        this.bucket = new TokenBucket(cfg.getCapacity(), cfg.getRefillPerSecond());
+        GatewayProps.RateLimit cfg = props.rateLimit();
+        this.bucket = new TokenBucket(cfg.capacity(), cfg.refillPerSecond());
     }
 
     @Override

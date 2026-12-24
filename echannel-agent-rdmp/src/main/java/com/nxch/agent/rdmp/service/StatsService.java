@@ -14,7 +14,7 @@ import static com.nxch.agent.rdmp.entity.table.ReqRequirementTableDef.REQ_REQUIR
 
 /**
  * 状态统计（U12/F01，ADR-20261213-10）：全局 8 状态含 0 值。
- * 项目管理能力已下线，统计不再接受项目维度入参。
+ * 全局 8 状态计数，只统计未逻辑删除的需求。
  */
 @Service
 public class StatsService {

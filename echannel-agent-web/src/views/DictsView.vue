@@ -12,6 +12,7 @@ import {
   type DictTypeView
 } from '../api/rdmp'
 import { errorText, userOptions } from '../rdmp/store'
+import { errText } from '../rdmp/errors'
 
 /**
  * S6：字典管理页（O01-O05，H01-H05）。
@@ -92,7 +93,7 @@ const formRules = {
   itemCode: [
     {
       required: true,
-      validator: (rule: unknown, value: string, callback: (err?: Error) => void): void => {
+      validator: (_rule: unknown, value: string, callback: (err?: Error) => void): void => {
         if (!value) callback(new Error('编码不能为空'))
         else if (!ITEM_CODE_RE.test(value)) callback(new Error('编码须为字母/数字/中划线/下划线，长度≤32'))
         else callback()
@@ -200,11 +201,6 @@ async function confirmRemove(row: DictItemView): Promise<void> {
     // 1009：被引用不可删——直接展示后端 message（如该编码被 N 条需求引用）
     ElMessage.error(err instanceof ApiError ? errorText(err.code, err.message) : errText(err))
   }
-}
-
-function errText(err: unknown): string {
-  if (err instanceof ApiError) return errorText(err.code, err.message)
-  return err instanceof Error ? err.message : String(err)
 }
 
 onMounted(() => {

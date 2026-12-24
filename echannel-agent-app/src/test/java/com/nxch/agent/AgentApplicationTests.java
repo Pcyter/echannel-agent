@@ -25,12 +25,10 @@ class AgentApplicationTests {
     @Test
     void contextLoadsWithMockProvider() {
         assertThat(modelGateway).isNotNull();
-        // 需求三项 + 运维两项；项目三项工具已下线
+        // 需求三项 + 运维两项
         assertThat(toolRegistry.size()).isEqualTo(5);
         assertThat(toolRegistry.names()).contains(
                 "rdmp_requirement_create", "rdmp_requirement_approve", "rdmp_requirement_query");
-        assertThat(toolRegistry.names()).doesNotContain(
-                "rdmp_project_create", "rdmp_project_query", "rdmp_project_archive");
         assertThat(gatekeeper).isNotNull();
     }
 }

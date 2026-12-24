@@ -31,6 +31,31 @@ if (-not (Test-Path -LiteralPath $LogDir)) {
 
 function Write-Step($text) { Write-Host "[demo] $text" -ForegroundColor Cyan }
 
+# 加载根目录 .env.local（KEY=VALUE），写入当前进程环境，供 Start-Process 起的 java 继承
+# 覆盖 REDIS_PASSWORD、NEWLAND_BASE_URL 等由 ${VAR:} 占位的配置；已存在的环境变量以文件为准
+# 必须显式按 UTF-8 读取：Windows PowerShell 5.1 的 Get-Content 默认走 ANSI，
+# 无 BOM 的 UTF-8 中文注释会被误解码并吞掉其后的键值行（实测 REDIS_PASSWORD 因此丢失）
+function Import-DotEnv([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return @() }
+    $loaded = @()
+    foreach ($line in [IO.File]::ReadAllLines($Path, [Text.Encoding]::UTF8)) {
+        $trim = $line.Trim().TrimStart([char]0xFEFF)
+        if ($trim -eq '' -or $trim.StartsWith('#')) { continue }
+        if ($trim -match '^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$') {
+            $key = $matches[1]
+            $val = $matches[2].Trim()
+            if ($val.Length -ge 2) {
+                if (($val.StartsWith('"') -and $val.EndsWith('"')) -or ($val.StartsWith("'") -and $val.EndsWith("'"))) {
+                    $val = $val.Substring(1, $val.Length - 2)
+                }
+            }
+            Set-Item -Path "Env:$key" -Value $val
+            $loaded += $key
+        }
+    }
+    return $loaded
+}
+
 function Read-PidMap {
     if (Test-Path -LiteralPath $PidFile) {
         try {
@@ -104,40 +129,13 @@ function Assert-NotOccupied([string]$Name, [int]$Port) {
     }
 }
 
-# 网关启动时会立刻探活一次，此时上游可能还没就绪（显示 DOWN），下一轮要等 30s。
-# 这里轮询聚合接口，尽量让演示打开网关页时就是全绿。
-function Wait-GatewayTargets([int]$TimeoutSec = 45) {
-    $url = 'http://127.0.0.1:8080/api/v1/gateway/health'
-    $deadline = (Get-Date).AddSeconds($TimeoutSec)
-    while ((Get-Date) -lt $deadline) {
-        try {
-            $resp = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 3
-            $body = $resp.Content | ConvertFrom-Json
-            $targets = @($body.targets)
-            if ($targets.Count -gt 0) {
-                $notUp = @($targets | Where-Object { $_.status -ne 'UP' })
-                if ($notUp.Count -eq 0) {
-                    $pairs = ($targets | ForEach-Object { $_.id + '=' + $_.status }) -join ', '
-                    Write-Step "网关探活：$pairs"
-                    return $true
-                }
-            }
-        } catch {
-            # 网关尚未就绪，继续等
-        }
-        Start-Sleep -Seconds 3
-    }
-    Write-Host '[demo] 网关探活尚未全部 UP（健康页每 30s 刷新，稍后刷新即可）' -ForegroundColor Yellow
-    return $false
-}
-
 function Start-JavaService([string]$Name, [string]$Jar, [string]$WindowStyle = 'Hidden') {
     $outLog = Join-Path $LogDir "demo-$Name.log"
     $errLog = Join-Path $LogDir "demo-$Name.err.log"
     # 用单个参数字符串，确保安装路径含空格时也能正确传给 JVM
     $argString = '-jar "' + $Jar + '" --spring.profiles.active=' + $Profile
     Write-Step "启动 $Name（profile=$Profile）→ $outLog"
-    $proc = Start-Process -FilePath 'java' -ArgumentList $argString -WorkingDirectory $Root `
+    $proc = Start-Process -FilePath $javaExe -ArgumentList $argString -WorkingDirectory $Root `
         -RedirectStandardOutput $outLog -RedirectStandardError $errLog `
         -WindowStyle $WindowStyle -PassThru
     return $proc
@@ -162,10 +160,26 @@ if ($Stop) {
 }
 
 # ---------- 前置检查 ----------
-$java = Get-Command java -ErrorAction SilentlyContinue
-if (-not $java) { throw '未找到 java，请先安装 JDK 21 并加入 PATH' }
+$envFile = Join-Path $Root '.env.local'
+$loadedKeys = Import-DotEnv $envFile
+if ($loadedKeys.Count -gt 0) {
+    Write-Step ('已加载 .env.local：' + ($loadedKeys -join ', '))
+} else {
+    Write-Host "[demo] 未找到 .env.local，REDIS_PASSWORD / NEWLAND_BASE_URL 等将为空" -ForegroundColor Yellow
+}
+
+# java 解析：优先 PATH，其次 JAVA_HOME（本机 PATH 常缺 java，只有 JAVA_HOME）
+$javaExe = $null
+$javaCmd = Get-Command java -ErrorAction SilentlyContinue
+if ($javaCmd) {
+    $javaExe = $javaCmd.Source
+} elseif ($env:JAVA_HOME) {
+    $candidate = Join-Path $env:JAVA_HOME 'bin\java.exe'
+    if (Test-Path -LiteralPath $candidate) { $javaExe = $candidate }
+}
+if (-not $javaExe) { throw '未找到 java：PATH 与 JAVA_HOME 均无可用 java.exe（需 JDK 21）' }
 # 不用 java -version 探测：它写 stderr，在 $ErrorActionPreference='Stop' 下会被当成异常
-Write-Step ('java: ' + $java.Source)
+Write-Step ('java: ' + $javaExe)
 Write-Step "仓库根：$Root"
 
 $appJar = Join-Path $Root 'echannel-agent-app/target/echannel-agent.jar'
@@ -212,7 +226,6 @@ Save-PidMap $map
 if (-not (Wait-Port -Name 'gateway' -TargetHost '127.0.0.1' -Port 8080 -TimeoutSec 120)) { $failed += 'gateway' }
 if (-not (Wait-Port -Name 'app' -TargetHost '127.0.0.1' -Port 8081 -TimeoutSec 120)) { $failed += 'app' }
 if (-not (Wait-Port -Name 'rdmp' -TargetHost '127.0.0.1' -Port 8084 -TimeoutSec 120)) { $failed += 'rdmp' }
-if ($failed.Count -eq 0) { Wait-GatewayTargets | Out-Null }
 
 if ($WithWeb) {
     $webDir = Join-Path $Root 'echannel-agent-web'
@@ -242,7 +255,7 @@ if ($WithWeb) {
 Write-Host ''
 Write-Host '================ 内网演示已启动 ================' -ForegroundColor Green
 Write-Host '  前端控制台   http://localhost:5173   （-WithWeb 时可用）'
-Write-Host '  网关         http://localhost:8080/api/v1/gateway/health'
+Write-Host '  网关         http://localhost:8080/actuator/health'
 Write-Host '  需求平台     http://localhost:8084/actuator/health'
 Write-Host '  Agent 对话   http://localhost:8081/actuator/health'
 Write-Host '  日志目录     logs/demo-*.log'

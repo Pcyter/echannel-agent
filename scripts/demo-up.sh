@@ -34,6 +34,17 @@ step() { printf '\033[36m[demo]\033[0m %s\n' "$1"; }
 warn() { printf '\033[33m[demo]\033[0m %s\n' "$1"; }
 fail() { printf '\033[31m[demo]\033[0m %s\n' "$1"; }
 
+# 加载根目录 .env.local（KEY=VALUE），导出给子进程（java 读取 ${REDIS_PASSWORD:} 等占位）
+if [ -f "$ROOT/.env.local" ]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "$ROOT/.env.local"
+  set +a
+  step "已加载 .env.local"
+else
+  warn "未找到 .env.local，REDIS_PASSWORD / NEWLAND_BASE_URL 等将为空"
+fi
+
 port_open() { # $1=port
   curl -s -o /dev/null -m 1 "http://127.0.0.1:$1/actuator/health" && return 0
   # 非 2xx 也说明端口可连（例如未放行 health 时的 4xx）
@@ -48,19 +59,6 @@ wait_port() { # $1=name $2=port $3=timeout
   done
   fail "$name 未在 ${timeout}s 内监听 $port"
   return 1
-}
-
-# 网关启动时会立刻探活一次，此时上游可能还没就绪（DOWN），下一轮要等 30s；
-# 这里轮询聚合接口，尽量让演示打开网关页时就是全绿。
-wait_gateway_targets() {
-  local i=0 body ups
-  while [ "$i" -lt 15 ]; do
-    body=$(curl -s -m 3 http://127.0.0.1:8080/api/v1/gateway/health 2>/dev/null || true)
-    ups=$(printf '%s' "$body" | grep -o '"status":"UP"' | wc -l | tr -d ' ')
-    if [ "${ups:-0}" -ge 2 ]; then step "网关探活：上游全部 UP"; return 0; fi
-    sleep 3; i=$((i + 1))
-  done
-  warn "网关探活尚未全部 UP（健康页每 30s 刷新，稍后刷新即可）"
 }
 
 stop_all() {
@@ -129,7 +127,6 @@ failed=0
 wait_port gateway 8080 120 || failed=1
 wait_port app 8081 120 || failed=1
 wait_port rdmp 8084 120 || failed=1
-[ "$failed" -eq 0 ] && wait_gateway_targets
 
 if [ "$WITH_WEB" -eq 1 ]; then
   if [ ! -d "$ROOT/echannel-agent-web/node_modules" ]; then
@@ -146,7 +143,7 @@ fi
 echo
 echo "================ 内网演示已启动 ================"
 echo "  前端控制台   http://localhost:5173   （--web 时可用）"
-echo "  网关         http://localhost:8080/api/v1/gateway/health"
+echo "  网关         http://localhost:8080/actuator/health"
 echo "  需求平台     http://localhost:8084/actuator/health"
 echo "  Agent 对话   http://localhost:8081/actuator/health"
 echo "  日志目录     logs/demo-*.log"

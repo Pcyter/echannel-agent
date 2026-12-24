@@ -27,17 +27,17 @@
 
 ### Requirement: 限流仅作用于 Agent 路由
 
-限流 SHALL 仅约束 `/api/agent/**` 的请求；`/api/rdmp/**` 与网关自有接口（`/api/v1/gateway/**`）SHALL 不受令牌桶影响。
+限流 SHALL 仅约束 `/api/agent/**` 的请求；`/api/rdmp/**` 与其它非 Agent 路径 SHALL 不受令牌桶影响。
 
 #### Scenario: RDMP 请求不受限流影响
 
 - **WHEN** Agent 请求已触发限流拒绝，此时发起 `/api/rdmp/**` 请求
 - **THEN** RDMP 请求不被限流逻辑拦截，正常转发并返回上游响应
 
-#### Scenario: 网关健康接口不受限流影响
+#### Scenario: 网关自身运维接口不受限流影响
 
-- **WHEN** Agent 请求已触发限流拒绝，此时请求网关健康聚合接口
-- **THEN** 健康接口正常返回各目标探活状态
+- **WHEN** Agent 请求已触发限流拒绝，此时请求网关 `/actuator/health`
+- **THEN** 运维接口正常返回，不受令牌桶影响
 
 ### Requirement: 超限返回结构化 429 响应
 

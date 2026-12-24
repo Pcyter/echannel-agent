@@ -44,7 +44,7 @@ class ChatControllerTest {
                     Usage.unavailable(), false, null);
         }).when(runtime).invoke(any(AgentRequest.class), any(ToolContext.class));
 
-        ChatController controller = new ChatController(runtime, sessionStore, new AgentProperties(),
+        ChatController controller = new ChatController(runtime, sessionStore, AgentProperties.defaults(),
                 Mockito.mock(ConversationHistoryStore.class));
         ApiResponse<ChatResponse> response = controller.chat(
                 new ChatRequest("s1", "新建一个需求，标题：登录失败重试", List.of(), 8));
@@ -87,7 +87,7 @@ class ChatControllerTest {
         SessionStore sessionStore = Mockito.mock(SessionStore.class);
         Mockito.when(sessionStore.load(any())).thenReturn(Optional.empty());
         Mockito.when(runtime.invoke(any(AgentRequest.class), any(ToolContext.class))).thenReturn(reply);
-        ChatController controller = new ChatController(runtime, sessionStore, new AgentProperties(),
+        ChatController controller = new ChatController(runtime, sessionStore, AgentProperties.defaults(),
                 Mockito.mock(ConversationHistoryStore.class));
         return controller.chat(new ChatRequest("s1", "帮我建一条需求", List.of(), 8)).data();
     }
@@ -149,7 +149,7 @@ class ChatControllerTest {
         Mockito.doThrow(new IllegalStateException("历史存储不可用"))
                 .when(history).appendTurn(any(), any(), any());
 
-        ChatController controller = new ChatController(runtime, sessionStore, new AgentProperties(), history);
+        ChatController controller = new ChatController(runtime, sessionStore, AgentProperties.defaults(), history);
         ApiResponse<ChatResponse> response = controller.chat(
                 new ChatRequest("s1", "帮我查一下最近的需求", List.of(), 8));
 
@@ -173,7 +173,7 @@ class ChatControllerTest {
                 .thenReturn(new AgentReply("t1", "第二条是登录重试。", List.of(), Confidence.MEDIUM, List.of(),
                         Usage.unavailable(), false, null));
 
-        ChatController controller = new ChatController(runtime, sessionStore, new AgentProperties(), history);
+        ChatController controller = new ChatController(runtime, sessionStore, AgentProperties.defaults(), history);
         TraceContext.set("trace-1", "task-1", "web-console");
         ApiResponse<ChatResponse> response;
         try {

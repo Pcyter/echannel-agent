@@ -27,7 +27,7 @@ public final class LogMasker {
      */
     private static final Pattern ID_LABEL =
             Pattern.compile("(?i)(订单号?|流水号?|工单号?|批次号?|需求编号|单号|编号|卡号|账号|"
-                    + "凭证号|sku|reqId|traceId|taskId|sessionId|userId|projectId|billNo|"
+                    + "凭证号|sku|reqId|traceId|taskId|sessionId|userId|billNo|"
                     + "serial|requestId|orderNo|orderId|batchNo)\\s*[:：=#]?\\s*$");
     private static final Pattern LANDLINE =
             Pattern.compile("\\b(\\d{3,4}-)\\d{4}(\\d{3,4})\\b");

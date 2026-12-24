@@ -13,7 +13,7 @@
 | `echannel-agent-tools` | AgentTool 实现，全部只读起步 | core |
 | `echannel-agent-app` | 启动模块：HTTP 接入、配置装配、Redis 会话（:8081） | core + model + tools |
 | `echannel-agent-rdmp` | 需求平台管理（RDMP）：需求/评论/历史/统计/字典，自有 MySQL（:8084）；项目管理能力已下线（`t_req_project` 为历史遗留表） | 独立（编译不依赖 app/core） |
-| `echannel-agent-gateway` | 后端网关：统一出口、yml 路由、前缀剥离、服务端探活（:8080） | 独立 |
+| `echannel-agent-gateway` | 后端网关：统一出口、yml 路由、前缀剥离、Agent 路由限流（:8080） | 独立 |
 | `echannel-agent-web` | 前端控制台（Vue 3 + Vite + TS，:5173） | 独立构建 |
 
 依赖方向：`app -> tools -> core`，`app -> model -> core`。core 不依赖任何上层；rdmp 与 gateway 不反向依赖。
@@ -55,7 +55,7 @@ bash scripts/demo-up.sh down
 | 入口 | 地址 |
 | --- | --- |
 | 前端控制台 | http://localhost:5173 （对话 / 状态 / 需求 / 字典） |
-| 网关健康聚合 | http://localhost:8080/api/v1/gateway/health |
+| 网关健康 | http://localhost:8080/actuator/health |
 | 需求平台健康 | http://localhost:8084/actuator/health |
 | Agent 健康 | http://localhost:8081/actuator/health |
 
@@ -84,7 +84,7 @@ mvn -q -DskipTests package
 
 | profile | 通道 | 端点 / 模型 | 需要的环境变量 |
 | --- | --- | --- | --- |
-| **`newland`（默认）** | 内部模型 | `http://172.32.150.226:4000` / `newland-coding` | `NEWLAND_AUTH_TOKEN` |
+| **`newland`（默认）** | 内部模型 | `` / `newland-coding` | `NEWLAND_AUTH_TOKEN` |
 | `agnes` | agnes | `https://api.agnes-ai.cn/v1` / `agnes-3.0-flash` | `AGNES_API_KEY` |
 | `local` | Mock（离线、零外部依赖） | 本地模拟（无独立 yml，走 `application.yml` 的 `provider=mock`） | 无 |
 | `prod` | DashScope + Redis 会话 | 阿里云 / `qwen-plus` | `DASHSCOPE_API_KEY`（+ Redis 连接） |
@@ -160,7 +160,6 @@ npm run dev
 | POST | `/api/v1/chat` | 对话 |
 | GET | `/api/v1/admin/health/summary` | 运行摘要 |
 | GET | `/api/v1/admin/tools` | 工具清单与权限 |
-| GET | `/api/v1/admin/model/ping` | 模型连通性 |
 | GET | `/api/v1/admin/approvals` | 待审批列表 |
 | POST | `/api/v1/admin/approvals` | 提交审批 |
 | POST | `/api/v1/admin/approvals/{id}/decide` | 审批决策 |

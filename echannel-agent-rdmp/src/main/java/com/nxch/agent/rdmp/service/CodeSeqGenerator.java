@@ -43,10 +43,6 @@ public class CodeSeqGenerator {
         return seq;
     }
 
-    public int nextSeqToday() {
-        return nextSeq(LocalDate.now(ZONE));
-    }
-
     /** REQ-YYYYMMDD-XXXX（Asia/Shanghai 口径）。 */
     public String nextReqCode() {
         LocalDate today = LocalDate.now(ZONE);

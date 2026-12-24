@@ -80,7 +80,7 @@
   - 结果：新 jar 起 18081 端口（`--agent.model.provider=mock`），三段对话均 `status=COMPLETED`、`degraded=false`、`actions=[]`、`steps` 为两条中文动作。
   - 已知边界：mock 通道不产生 tool_call，因此「只追问必需字段」与澄清分支在 mock 下不会被触发；且 mock 输出按设计固定带 `[MOCK] 模型通道为本地模拟…` 标识（`MockRawModelGateway` 注释即写明「禁止用于任何验收结论」），故「无内部术语」只在 newland 下成立，见 7.3。
 - [x] 7.3 newland profile 三段对话（内网模型可达时）：同上，并确认写操作仍需授权
-  - 结果：`172.32.150.226:4000` / `newland-coding`，18082 端口新 jar 实测四轮。
+  - 结果：`` / `newland-coding`，18082 端口新 jar 实测四轮。
   - 「你好，你是做什么的？能帮我处理哪些事？」→ `COMPLETED`，自我介绍为「电子渠道 Agent 能力底座演示助手」，按查询/创建/审批分点说明并给出下一步，禁用词自检（`ToolNotAllowed`/`allowedTools`/`rdmp_requirement`/`MOCK` 等）零命中。
   - 「帮我建一个需求」（授权 `rdmp_requirement_create`）→ `NEEDS_CLARIFICATION`，`clarification.fields=["需求标题"]`，`prompt=请补充需求标题，我再继续。`，`steps=理解你的需求 / 需要确认需求标题`，`actions=[]`，未写入。
   - **修复项**：首轮实测该句返回 `COMPLETED` + 自然追问、`clarification` 为空，违反 `chat-response-traceability` 的「需要补充信息」场景。原因是模型不调用工具时运行时拿不到 `slots.tool()`，澄清分支无从触发；已在 `DialoguePersona.systemPrompt` 补「【工具使用】…即使必填项还不齐，也先调用工具，由工具提示缺什么」硬约束，模型随即改为先调工具，澄清链路恢复。

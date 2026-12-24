@@ -24,7 +24,6 @@ public record DialogueSlots(
 
     public static final String SESSION_ATTRIBUTE = "dialogueSlots";
     public static final String SOURCE_USER = "user";
-    public static final String SOURCE_SYSTEM = "system-generated";
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
@@ -43,12 +42,9 @@ public record DialogueSlots(
         return new DialogueSlots(toolName, fields, sources, missingFields);
     }
 
-    /** 用户显式给出的值覆盖同名旧值；系统推导的值不覆盖用户值。 */
+    /** 后写入的值覆盖同名旧值（同一会话内以用户最后一次表达为准）。 */
     public DialogueSlots withField(String name, String value, String source) {
         if (name == null || value == null || value.isBlank()) {
-            return this;
-        }
-        if (SOURCE_SYSTEM.equals(source) && SOURCE_USER.equals(source(name))) {
             return this;
         }
         Map<String, String> nextFields = new LinkedHashMap<>(fields);

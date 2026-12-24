@@ -22,19 +22,13 @@ public final class UserFacingText {
             Map.entry("keyword", "关键词"),
             Map.entry("page", "页码"),
             Map.entry("size", "每页条数"),
-            Map.entry("projectId", "所属项目"),
-            Map.entry("projectCode", "项目编码"),
-            Map.entry("name", "项目名称"),
-            Map.entry("description", "项目描述"));
+            Map.entry("description", "需求描述"));
 
     /** 工具名 -> 中文动作名。 */
     private static final Map<String, String> ACTION_NAMES = Map.ofEntries(
             Map.entry("rdmp_requirement_create", "新增需求"),
             Map.entry("rdmp_requirement_query", "查询需求"),
             Map.entry("rdmp_requirement_approve", "审批需求"),
-            Map.entry("rdmp_project_create", "创建项目"),
-            Map.entry("rdmp_project_query", "查询项目"),
-            Map.entry("rdmp_project_archive", "归档项目"),
             Map.entry("read_config_snapshot", "读取配置快照"),
             Map.entry("summarize_log", "日志摘要"));
 
@@ -102,10 +96,6 @@ public final class UserFacingText {
         return "本次操作未完成";
     }
 
-    /** 系统生成字段的告知。 */    public static String generated(String field, String value) {
-        return "已帮你生成" + fieldLabel(field) + "：" + value + "（如不合适可以修改）。";
-    }
-
     /** 写操作未执行的统一说明。 */
     public static String notExecuted() {
         return "本次未执行任何写入。";
@@ -135,9 +125,6 @@ public final class UserFacingText {
         }
         if (s.contains("ToolCallInvalid")) {
             return "我没能完全理解这项操作需要的信息，请补充或确认后再试；" + notExecuted();
-        }
-        if (s.contains("1004")) {
-            return "这个编码已经被使用了，请换一个，或让我帮你重新生成。";
         }
         if (s.contains("1005")) {
             return "这条数据刚刚被别人更新过，请刷新后再试。";

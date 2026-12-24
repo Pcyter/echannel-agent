@@ -53,7 +53,7 @@ public class ChatController {
 
         ToolContext context = new ToolContext(
                 userId, "nxch", List.of("operator"),
-                properties.getEnv(), request.sessionId(), taskId, traceId);
+                properties.env(), request.sessionId(), taskId, traceId);
 
         SessionData session = sessionStore.load(request.sessionId()).orElse(null);
         if (session == null || session.messages().isEmpty()) {
@@ -97,7 +97,7 @@ public class ChatController {
     /** 续问恢复：运行时会话已过期时，用历史消息与最后一轮槽位重建会话；失败按空历史继续。 */
     private SessionData restore(String sessionId, String userId) {
         try {
-            int maxMessages = properties.getDialogue().getHistoryRounds() * 2;
+            int maxMessages = properties.dialogue().historyRounds() * 2;
             List<SessionMessage> messages = history.recentMessages(userId, sessionId, maxMessages);
             if (messages.isEmpty()) {
                 return null;

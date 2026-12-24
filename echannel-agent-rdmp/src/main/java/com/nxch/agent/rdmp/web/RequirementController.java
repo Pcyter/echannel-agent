@@ -20,7 +20,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.time.LocalDate;
 import java.util.Map;
 
 /**
@@ -36,7 +35,7 @@ public class RequirementController {
         this.requirementService = requirementService;
     }
 
-    /** U05 创建需求（DRAFT + 当日编号 + CREATE 留痕）；不再携带项目标识 */
+    /** U05 创建需求（DRAFT + 当日编号 + CREATE 留痕） */
     @PostMapping
     public ApiResponse<RequirementView> create(@Valid @RequestBody CreateRequirementRequest req) {
         ReqRequirement r = requirementService.create(req.title(), req.description(),
@@ -44,7 +43,7 @@ public class RequirementController {
         return ApiResponse.ok(RequirementView.from(r));
     }
 
-    /** U06 分页过滤查询（size≤100，id 倒序；无项目维度，遗留 projectId 参数被忽略） */
+    /** U06 分页过滤查询（size≤100，id 倒序） */
     @GetMapping
     public ApiResponse<PageResult<RequirementView>> page(
             @RequestParam(required = false) String status,

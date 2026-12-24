@@ -22,16 +22,6 @@ class FieldPolicyTest {
     }
 
     @Test
-    void projectToolsAreNoLongerDeclared() {
-        assertThat(ToolFieldPolicy.requiredUserFields("rdmp_project_create")).isEmpty();
-        assertThat(ToolFieldPolicy.generableFields("rdmp_project_create")).isEmpty();
-        assertThat(ToolFieldPolicy.kind("rdmp_project_create", "projectCode"))
-                .isEqualTo(ToolFieldPolicy.Kind.OPTIONAL);
-        assertThat(ToolFieldPolicy.missingUserFields("rdmp_project_create", DialogueSlots.empty())).isEmpty();
-        assertThat(ToolFieldPolicy.generableTools()).isEmpty();
-    }
-
-    @Test
     void missingUserFieldsOnlyReportsRequiredUserFieldsNotYetCollected() {
         DialogueSlots slots = DialogueSlots.empty()
                 .withTool("rdmp_requirement_create")

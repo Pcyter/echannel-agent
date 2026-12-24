@@ -3,19 +3,18 @@ package com.nxch.agent.rdmp.service;
 import com.mybatisflex.core.query.QueryWrapper;
 import com.nxch.agent.rdmp.entity.SysDictItem;
 import com.nxch.agent.rdmp.entity.SysDictType;
-import com.nxch.agent.rdmp.mapper.ReqRequirementMapper;
 import com.nxch.agent.rdmp.mapper.SysDictItemMapper;
 import com.nxch.agent.rdmp.mapper.SysDictTypeMapper;
-import com.nxch.agent.rdmp.trace.TraceContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 import static com.nxch.agent.rdmp.entity.table.SysDictItemTableDef.SYS_DICT_ITEM;
 import static com.nxch.agent.rdmp.entity.table.SysDictTypeTableDef.SYS_DICT_TYPE;
+import static com.nxch.agent.rdmp.service.Services.checkVersion;
+import static com.nxch.agent.rdmp.service.Services.operator;
 
 /**
  * 字典服务：H01 类型列表 / H02 项查询 / H03 新增（1010/200 上限）/ H04 编辑（code 不可改+乐观锁）
@@ -95,9 +94,7 @@ public class DictService {
     public SysDictItem updateItem(long id, Integer version, String itemLabel, Integer sort,
                                   String color, Integer status, String remark) {
         SysDictItem item = getItem(id);
-        if (version == null || !version.equals(item.getVersion())) {
-            throw new BizException(1005, "数据已被他人修改，请刷新");
-        }
+        checkVersion(version, item.getVersion());
         if (itemLabel != null) item.setItemLabel(itemLabel);
         if (sort != null) item.setSort(sort);
         if (color != null) item.setColor(color);
@@ -166,7 +163,4 @@ public class DictService {
         }
     }
 
-    private static String operator() {
-        return TraceContext.userIdOr("anonymous");
-    }
 }

@@ -18,7 +18,7 @@
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | V1.0 | 2026-12-22 | 初稿：基于项目现状与近期已确认决策（内网演示定位、模型通道、验证基线）编写 |
-| V2.0 | 2026-12-23 | ① 新增 §7「多轮思考与问答需求」：现状痛点分析、基于 AgentScope 的多轮思考（思考-行动-观察/澄清追问/分步推理/会话记忆）交互流程、状态机、接口与数据契约、AgentScope 实现约束、FR-QA 需求清单与可验证验收标准；② 新增 §8「友好度优化要求」：禁用内部术语、友好文案映射、引导与澄清、步骤与结论结构化、异常/降级/脱敏提示、前端展示与 AC 验收；③ 新增 §2.2 平台定位与边界、§14 与既有文档对应关系、附录 A 平台定位校准记录；④ 删除原 §6.5 协作治理（FR-CO-01~05）及原 §2.3/§4.1/§8.1 等与「电子渠道 Agent 能力底座（内网演示）」定位不符的 AI 协作治理、P3 协作框架、任务卡/门禁/OpenSpec 流程类描述；⑤ 按当前代码事实校正视图与工具现状：网关只读视图与项目管理能力先后下线（前端四视图、注册工具 5 个、对话 3 工具），Agent 限流与前端超时已实现、对话记忆/有界循环已提交（commit `0559e82`），`remove-project-management` 已实施完成（工作区待提交，详见 §10.3），并统一 newland 端点为 `172.32.150.226:4000`。 |
+| V2.0 | 2026-12-23 | ① 新增 §7「多轮思考与问答需求」：现状痛点分析、基于 AgentScope 的多轮思考（思考-行动-观察/澄清追问/分步推理/会话记忆）交互流程、状态机、接口与数据契约、AgentScope 实现约束、FR-QA 需求清单与可验证验收标准；② 新增 §8「友好度优化要求」：禁用内部术语、友好文案映射、引导与澄清、步骤与结论结构化、异常/降级/脱敏提示、前端展示与 AC 验收；③ 新增 §2.2 平台定位与边界、§14 与既有文档对应关系、附录 A 平台定位校准记录；④ 删除原 §6.5 协作治理（FR-CO-01~05）及原 §2.3/§4.1/§8.1 等与「电子渠道 Agent 能力底座（内网演示）」定位不符的 AI 协作治理、P3 协作框架、任务卡/门禁/OpenSpec 流程类描述；⑤ 按当前代码事实校正视图与工具现状：网关只读视图与项目管理能力先后下线（前端四视图、注册工具 5 个、对话 3 工具），Agent 限流与前端超时已实现、对话记忆/有界循环已提交（commit `0559e82`），`remove-project-management` 已实施完成（工作区待提交，详见 §10.3），并统一 newland 端点为 ``。 |
 | V2.1 | 2026-12-23 | 按 `openspec/changes/model-truncation-empty-reply` 同步模型通道输出完整性口径：§5.2/§5.3 补 `agent.model.max-tokens`（newland 4096）、`retry-max-tokens`（8192）、`retry-budget-ms`（90000）、`agent.dialogue.timeout-seconds`（180，收敛 [30,600]）；§8.1 文案映射补「回答被截断」与改写后的兜底句（废弃「请稍后重试或换个说法」）；§10 成本与限制补截断重试与整轮超时；Q-07 标注部分解决（对话整轮超时已统一，其余通道待统一） |
 | V2.2 | 2026-12-23 | 按 `openspec/changes/remove-p3-task-package` 下线多 Agent 任务包与审批回调：① §3 能力清单删除「任务包可回放/可判分」与「需求→任务」链路；② §6.1 删除 FR-AG-08（任务包执行与判分）、FR-RD-06（审批回调），FR-RD-08 历史动作去 `CALLBACK`；③ §5.1 删除 `AGENT_APP_BASE_URL`；④ §4 演示主线、架构图、模块表与 §10 现状对照/验证基线同步为「任务执行入口 404」；⑤ §11 风险与后续计划移除回调/任务包条目；⑥ §14 与附录 A 标注 `docs/P3-协作框架执行方案.md` 已删除 |
 
@@ -182,7 +182,7 @@
 
 | profile | 通道 | 端点 / 模型 | 鉴权 / 环境变量 | 会话 | 说明 |
 |---|---|---|---|---|---|
-| `newland`（`application.yml` 默认 active） | 内部模型（Anthropic Messages 协议） | `http://172.32.150.226:4000` / `newland-coding` | `NEWLAND_AUTH_TOKEN`（`Authorization: Bearer`）+ `anthropic-version: 2023-06-01` | memory（默认）；`prod` 切 Redis | connect 10s；读超时默认 `3000000ms`；输出上限 `agent.model.max-tokens: 4096`（该通道必先输出思维链，1024 会吃光预算导致正文为空）；截断后按 `agent.model.newland.retry-max-tokens: 8192` 重试一次，首次耗时超 `retry-budget-ms: 90000` 则不再重试；单轮整体超时 `agent.dialogue.timeout-seconds: 180`（收敛 `[30,600]`）。**已实测可正常对话（4096 实测 21~35s 完成）** |
+| `newland`（`application.yml` 默认 active） | 内部模型（Anthropic Messages 协议） | `` / `newland-coding` | `NEWLAND_AUTH_TOKEN`（`Authorization: Bearer`）+ `anthropic-version: 2023-06-01` | memory（默认）；`prod` 切 Redis | connect 10s；读超时默认 `3000000ms`；输出上限 `agent.model.max-tokens: 4096`（该通道必先输出思维链，1024 会吃光预算导致正文为空）；截断后按 `agent.model.newland.retry-max-tokens: 8192` 重试一次，首次耗时超 `retry-budget-ms: 90000` 则不再重试；单轮整体超时 `agent.dialogue.timeout-seconds: 180`（收敛 `[30,600]`）。**已实测可正常对话（4096 实测 21~35s 完成）** |
 | `local`（演示脚本默认） | Mock（离线、零外部依赖） | 本地模拟（无独立 yml，走 `application.yml` 的 `provider: mock`） | 无 | memory | 输出标注 `[MOCK]`；冒烟脱敏断言依赖其确定性输出；不产出工具调用 JSON |
 | `agnes` | agnes（Anthropic Messages 协议） | `https://api.agnes-ai.cn/v1` / `agnes-3.0-flash` | `AGNES_API_KEY`（`x-api-key`） | memory | 客户端裸 RestClient，无显式超时 |
 | `prod` | DashScope + Redis 会话 | `https://dashscope.aliyuncs.com/compatible-mode/v1` / `qwen-plus` | `DASHSCOPE_API_KEY` + Redis | redis | 客户端裸 RestClient，无显式超时 |
@@ -195,7 +195,7 @@
 | 变量 / 配置 | 默认 | 用途 | 位置 |
 |---|---|---|---|
 | `NEWLAND_AUTH_TOKEN` | 空（必填才可调用） | 内部模型 Bearer 鉴权 | `echannel-agent-app/src/main/resources/application.yml`、`application-newland.yml` |
-| `NEWLAND_BASE_URL` / `NEWLAND_MODEL` / `NEWLAND_TIMEOUT_MS` | `http://172.32.150.226:4000` / `newland-coding` / `3000000` | newland 覆盖项 | 同上 |
+| `NEWLAND_BASE_URL` / `NEWLAND_MODEL` / `NEWLAND_TIMEOUT_MS` | `` / `newland-coding` / `3000000` | newland 覆盖项 | 同上 |
 | `agent.model.max-tokens` / `agent.model.newland.retry-max-tokens` / `agent.model.newland.retry-budget-ms` | `1024`（代码缺省）/ `8192` / `90000`；`application-newland.yml` 覆盖 `max-tokens: 4096` | 单次输出上限、截断重试上限、重试时间预算；改后需重启 | `AgentProperties.java`、`NewlandRawModelGateway.java`、`application-newland.yml` |
 | `agent.dialogue.timeout-seconds` | `180`（收敛 `[30,600]`） | 单轮对话整体超时；思维链通道单次即 20~70s，写死 90s 会误判成「模型服务不可用」 | `AgentProperties.Dialogue`、`AgentScopeDialogueRuntime.java`、`application-newland.yml` |
 | `RDMP_DB_URL` / `RDMP_DB_USER` / `RDMP_DB_PASSWORD` | `jdbc:mysql://localhost:3306/rdmpdb?...` / `root` / `123456` | rdmp 数据源（联调环境覆盖） | `echannel-agent-config/src/main/resources/config/datasource.yml` |
@@ -771,7 +771,7 @@ JDK 21（虚拟线程启用）、Spring Boot 4.0.8、Spring Cloud 2025.1.3（Gat
 | R-10 | 文档漂移（ARCHITECTURE 未同步 rdmp/gateway/config；Q6 口径冲突） | 接手者误判现状 | 中 | 以源码/本规格为准；后续同步 ARCHITECTURE 与决策记录 |
 | R-11 | 审计仅日志；脱敏不可逆；审批内存态 | 重启丢状态；审计无法追溯 | 中 | 演示口径如实说明边界；列为后续迭代 |
 | R-12 | 测试数据无删除接口、演示库残留 UAT/smoke 数据 | 演示列表混入历史数据 | 低 | 演示前 DROP `rdmpdb` 重跑 01/02/03/04；或使用独立演示库 |
-| R-13 | newland 内部端点（`172.32.150.226:4000`，见 `application.yml:51`）与 token 依赖内网可达 | 真模型模式不可用 | 中 | 提前验证 token/网络；失败时切 `local` 离线演示 |
+| R-13 | newland 内部端点（``，见 `application.yml:51`）与 token 依赖内网可达 | 真模型模式不可用 | 中 | 提前验证 token/网络；失败时切 `local` 离线演示 |
 | R-14 | 单机令牌桶不跨实例；429 code 4290 未加入前端 errorText 映射 | 多实例阈值失真；429 依赖 message 文案展示 | 低 | 单实例演示；后续分布式限流；前端可补映射 |
 | R-15 | 需求页关键词占位符与后端仅匹配 title 不一致 | 用户按编码搜索得到 0 条（UAT-7） | 低 | 演示时用标题搜索；后续修正占位符或扩展后端匹配 |
 | R-16 | AgentScope 依赖不可得/版本与 Spring Boot 4.0.8、JDK 21 不兼容或 API 变动 | 多轮思考问答无法按期落地 | 高 | 先做依赖与最小调用 API spike（Q-01）；保留 `DefaultAgentRuntime` 降级与运行时开关；必要时按端口自研有界循环作为过渡（不伪造 AgentScope 已完成） |
@@ -783,7 +783,7 @@ JDK 21（虚拟线程启用）、Spring Boot 4.0.8、Spring Cloud 2025.1.3（Gat
 
 - 演示环境为可信内网，观众理解无鉴权与软约束边界；不会将端口暴露公网。
 - 演示机已安装 JDK 21、Maven、MySQL 8（`rdmpdb` 可按脚本初始化）；端口 8080/8081/8084/5173 空闲；`-WithWeb` 前已执行 `npm install`（Node/npm 可用）。
-- 使用 `newland` 时 `NEWLAND_AUTH_TOKEN` 已通过环境变量提供且内网可达 `172.32.150.226:4000`；否则使用 `local`。
+- 使用 `newland` 时 `NEWLAND_AUTH_TOKEN` 已通过环境变量提供且内网可达 ``；否则使用 `local`。
 - 演示数据从空库或已知初始库开始；允许 DROP 重建。
 - 单机单实例运行网关，令牌桶进程内即「全局」；`remove-project-management` 已收口（Q-04）。
 - AgentScope Java 可在内网 Maven 私服获取并兼容 JDK 21 + Spring Boot 4.0.8（待 Q-01 验证）；若不可得，保留 port 适配设计并评估替代路径。
@@ -879,7 +879,7 @@ JDK 21（虚拟线程启用）、Spring Boot 4.0.8、Spring Cloud 2025.1.3（Gat
 | 9 | 原 §2.1/§2.3 相关措辞 | 「P3 协作框架」「协作治理」等把工程方案当产品能力 | 平台定位为 Agent 能力底座；原「多 Agent 任务包执行与判分」能力已于 V2.2 下线（`remove-p3-task-package`） | V2.0 统一改为「多 Agent 任务包执行与判分」；V2.2 从能力清单与 §6.1 移除 |
 | 10 | 原 §1 主要来源与引用 | `.ai-collab/*`、`openspec/changes/remove-gateway-view-agent-rate-limit/*` 作为产品规格来源 | 来源应为源码/产品文档/行为规格 | 更新 §1 主要来源；`openspec` 仅作行为规格对照（§14） |
 | 11 | 原 §3.2/§4.1/§5.1/§6.3/§6.4/§8.3 等过时事实 | V1.0 六视图含网关只读页、限流与前端超时「在途」、对话记忆「在途未提交」、工具数 5 个等 | 当前代码（commit `0559e82`、`57b5d64` 与工作区 `remove-project-management` 收口后）：网关/项目视图先后下线（前端四视图）、注册工具 5 个（对话 3 工具）、限流/超时已实现、对话记忆已提交 | 按当前事实校正（见 §6、§10） |
-| 12 | 原 §11 R-13 | newland 端点写为 `172.32.153.217:4000`，与配置 `172.32.150.226:4000` 不一致 | `application.yml:51`、`AgentProperties.java:203` | 统一为 `172.32.150.226:4000` |
+| 12 | 原 §11 R-13 | newland 端点写为 ``，与配置 `` 不一致 | `application.yml:51`、`AgentProperties.java:203` | 统一为 `` |
 
 ### A.2 仓库其他位置发现的不符合项（本次不修改文件，建议处理）
 

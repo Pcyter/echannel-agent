@@ -20,7 +20,6 @@ import com.nxch.agent.core.session.SessionData;
 import com.nxch.agent.core.session.SessionMessage;
 import com.nxch.agent.core.session.SessionStore;
 import com.nxch.agent.core.tool.AgentTool;
-import com.nxch.agent.core.tool.Permission;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolRegistry;
 import com.nxch.agent.model.ModelAccessDeniedException;
@@ -78,8 +77,8 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         this.toolRegistry = toolRegistry;
         this.sessionStore = sessionStore;
         this.properties = properties;
-        this.modelName = properties.getModel().getProvider();
-        this.timeout = Duration.ofSeconds(properties.getDialogue().effectiveTimeoutSeconds());
+        this.modelName = properties.model().provider();
+        this.timeout = Duration.ofSeconds(properties.dialogue().effectiveTimeoutSeconds());
     }
 
     @Override
@@ -94,7 +93,7 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         int maxIters = Math.max(1, Math.min(request.maxRounds(), AgentRequest.HARD_MAX_ROUNDS));
         ToolRunRecorder recorder = new ToolRunRecorder();
         AgentScopeModelAdapter adapter = new AgentScopeModelAdapter(modelGateway, modelName,
-                properties.getModel().getMaxTokens());
+                properties.model().maxTokens());
         ReActAgent agent = buildAgent(adapter, recorder, request, context, maxIters);
 
         Msg reply;
@@ -177,7 +176,7 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
     private List<Msg> toMessages(SessionData session, AgentRequest request) {
         List<Msg> messages = new ArrayList<>();
         if (session != null) {
-            int keep = Math.max(2, properties.getDialogue().getHistoryRounds() * 2);
+            int keep = Math.max(2, properties.dialogue().historyRounds() * 2);
             List<SessionMessage> history = session.messages();
             List<SessionMessage> tail = history.size() > keep
                     ? history.subList(history.size() - keep, history.size())

@@ -1,7 +1,6 @@
 ﻿<script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { ApiError } from '../api/http'
 import {
   createRequirement,
   pageRequirements,
@@ -17,11 +16,11 @@ import {
   currentUser,
   dictItems,
   dictLabel,
-  errorText,
   loadCoreDicts,
   setUser,
   userOptions
 } from '../rdmp/store'
+import { errText } from '../rdmp/errors'
 import RequirementDrawer from './RequirementDrawer.vue'
 import ApprovalsPanel from '../components/ApprovalsPanel.vue'
 
@@ -42,13 +41,7 @@ async function loadStats(): Promise<void> {
 
 // ---------- 过滤 + 分页列表（U06 口径白名单） ----------
 
-const filters = reactive({
-  status: '',
-  priority: '',
-  type: '',
-  keyword: ''
-})
-
+const filters = reactive({ status: '', priority: '', type: '', keyword: '' })
 const page = reactive({ number: 1, size: 20 })
 const rows = ref<RequirementView[]>([])
 const total = ref(0)
@@ -197,12 +190,7 @@ function applyUser(): void {
   ElMessage.success(`当前用户：${currentUser()}`)
 }
 
-// ---------- 工具 ----------
-
-function errText(err: unknown): string {
-  if (err instanceof ApiError) return errorText(err.code, err.message)
-  return err instanceof Error ? err.message : String(err)
-}
+// ---------- 页面可用性 ----------
 
 const offline = computed(() => statsError.value !== '' || listError.value !== '')
 

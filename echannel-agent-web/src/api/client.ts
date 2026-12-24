@@ -80,9 +80,5 @@ export const api = {
       method: 'POST',
       body: { state, decidedBy: 'web-console', comment: '控制台操作' }
     })
-  },
-
-  ping(): Promise<Record<string, unknown>> {
-    return request<Record<string, unknown>>('/admin/model/ping')
   }
 }

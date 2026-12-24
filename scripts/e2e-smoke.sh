@@ -21,25 +21,23 @@ section "3. tools"
 curl -sf "$BASE/api/v1/admin/tools"
 echo
 
-section "4. model ping"
-curl -sf "$BASE/api/v1/admin/model/ping"
 echo
 
-section "5. chat with mobile number (must be masked)"
+section "4. chat with mobile number (must be masked)"
 chat=$(curl -sf -X POST "$BASE/api/v1/chat" \
   -H 'Content-Type: application/json' \
   -d '{"sessionId":"smoke-chat","input":"auth failure in last 10 minutes, user 13812345678 login error"}')
 echo "$chat"
 echo "$chat" | grep -q '138\*\*\*\*5678' || { echo "mobile number was not masked"; exit 1; }
 
-section "6. L2 block"
+section "5. L2 block"
 block=$(curl -sf -X POST "$BASE/api/v1/chat" \
   -H 'Content-Type: application/json' \
   -d '{"sessionId":"smoke-block","input":"secret_key=abcdefghijklmnopqrstuvwxyz012345"}')
 echo "$block"
 echo "$block" | grep -q '"degraded":true' || { echo "L2 payload was not blocked"; exit 1; }
 
-section "7. approval round trip"
+section "6. approval round trip"
 approval=$(curl -sf -X POST "$BASE/api/v1/admin/approvals" \
   -H 'Content-Type: application/json' \
   -d '{"taskId":"smoke-task","action":"restart connection pool","risk":"MEDIUM"}')
@@ -50,7 +48,7 @@ curl -sf -X POST "$BASE/api/v1/admin/approvals/$id/decide" \
   -d '{"state":"APPROVED","decidedBy":"smoke","comment":"auto verify"}'
 echo
 
-section "8. task package entry retired (expect 404)"
+section "7. task package entry retired (expect 404)"
 body_file=$(mktemp)
 code=$(curl -s -o "$body_file" -w "%{http_code}" -X POST "$BASE/api/v1/tasks/run" \
   -H 'Content-Type: application/json' \

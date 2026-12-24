@@ -18,14 +18,6 @@ class RequirementIntentRouterTest {
     }
 
     @Test
-    void projectIdAliasIsNoLongerRecognised() {
-        // 项目维度已下线：旧写法里的「项目」不再映射成 projectId 槽位
-        RequirementIntent i = router.parse("新增需求 项目=1 标题:登录失败重试");
-        assertThat(i.get("projectId")).isNull();
-        assertThat(i.get("title")).isEqualTo("登录失败重试");
-    }
-
-    @Test
     void detectsApproveWithBareId() {
         RequirementIntent i = router.parse("审批需求 3 备注:同意");
         assertThat(i.kind()).isEqualTo(Kind.APPROVE);

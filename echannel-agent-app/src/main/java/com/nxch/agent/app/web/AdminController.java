@@ -9,10 +9,6 @@ import com.nxch.agent.core.runtime.RiskLevel;
 import com.nxch.agent.core.session.SessionStore;
 import com.nxch.agent.core.tool.AgentTool;
 import com.nxch.agent.core.tool.ToolRegistry;
-import com.nxch.agent.model.ModelGateway;
-import com.nxch.agent.model.ModelMessage;
-import com.nxch.agent.model.ModelOptions;
-import com.nxch.agent.model.ModelResponse;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -28,36 +24,19 @@ import java.util.Map;
 @RequestMapping("/api/v1/admin")
 public class AdminController {
 
-    private final ModelGateway modelGateway;
     private final ToolRegistry toolRegistry;
     private final ApprovalService approvalService;
     private final SessionStore sessionStore;
     private final AgentProperties properties;
 
-    public AdminController(ModelGateway modelGateway,
-                           ToolRegistry toolRegistry,
+    public AdminController(ToolRegistry toolRegistry,
                            ApprovalService approvalService,
                            SessionStore sessionStore,
                            AgentProperties properties) {
-        this.modelGateway = modelGateway;
         this.toolRegistry = toolRegistry;
         this.approvalService = approvalService;
         this.sessionStore = sessionStore;
         this.properties = properties;
-    }
-
-    @GetMapping("/model/ping")
-    public ApiResponse<Map<String, Object>> ping() {
-        long start = System.currentTimeMillis();
-        ModelResponse response = modelGateway.chat(
-                List.of(ModelMessage.user("ping")), new ModelOptions(16, 0.0));
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("model", response.model());
-        data.put("degraded", response.degraded());
-        data.put("promptTokens", response.promptTokens());
-        data.put("completionTokens", response.completionTokens());
-        data.put("latencyMs", System.currentTimeMillis() - start);
-        return ApiResponse.ok(data);
     }
 
     @GetMapping("/tools")
@@ -107,12 +86,12 @@ public class AdminController {
     @GetMapping("/health/summary")
     public ApiResponse<Map<String, Object>> summary() {
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("env", properties.getEnv());
-        data.put("modelProvider", properties.getModel().getProvider());
+        data.put("env", properties.env());
+        data.put("modelProvider", properties.model().provider());
         data.put("sessionStore", sessionStore.type());
         data.put("toolCount", toolRegistry.size());
         data.put("pendingApprovals", approvalService.pending().size());
-        data.put("guardDefaultClass", properties.getGuard().getDefaultClass());
+        data.put("guardDefaultClass", properties.guard().defaultClass());
         return ApiResponse.ok(data);
     }
 

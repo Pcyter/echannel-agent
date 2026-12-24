@@ -14,7 +14,6 @@ class UserFacingTextTest {
             "ToolNotAllowed / 授权",
             "ToolCallInvalid / 参数",
             "不在对话工具目录内",
-            "RDMP code=1004 编码重复 traceId=tr1",
             "RDMP code=1005 版本冲突",
             "RDMP code=1006 标题不能为空",
             "RDMP code=1007 终态不可编辑",
@@ -46,7 +45,6 @@ class UserFacingTextTest {
     void specificReasonsKeepTheirOwnGuidance() {
         assertThat(UserFacingText.reason("ToolNotAllowed / 授权", null)).contains("需要先授权", "未执行任何写入");
         assertThat(UserFacingText.reason("ToolCallInvalid / 参数", null)).contains("没能完全理解");
-        assertThat(UserFacingText.reason("RDMP code=1004 编码重复", null)).contains("编码已经被使用");
         assertThat(UserFacingText.reason("RDMP code=1008 非审批人", null)).contains("审批人");
         assertThat(UserFacingText.reason("RDMP upstream timeout", null)).contains("需求平台暂时不可用");
     }
@@ -65,13 +63,10 @@ class UserFacingTextTest {
         assertThat(UserFacingText.actionName(null)).isEqualTo("本次操作");
         assertThat(UserFacingText.pending(List.of("title", "priority", "id", "keyword")))
                 .isEqualTo("需求标题、优先级、需求编号");
-        assertThat(UserFacingText.generated("projectCode", "DEMO_001"))
-                .isEqualTo("已帮你生成项目编码：DEMO_001（如不合适可以修改）。");
     }
 
     @Test
     void reasonTableCoversEveryMappedInternalCode() {        Map<String, String> expected = Map.of(
-                "1004", "编码已经被使用",
                 "1005", "刷新",
                 "1006", "信息不完整",
                 "1007", "已关闭",

@@ -28,32 +28,33 @@ class AgentPropertiesBindingTest {
     void newlandProfileRaisesOutputLimitForThinkingModel() throws IOException {
         AgentProperties properties = bind("application-newland.yml");
 
-        assertThat(properties.getModel().getProvider()).isEqualTo("newland");
-        assertThat(properties.getModel().getMaxTokens()).isEqualTo(4096);
-        assertThat(properties.getModel().getNewland().getRetryMaxTokens()).isEqualTo(8192);
-        assertThat(properties.getDialogue().getTimeoutSeconds()).isEqualTo(180);
+        assertThat(properties.env()).isEqualTo("beta");
+        assertThat(properties.model().provider()).isEqualTo("newland");
+        assertThat(properties.model().maxTokens()).isEqualTo(4096);
+        assertThat(properties.model().newland().retryMaxTokens()).isEqualTo(8192);
+        assertThat(properties.dialogue().timeoutSeconds()).isEqualTo(180);
+        assertThat(properties.model().dashscope().model()).isEqualTo("qwen-plus");
+        assertThat(properties.session().store()).isEqualTo("memory");
     }
 
     @Test
     void defaultsKeepOtherProvidersUnchanged() {
-        AgentProperties properties = new AgentProperties();
+        AgentProperties properties = AgentProperties.defaults();
 
-        assertThat(properties.getModel().getMaxTokens()).isEqualTo(1024);
-        assertThat(properties.getModel().getNewland().getRetryMaxTokens()).isEqualTo(8192);
-        assertThat(properties.getDialogue().getTimeoutSeconds()).isEqualTo(180);
+        assertThat(properties.env()).isEqualTo("local");
+        assertThat(properties.model().provider()).isEqualTo("mock");
+        assertThat(properties.model().maxTokens()).isEqualTo(1024);
+        assertThat(properties.model().newland().retryMaxTokens()).isEqualTo(8192);
+        assertThat(properties.model().newland().timeoutMs()).isEqualTo(3_000_000L);
+        assertThat(properties.dialogue().timeoutSeconds()).isEqualTo(180);
+        assertThat(properties.guard().defaultClass()).isEqualTo("L1");
+        assertThat(properties.guard().maxPayloadBytes()).isEqualTo(32768);
     }
 
     @Test
     void dialogueTimeoutIsClampedToSafeRange() {
-        AgentProperties properties = new AgentProperties();
-
-        properties.getDialogue().setTimeoutSeconds(5);
-        assertThat(properties.getDialogue().effectiveTimeoutSeconds()).isEqualTo(30);
-
-        properties.getDialogue().setTimeoutSeconds(9999);
-        assertThat(properties.getDialogue().effectiveTimeoutSeconds()).isEqualTo(600);
-
-        properties.getDialogue().setTimeoutSeconds(180);
-        assertThat(properties.getDialogue().effectiveTimeoutSeconds()).isEqualTo(180);
+        assertThat(new AgentProperties.Dialogue(10, 5).effectiveTimeoutSeconds()).isEqualTo(30);
+        assertThat(new AgentProperties.Dialogue(10, 9999).effectiveTimeoutSeconds()).isEqualTo(600);
+        assertThat(new AgentProperties.Dialogue(10, 180).effectiveTimeoutSeconds()).isEqualTo(180);
     }
 }

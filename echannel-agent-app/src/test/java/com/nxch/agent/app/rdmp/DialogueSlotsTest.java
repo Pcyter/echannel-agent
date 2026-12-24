@@ -13,7 +13,7 @@ class DialogueSlotsTest {
         DialogueSlots slots = DialogueSlots.empty()
                 .withTool("rdmp_requirement_create")
                 .withField("title", "登录失败重试", DialogueSlots.SOURCE_USER)
-                .withField("priority", "P1", DialogueSlots.SOURCE_SYSTEM)
+                .withField("priority", "P1", DialogueSlots.SOURCE_USER)
                 .withMissingFields(List.of("description"));
 
         DialogueSlots restored = DialogueSlots.fromJson(slots.toJson());
@@ -21,16 +21,15 @@ class DialogueSlotsTest {
         assertThat(restored.tool()).isEqualTo("rdmp_requirement_create");
         assertThat(restored.value("title")).isEqualTo("登录失败重试");
         assertThat(restored.value("priority")).isEqualTo("P1");
-        assertThat(restored.source("priority")).isEqualTo(DialogueSlots.SOURCE_SYSTEM);
+        assertThat(restored.source("priority")).isEqualTo(DialogueSlots.SOURCE_USER);
         assertThat(restored.missingFields()).containsExactly("description");
     }
 
     @Test
-    void userValueOverridesOldValueAndSystemValueDoesNotOverrideUserValue() {
+    void laterValueOverridesEarlierValue() {
         DialogueSlots slots = DialogueSlots.empty()
                 .withField("title", "登录失败", DialogueSlots.SOURCE_USER)
-                .withField("title", "登录失败重试", DialogueSlots.SOURCE_USER)
-                .withField("title", "系统标题", DialogueSlots.SOURCE_SYSTEM);
+                .withField("title", "登录失败重试", DialogueSlots.SOURCE_USER);
 
         assertThat(slots.value("title")).isEqualTo("登录失败重试");
         assertThat(slots.source("title")).isEqualTo(DialogueSlots.SOURCE_USER);

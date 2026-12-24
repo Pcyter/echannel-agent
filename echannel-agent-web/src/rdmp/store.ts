@@ -1,6 +1,5 @@
-import { reactive, readonly } from 'vue'
+import { reactive } from 'vue'
 import { listDictItems, type DictItemView } from '../api/rdmp'
-import { fetchGatewayHealth } from '../api/gateway'
 
 /**
  * RDMP 简单 reactive store（不引 pinia，ADR-20261213-12）：
@@ -98,10 +97,6 @@ export async function loadDict(type: string): Promise<void> {
   }
 }
 
-export async function reloadDict(type: string): Promise<void> {
-  return loadDict(type)
-}
-
 export function dictItems(type: string): DictItemView[] {
   return state.dicts[type] ?? []
 }
@@ -125,17 +120,6 @@ export async function loadCoreDicts(): Promise<void> {
   await Promise.all([loadDict(DICT_STATUS), loadDict(DICT_TYPE), loadDict(DICT_PRIORITY)])
 }
 
-/** 供 UI 探测后端可用性：读网关聚合健康中的 rdmp 目标状态（探活由网关服务端发起，前端不直连上游） */
-export async function pingRdmp(): Promise<boolean> {
-  try {
-    const targets = await fetchGatewayHealth()
-    const rdmp = targets.find(t => t.id === 'rdmp')
-    return rdmp?.status === 'UP'
-  } catch {
-    return false
-  }
-}
-
 /** 错误码 → 用户提示（http 层已抛 ApiError{code,message}） */
 export function errorText(code: number, fallback: string): string {
   const map: Record<number, string> = {
@@ -149,8 +133,4 @@ export function errorText(code: number, fallback: string): string {
     1010: '字典编码已存在'
   }
   return map[code] ?? fallback
-}
-
-export function useRdmpStore() {
-  return readonly(state)
 }

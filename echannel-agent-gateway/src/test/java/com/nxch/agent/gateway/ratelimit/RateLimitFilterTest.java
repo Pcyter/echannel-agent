@@ -35,9 +35,7 @@ class RateLimitFilterTest {
     }
 
     private RateLimitFilter filter(int capacity, double refillPerSecond) {
-        GatewayProps props = new GatewayProps();
-        props.getRateLimit().setCapacity(capacity);
-        props.getRateLimit().setRefillPerSecond(refillPerSecond);
+        GatewayProps props = new GatewayProps(new GatewayProps.RateLimit(capacity, refillPerSecond));
         RateLimitFilter filter = new RateLimitFilter(props);
         filter.initBucket();
         return filter;
@@ -87,9 +85,9 @@ class RateLimitFilterTest {
         assertTrue(run(filter, "POST", "/api/agent/api/v1/chat").chained());
         assertTrue(!run(filter, "POST", "/api/agent/api/v1/chat").chained());
 
-        // rdmp 与网关自有接口照常转发（S6）
+        // rdmp 与其它路径照常转发（S6）
         assertTrue(run(filter, "GET", "/api/rdmp/api/v1/requirements").chained());
-        assertTrue(run(filter, "GET", "/api/v1/gateway/health").chained());
+        assertTrue(run(filter, "GET", "/actuator/health").chained());
     }
 
     @Test

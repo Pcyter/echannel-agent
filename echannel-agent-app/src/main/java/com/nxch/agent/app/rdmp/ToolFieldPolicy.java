@@ -16,8 +16,6 @@ public final class ToolFieldPolicy {
     public enum Kind {
         /** 必须由用户提供，缺失时定向追问，不得猜测 */
         REQUIRED_USER,
-        /** 用户明示授权生成意图后可由系统确定性生成 */
-        GENERABLE,
         /** 可选字段，不参与缺失判定 */
         OPTIONAL
     }
@@ -68,23 +66,6 @@ public final class ToolFieldPolicy {
         Map<String, Kind> fields = POLICIES.getOrDefault(tool, Map.of());
         return fields.entrySet().stream()
                 .filter(e -> e.getValue() == Kind.REQUIRED_USER)
-                .map(Map.Entry::getKey)
-                .toList();
-    }
-
-    /** 声明了可生成字段的工具；规划器尚未选定工具时用于推断候选字段。 */
-    public static List<String> generableTools() {
-        return POLICIES.entrySet().stream()
-                .filter(e -> e.getValue().values().contains(Kind.GENERABLE))
-                .map(Map.Entry::getKey)
-                .toList();
-    }
-
-    /** 声明为 GENERABLE 的字段名。 */
-    public static List<String> generableFields(String tool) {
-        Map<String, Kind> fields = POLICIES.getOrDefault(tool, Map.of());
-        return fields.entrySet().stream()
-                .filter(e -> e.getValue() == Kind.GENERABLE)
                 .map(Map.Entry::getKey)
                 .toList();
     }

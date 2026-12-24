@@ -21,7 +21,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 /**
  * 对话历史接口：列表、详情、重命名、删除。所有查询以请求方用户标识隔离，
