@@ -19,8 +19,10 @@ public class StartupInfoPrinter {
     private static final String BANNER = """
 
 
-         __        /\\        __
-     ___|  |______/  \\______|  |___
+                   /\\        
+     ___     ______/  \\______     ___
+        \\  /                 \\  /
+         \\/                   \\/
 
 
             """;
