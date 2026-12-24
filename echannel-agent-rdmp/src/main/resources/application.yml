@@ -12,23 +12,10 @@ spring:
   jackson:
     time-zone: Asia/Shanghai
     date-format: yyyy-MM-dd HH:mm:ss.SSS
-  # V1.3 FR-03-06：审批回调 app 的 Feign 超时（connect 1s / read 3s，绝不拖慢审批）
-  cloud:
-    openfeign:
-      client:
-        config:
-          default:
-            connect-timeout: 1000
-            read-timeout: 3000
 
 mybatis-flex:
   configuration:
     map-underscore-to-camel-case: true
-
-# V1.3 FR-03-06：审批通过回调 app（单向运行时调用，失败降级不阻塞）
-agent:
-  app:
-    base-url: ${AGENT_APP_BASE_URL:http://localhost:8081}
 
 management:
   endpoints:

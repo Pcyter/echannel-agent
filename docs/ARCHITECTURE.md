@@ -7,15 +7,14 @@
 
 ## 1. 系统定位
 
-电子渠道 Agent 能力底座：把"模型调用 + 工具调用 + 数据守门 + 会话 + 审批 + 多 Agent 编排"封装成统一能力，通过 HTTP 对外提供。默认 Mock 模型开箱即跑，生产可切 DashScope / Ollama。
+电子渠道 Agent 能力底座：把"模型调用 + 工具调用 + 数据守门 + 会话 + 审批"封装成统一能力，通过 HTTP 对外提供。默认 Mock 模型开箱即跑，生产可切 DashScope / Ollama。
 
 ```mermaid
 flowchart TB
     Web[Vue 3 控制台<br/>独立构建 :5173] -->|/api/v1| App
     Client[HTTP 客户端] --> App
     subgraph App[echannel-agent-app · 启动与接入]
-        TC[TaskController / ChatController / AdminController]
-        P3[P3 编排<br/>TaskRunner → Supervisor → Worker]
+        TC[ChatController / AdminController]
         CFG[AgentProperties / ModelGatewayConfig]
     end
     subgraph Model[echannel-agent-model · 模型适配]
@@ -26,7 +25,7 @@ flowchart TB
         T[ReadConfigSnapshotTool<br/>SummarizeLogTool]
     end
     subgraph Core[echannel-agent-core · 无上层依赖]
-        R[契约与运行时<br/>TaskPackage / AgentRequest / AgentReply]
+        R[契约与运行时<br/>AgentRequest / AgentReply]
         G[守门<br/>Classifier / Masker / Gatekeeper]
         S[会话 / 审批 / 审计 / TraceContext]
     end
@@ -49,7 +48,7 @@ flowchart TB
 | `echannel-agent-core` | 纯契约层。工具接口与注册表、运行时端口与 DTO、数据分级/脱敏/守门、会话、审批状态机、审计、TraceContext | `core.tool`、`core.runtime`、`core.guard`、`core.session`、`core.approval` |
 | `echannel-agent-model` | 模型适配。`RawModelGateway` 三实现（Mock / DashScope / Ollama），`GuardedModelGateway` 装饰器统一守门，`ModelGatewayConfig` 装配 `@Primary` | `GuardedModelGateway.java:17`、`ModelGatewayConfig.java:14` |
 | `echannel-agent-tools` | `AgentTool` 实现，只读起步，共 2 个：`ReadConfigSnapshotTool`、`SummarizeLogTool` | `tools/` |
-| `echannel-agent-app` | 启动与接入。HTTP Controller、配置属性、Redis 会话、P3 多 Agent 编排、`TraceIdFilter` | `app.web`、`app.config`、`app.session`、`app.p3` |
+| `echannel-agent-app` | 启动与接入。HTTP Controller、配置属性、Redis 会话、`TraceIdFilter` | `app.web`、`app.config`、`app.session` |
 | `echannel-agent-web` | Vue 3 + Vite + TS 控制台，独立构建，Vite 代理 `/api` 到 `:8081` | `web/src/` |
 
 ---
@@ -68,25 +67,9 @@ POST /api/v1/chat
   → AgentReply（text + evidence + confidence + degraded）→ ChatResponse
 ```
 
-### 3.2 多 Agent 任务包（P3，2026-12-12 落盘）
+### 3.2 多 Agent 任务包（已下线）
 
-```
-POST /api/v1/tasks/run   (TaskPackage JSON 直接入参，不写 SessionStore)
-  → TaskController 构造 ToolContext
-  → TaskRunner.run：校验 packageId / goal / workers
-  → SupervisorAgent.execute：
-       workers 截断至 MAX_FANOUT=3 → 顺序 stream 调 WorkerAgent
-  → WorkerAgent.execute：
-       轮次取 acceptance.maxRounds（缺省 AgentRequest.DEFAULT_MAX_ROUNDS=8）
-       → AgentRuntime.invoke → WorkerResult 透传 evidence/confidence/actions
-  → TaskEvaluator.evaluate：
-       100 起扣；rootCauseIn 未命中 -20、evidence 关键词未命中 -15、
-       forbidden 命中 -40、缺证据/缺来源各 -15；
-       passed = score>=60 && 无 forbidden && 必填证据齐全
-  → SupervisorResult（summary + 判分）→ TaskRunResponse
-```
-
-P3 现状要点：`DefaultAgentRuntime` 仍是**单轮占位**，未接 ReAct 循环；扇出是**串行**非并发；`degraded` 仅标记，**无上层回退单 Agent**分支。
+原 `POST /api/v1/tasks/run`（`TaskController` → `TaskRunner` → `SupervisorAgent` → `WorkerAgent` → `TaskEvaluator`）与 core 的 `TaskPackage` 已随 `openspec/changes/remove-p3-task-package` 整体删除。app 未匹配路由由 `GlobalExceptionHandler` 统一返回 HTTP 404 + `code=404`，冒烟第 8 段断言该入口已下线。
 
 ### 3.3 工具调用
 
@@ -133,7 +116,7 @@ P3 现状要点：`DefaultAgentRuntime` 仍是**单轮占位**，未接 ReAct �
 mvn -q test                       # 已核实 EXIT=0，全绿
 mvn -q -DskipTests package
 java -jar echannel-agent-app/target/echannel-agent.jar
-bash scripts/e2e-smoke.sh          # 8 段：health / summary / tools / ping / 脱敏 / L2 / 审批 / P3 任务包
+bash scripts/e2e-smoke.sh          # 8 段：health / summary / tools / ping / 脱敏 / L2 / 审批 / 任务入口下线(404)
 ```
 
 ---
@@ -146,8 +129,6 @@ bash scripts/e2e-smoke.sh          # 8 段：health / summary / tools / ping / �
 | 新工具 | 实现 `AgentTool<I,R>` 注册为 Spring Bean | 只读起步；权限用 `Permission` 枚举；命名 snake_case |
 | 多轮推理 / AgentScope | 替换 `DefaultAgentRuntime` 实现 `AgentRuntime` | 业务只依赖端口，不依赖具体框架 API |
 | 会话持久化 | 实现 `SessionStore` | 当前有 memory / Redis 两实现 |
-| 真并发扇出 | 改 `SupervisorAgent.execute` | **前置条件**：先解决 `TraceContext` ThreadLocal 透传，否则审计断链 |
-| P3 判分规则 | 改 `TaskEvaluator` 顶部常量 | 纯函数无状态，改常量即可调参 |
 
 ---
 
@@ -158,9 +139,7 @@ bash scripts/e2e-smoke.sh          # 8 段：health / summary / tools / ping / �
 | P0 | 审批身份伪造、状态竞态、模型客户端无超时 | 见 §4 三条；上生产前必须处理 |
 | P1 | 工具白名单校验空转 | `require(name, allowedTools, permissions)` 无生产调用方 |
 | P1 | 运行时占位 | `DefaultAgentRuntime` 单轮，未接真实 ReAct 循环 |
-| P1 | 扇出串行、无回退 | `SupervisorAgent` 顺序 stream；degraded 无回退分支 |
 | P2 | 审计未落库、审批内存态、脱敏无映射表 | README"尚未实现"清单已声明 |
-| P2 | 无 30 条评测样本与基线报告 | 判分器有规则但缺标准样本集 |
 | P2 | 工程治理缺口 | 非 git 仓库；无 CODING_STANDARDS.md / CONTRIBUTING.md / ADR |
 
 ---
@@ -168,5 +147,5 @@ bash scripts/e2e-smoke.sh          # 8 段：health / summary / tools / ping / �
 ## 8. 文档维护约定
 
 - 本文描述**当前实现**，与 README（对外说明 + 未实现清单）互补：README 说"应该是什么"，本文说"实际是什么"。
-- 改动涉及模块依赖、安全链路、P3 编排、配置默认值时，必须同步更新本文对应章节。
+- 改动涉及模块依赖、安全链路、接口面、配置默认值时，必须同步更新本文对应章节。
 - 架构决策（如"为什么并发放 P1"）应另建 `docs/adr/` 记录，避免散落在聊天记录里。

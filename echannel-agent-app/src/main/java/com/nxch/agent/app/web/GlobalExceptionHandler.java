@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -65,6 +66,14 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleBadRequest(IllegalArgumentException e) {
         log.warn("请求参数非法 traceId={} detail={}", TraceContext.traceIdOr("-"), e.getMessage());
         return ResponseEntity.badRequest().body(ApiResponse.fail(400, "请求还需要调整，请检查后重试。"));
+    }
+
+    /** 未匹配到任何接口或静态资源：明确返回 404，不再落到兜底 500。 */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNotFound(NoResourceFoundException e) {
+        log.warn("请求的接口不存在 traceId={} path={}", TraceContext.traceIdOr("-"), e.getResourcePath());
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiResponse.fail(404, "接口不存在或已下线。"));
     }
 
     @ExceptionHandler(Exception.class)

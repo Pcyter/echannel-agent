@@ -50,13 +50,21 @@ curl -sf -X POST "$BASE/api/v1/admin/approvals/$id/decide" \
   -d '{"state":"APPROVED","decidedBy":"smoke","comment":"auto verify"}'
 echo
 
-section "8. p3 task package run (must contain score and evidence)"
-task=$(curl -sf -X POST "$BASE/api/v1/tasks/run" \
+section "8. task package entry retired (expect 404)"
+body_file=$(mktemp)
+code=$(curl -s -o "$body_file" -w "%{http_code}" -X POST "$BASE/api/v1/tasks/run" \
   -H 'Content-Type: application/json' \
-  -d '{"packageId":"smoke-pkg","goal":"diagnose login failure root cause","workers":[{"role":"log-analyst","tools":[]},{"role":"config-reviewer","tools":[]}],"acceptance":{"maxRounds":2,"mustCiteSource":false,"evidenceRequired":false},"expected":{"rootCauseIn":["connection pool"],"evidenceMustContain":[],"forbidden":["secret_key"]}}')
-echo "$task"
-echo "$task" | grep -q '"score"' || { echo "evaluation score missing"; exit 1; }
-echo "$task" | grep -q '"evidence"' || { echo "worker evidence missing"; exit 1; }
+  -d '{"packageId":"smoke-pkg","goal":"diagnose login failure root cause","workers":[]}')
+cat "$body_file"
+echo
+if [ "$code" != "404" ]; then
+  echo "retired task endpoint returned $code, expected 404"
+  rm -f "$body_file"
+  exit 1
+fi
+grep -q '"code":404' "$body_file" || { echo "retired task endpoint body missing code=404"; rm -f "$body_file"; exit 1; }
+rm -f "$body_file"
+echo "task endpoint retired: HTTP 404"
 
 echo
 echo "smoke passed"

@@ -76,28 +76,36 @@ $decided = Post-Json "/api/v1/admin/approvals/$id/decide" @{
 $decided | ConvertTo-Json -Depth 5
 if ($decided.data.state -ne "APPROVED") { throw "approval not approved" }
 
-Section "8. p3 task package run (must contain score and evidence)"
-$task = Post-Json "/api/v1/tasks/run" @{
+Section "8. task package entry retired (expect 404)"
+$payload = @{
     packageId = "smoke-pkg"
     goal      = "diagnose login failure root cause"
-    workers   = @(
-        @{ role = "log-analyst"; tools = @() },
-        @{ role = "config-reviewer"; tools = @() }
-    )
-    acceptance = @{
-        maxRounds       = 2
-        mustCiteSource  = $false
-        evidenceRequired = $false
-    }
-    expected = @{
-        rootCauseIn        = @("connection pool")
-        evidenceMustContain = @()
-        forbidden          = @("secret_key")
+    workers   = @(@{ role = "log-analyst"; tools = @() })
+} | ConvertTo-Json -Depth 5
+$status = 0
+$body = $null
+try {
+    $response = Invoke-WebRequest -Uri "$base/api/v1/tasks/run" -Method Post `
+        -ContentType "application/json; charset=utf-8" `
+        -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) -UseBasicParsing
+    $status = [int]$response.StatusCode
+    $body = Decode $response
+} catch {
+    $webResponse = $_.Exception.Response
+    if ($webResponse) { $status = [int]$webResponse.StatusCode }
+    if ($_.ErrorDetails.Message) {
+        $body = $_.ErrorDetails.Message | ConvertFrom-Json
+    } elseif ($webResponse -and $webResponse.GetResponseStream) {
+        $reader = New-Object System.IO.StreamReader($webResponse.GetResponseStream(), [System.Text.Encoding]::UTF8)
+        $raw = $reader.ReadToEnd()
+        if ($raw) { $body = $raw | ConvertFrom-Json }
     }
 }
-$task | ConvertTo-Json -Depth 8
-if ($null -eq $task.data.evaluation.score) { throw "evaluation score missing" }
-if ($null -eq $task.data.workers[0].evidence) { throw "worker evidence missing" }
+if ($status -ne 404) { throw "retired task endpoint returned $status, expected 404" }
+if ($body -and $null -ne $body.code -and $body.code -ne 404) {
+    throw "retired task endpoint returned code=$($body.code), expected 404"
+}
+Write-Host "task endpoint retired: HTTP $status code=$($body.code)"
 
 Write-Host ""
 Write-Host "smoke passed" -ForegroundColor Green

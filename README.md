@@ -11,7 +11,7 @@
 | `echannel-agent-core` | 工具契约、运行时端口、数据分级/脱敏/守门、会话、审批 | 无业务依赖 |
 | `echannel-agent-model` | 模型适配：Mock / DashScope / Ollama / agnes / newland（后两者为 Anthropic Messages 协议），统一走出网守门 | core |
 | `echannel-agent-tools` | AgentTool 实现，全部只读起步 | core |
-| `echannel-agent-app` | 启动模块：HTTP 接入、配置装配、Redis 会话、P3 编排（:8081） | core + model + tools |
+| `echannel-agent-app` | 启动模块：HTTP 接入、配置装配、Redis 会话（:8081） | core + model + tools |
 | `echannel-agent-rdmp` | 需求平台管理（RDMP）：需求/评论/历史/统计/字典，自有 MySQL（:8084）；项目管理能力已下线（`t_req_project` 为历史遗留表） | 独立（编译不依赖 app/core） |
 | `echannel-agent-gateway` | 后端网关：统一出口、yml 路由、前缀剥离、服务端探活（:8080） | 独立 |
 | `echannel-agent-web` | 前端控制台（Vue 3 + Vite + TS，:5173） | 独立构建 |
@@ -61,7 +61,7 @@ bash scripts/demo-up.sh down
 
 建议演示路径：对话（Mock 回答 + 脱敏/L2 拦截）→ 状态（运行摘要/工具/审批）→ 需求（新建 → 提交评审 → 审批通过 → 启动开发 → 验收 → 关闭）→ 字典（改文案不发版）。
 
-审批通过会经 Feign 异步回调 app `POST /api/v1/tasks/run`；app 不在线时审批照常成功，只在需求历史留一条降级备注。
+审批通过只在需求平台内完成状态流转（REVIEWING→SCHEDULED），不向其他服务发起任何调用。
 
 ### 4. 演示环境边界（务必知悉）
 
@@ -158,7 +158,6 @@ npm run dev
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | POST | `/api/v1/chat` | 对话 |
-| POST | `/api/v1/tasks/run` | P3 任务包执行（可回放、可判分） |
 | GET | `/api/v1/admin/health/summary` | 运行摘要 |
 | GET | `/api/v1/admin/tools` | 工具清单与权限 |
 | GET | `/api/v1/admin/model/ping` | 模型连通性 |
@@ -228,7 +227,7 @@ npm run build
 | --- | --- | --- |
 | JDK | 17 | **21**（用户指定，满足 17+ 要求） |
 | 模型 | DashScope 主 + Ollama 备 | 已实现 mock / DashScope / Ollama / agnes / newland 五通道，默认 Mock 便于离线开发 |
-| 多 Agent | 同进程 Supervisor + Worker | 已闭环：`POST /api/v1/tasks/run` 直接入参 TaskPackage JSON，串行扇出（上限 3），按 `expected`/`acceptance` 规则判分（`TaskEvaluator`：rootCauseIn / evidenceMustContain / forbidden / mustCiteSource / evidenceRequired，score 从 100 起扣，passed 需达阈值且无违禁命中），响应含每个 worker 的 evidence/confidence/actions 与整体 evaluation；未接真实 ReAct 循环 |
+| 多 Agent | 同进程 Supervisor + Worker | 未实现：原任务包执行与判分已下线（`openspec/changes/remove-p3-task-package`），`/api/v1/tasks/run` 返回 404 |
 | AgentScope 适配 | 单独适配层 | **已接入**：`AgentScopeDialogueRuntime`（`@Primary`）用 `ReActAgent` 承载多轮「理解—决策—执行—复核」，模型经 `AgentScopeModelAdapter` 回到 `GuardedModelGateway`，工具经 `AuthorizingAgentTool` 统一授权；版本 `io.agentscope:agentscope-core:2.0.5`，Jackson 2.x 与 Boot 4 的 Jackson 3.x 并存（`JacksonCoexistenceTest` 兜底） |
 
 ### 对话运行时与依赖说明
@@ -243,5 +242,4 @@ npm run build
 
 - 审计落库（当前输出到 `AUDIT` logger）
 - 脱敏可逆映射表
-- 任务包评测脚本与 30 条样本
 - 审批落库与消息通知
