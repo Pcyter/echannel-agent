@@ -1,7 +1,9 @@
-import { http } from './http'
+import { http, httpStream, newTraceId } from './http'
+import type { StreamHandle } from './http'
 import type {
   ApprovalView,
   ChatResponse,
+  ChatStreamEvent,
   ConversationDetail,
   ConversationPage,
   ConversationSummary,
@@ -18,6 +20,8 @@ interface RequestOptions {
   body?: unknown
   /** 单请求超时覆盖；chat 用 180_000 适配 LLM 长耗时 */
   timeoutMs?: number
+  traceId?: string
+  taskId?: string
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -25,16 +29,45 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     method: options.method,
     body: options.body,
     userId: 'web-console',
+    traceId: options.traceId,
+    taskId: options.taskId,
     timeoutMs: options.timeoutMs
   })
 }
 
+/** 生成本轮任务标识：流式与回退/重试共用，服务端据此幂等复用结果。 */
+export function newTaskId(): string {
+  return `task-${newTraceId()}`
+}
+
 export const api = {
-  chat(sessionId: string, input: string, allowedTools: string[] = []): Promise<ChatResponse> {
+  chat(sessionId: string, input: string, allowedTools: string[] = [],
+       traceId?: string, taskId?: string): Promise<ChatResponse> {
     return request<ChatResponse>('/chat', {
       method: 'POST',
       body: { sessionId, input, allowedTools },
+      traceId,
+      taskId,
       timeoutMs: 180_000
+    })
+  },
+
+  /** 流式对话：思考阶段与最终结果分帧回调，返回可取消句柄。 */
+  chatStream(sessionId: string, input: string, allowedTools: string[],
+             traceId: string, taskId: string,
+             onEvent: (event: ChatStreamEvent) => void): StreamHandle {
+    return httpStream(`${BASE}/chat/stream`, {
+      method: 'POST',
+      body: { sessionId, input, allowedTools },
+      userId: 'web-console',
+      traceId,
+      taskId,
+      timeoutMs: 210_000,
+      onEvent: (event, data) => {
+        if (event === 'thinking' || event === 'result' || event === 'error') {
+          onEvent({ event, data } as ChatStreamEvent)
+        }
+      }
     })
   },
 

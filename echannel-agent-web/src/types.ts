@@ -44,6 +44,24 @@ export interface ChatResponse {
   clarification?: Clarification | null
 }
 
+/** 一轮对话中实时推送的用户可见思考阶段 */
+export interface ThinkingStep {
+  seq: number
+  phase: 'UNDERSTAND' | 'PLAN' | 'ACT' | 'OBSERVE' | 'ANSWER' | string
+  summary: string
+  elapsedMs: number
+}
+
+export interface StreamErrorFrame {
+  message: string
+  traceId?: string
+}
+
+export type ChatStreamEvent =
+  | { event: 'thinking'; data: ThinkingStep }
+  | { event: 'result'; data: ChatResponse }
+  | { event: 'error'; data: StreamErrorFrame }
+
 /** 历史会话摘要（侧栏列表） */
 export interface ConversationSummary {
   sessionId: string

@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import ConversationSidebar from './ConversationSidebar.vue'
-import { api } from '../api/client'
+import { api, newTaskId } from '../api/client'
+import { ApiError, newTraceId } from '../api/http'
+import type { StreamHandle } from '../api/http'
 import type {
   ChatResponse,
   ConversationAssistant,
   ConversationDetail,
-  ConversationSummary
+  ConversationSummary,
+  ThinkingStep
 } from '../types'
 
 /**
@@ -16,6 +19,12 @@ import type {
 
 const emit = defineEmits<{ (e: 'close'): void }>()
 
+interface RetryContext {
+  input: string
+  traceId: string
+  taskId: string
+}
+
 interface Item {
   id: number
   role: 'user' | 'assistant'
@@ -24,6 +33,11 @@ interface Item {
   error?: boolean
   /** 从历史记录回填的消息不展示本轮模型用量 */
   fromHistory?: boolean
+  /** 本轮思考过程；完成后自动收起，可手动展开回看 */
+  thinking: ThinkingStep[]
+  thinkingOpen: boolean
+  /** 中断后可按同一任务标识重试，服务端幂等不重复写入 */
+  retry?: RetryContext
 }
 
 const STORAGE_KEY = 'echannel-agent.conversation'
@@ -37,6 +51,9 @@ const historyItems = ref<ConversationSummary[]>([])
 const historyAvailable = ref(true)
 /** 抽屉里历史默认收起，点「历史」才浮出 */
 const historyOpen = ref(false)
+/** 当前加载阶段的最新摘要，替换静态「正在理解并处理…」 */
+const loadingSummary = ref('')
+const activeStream = ref<StreamHandle | null>(null)
 const writeTools = [
   { value: 'rdmp_requirement_create', label: '新增需求' },
   { value: 'rdmp_requirement_approve', label: '审批需求' }
@@ -85,6 +102,15 @@ async function refreshHistory() {
   }
 }
 
+function stepsOf(steps: string[] | undefined): ThinkingStep[] {
+  return (steps ?? []).map((summary, i) => ({
+    seq: i + 1,
+    phase: 'ANSWER',
+    summary,
+    elapsedMs: 0
+  }))
+}
+
 function toMeta(assistant: ConversationAssistant): ChatResponse {
   return {
     sessionId: sessionId.value,
@@ -105,13 +131,15 @@ function toMeta(assistant: ConversationAssistant): ChatResponse {
 function mapTurns(detail: ConversationDetail): Item[] {
   const mapped: Item[] = []
   for (const turn of detail.turns) {
-    mapped.push({ id: ++seq, role: 'user', text: turn.user })
+    mapped.push({ id: ++seq, role: 'user', text: turn.user, thinking: [], thinkingOpen: false })
     mapped.push({
       id: ++seq,
       role: 'assistant',
       text: turn.assistant.text,
       meta: toMeta(turn.assistant),
-      fromHistory: true
+      fromHistory: true,
+      thinking: stepsOf(turn.assistant.steps),
+      thinkingOpen: false
     })
   }
   return mapped
@@ -162,33 +190,112 @@ async function deleteConversation(id: string) {
   }
 }
 
+function applyResult(item: Item, data: ChatResponse) {
+  item.text = data.text
+  item.meta = data
+  if (item.thinking.length === 0) {
+    item.thinking = stepsOf(data.steps)
+  }
+  // 思考完成后自动收起，最终结果留在对话区
+  item.thinkingOpen = false
+  persistSession()
+  refreshHistory()
+}
+
+function applyError(item: Item, e: unknown) {
+  item.text = e instanceof Error ? e.message : '请求失败'
+  item.error = true
+  item.thinkingOpen = false
+}
+
+async function runTurn(text: string, allowed: string[], reuse?: RetryContext) {
+  const traceId = reuse?.traceId ?? newTraceId()
+  const taskId = reuse?.taskId ?? newTaskId()
+  if (!reuse) {
+    items.value.push({ id: ++seq, role: 'user', text, thinking: [], thinkingOpen: false })
+  }
+  const item: Item = {
+    id: ++seq,
+    role: 'assistant',
+    text: '',
+    thinking: [],
+    thinkingOpen: true,
+    retry: { input: text, traceId, taskId }
+  }
+  items.value.push(item)
+  input.value = ''
+  loading.value = true
+  loadingSummary.value = '正在理解并处理…'
+  await scrollToBottom()
+
+  let gotThinking = false
+  let gotResult = false
+  try {
+    const handle = api.chatStream(sessionId.value, text, allowed, traceId, taskId, (event) => {
+      if (event.event === 'thinking') {
+        gotThinking = true
+        item.thinking.push(event.data)
+        item.thinkingOpen = true
+        loadingSummary.value = event.data.summary
+        scrollToBottom()
+      } else if (event.event === 'result') {
+        gotResult = true
+        applyResult(item, event.data)
+        scrollToBottom()
+      } else if (event.event === 'error') {
+        gotResult = true
+        applyError(item, new ApiError(-1, event.data.message || '本次未能完成，请稍后重试。', event.data.traceId ?? traceId))
+      }
+    })
+    activeStream.value = handle
+    await handle.done
+    if (!gotResult) {
+      throw new ApiError(-1, '连接已中断，未收到最终结果。', traceId)
+    }
+  } catch (e) {
+    if (!gotThinking && !gotResult) {
+      // 尚未收到任何阶段帧：自动回退同步接口，沿用同一任务标识保证幂等
+      try {
+        const data = await api.chat(sessionId.value, text, allowed, traceId, taskId)
+        applyResult(item, data)
+      } catch (fallbackError) {
+        applyError(item, fallbackError)
+      }
+    } else if (!gotResult) {
+      // 已收到阶段帧后中断：不自动重放可能已执行的写操作，给出可读原因与追踪号供用户手动重试
+      applyError(item, new ApiError(-1,
+        `本次未能完成，连接已中断。请稍后重试（追踪号：${traceId}）。`, traceId))
+    }
+  } finally {
+    activeStream.value = null
+    loading.value = false
+    loadingSummary.value = ''
+    await scrollToBottom()
+  }
+}
+
 async function send() {
   const text = input.value.trim()
   if (!text || loading.value) {
     return
   }
-  items.value.push({ id: ++seq, role: 'user', text })
-  input.value = ''
-  loading.value = true
-  await scrollToBottom()
-
-  try {
-    const data = await api.chat(sessionId.value, text, authorizedTools.value)
-    items.value.push({ id: ++seq, role: 'assistant', text: data.text, meta: data })
-    persistSession()
-    await refreshHistory()
-  } catch (e) {
-    items.value.push({
-      id: ++seq,
-      role: 'assistant',
-      text: e instanceof Error ? e.message : '请求失败',
-      error: true
-    })
-  } finally {
-    loading.value = false
-    await scrollToBottom()
-  }
+  await runTurn(text, authorizedTools.value)
 }
+
+async function retryTurn(item: Item) {
+  if (loading.value || !item.retry) {
+    return
+  }
+  const index = items.value.findIndex(candidate => candidate.id === item.id)
+  if (index >= 0) {
+    items.value.splice(index, 1)
+  }
+  await runTurn(item.retry.input, authorizedTools.value, item.retry)
+}
+
+onBeforeUnmount(() => {
+  activeStream.value?.abort()
+})
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
@@ -283,9 +390,27 @@ onMounted(async () => {
               <span v-else class="muted">历史记录</span>
             </div>
 
-            <ol v-if="item.meta?.steps?.length" class="steps">
-              <li v-for="(step, i) in item.meta.steps" :key="i">{{ step }}</li>
-            </ol>
+            <div v-if="item.thinking.length" class="thinking">
+              <button type="button" class="thinking__toggle" @click="item.thinkingOpen = !item.thinkingOpen">
+                <span>{{ item.thinkingOpen ? '收起思考过程' : '思考过程' }}</span>
+                <span class="muted">{{ item.thinking.length }} 步</span>
+              </button>
+              <ol v-show="item.thinkingOpen" class="thinking__list">
+                <li v-for="step in item.thinking" :key="step.seq">
+                  <span>{{ step.summary }}</span>
+                  <span v-if="step.elapsedMs" class="muted">{{ (step.elapsedMs / 1000).toFixed(1) }}s</span>
+                </li>
+              </ol>
+            </div>
+
+            <button
+              v-if="item.retry && item.error && !item.fromHistory"
+              type="button"
+              class="ghost thinking__retry"
+              @click="retryTurn(item)"
+            >
+              重试
+            </button>
 
             <div v-if="item.meta?.clarification?.fields?.length" class="warnbox">
               待确认：{{ item.meta.clarification.fields.join('、') }}
@@ -305,7 +430,7 @@ onMounted(async () => {
             </ul>
           </div>
 
-          <p v-if="loading" class="muted">正在理解并处理…</p>
+          <p v-if="loading" class="muted">{{ loadingSummary || '正在理解并处理…' }}</p>
         </div>
 
         <footer class="chat__input">
@@ -500,12 +625,48 @@ onMounted(async () => {
   font-size: 12px;
 }
 
-.steps {
-  margin: 8px 0 0;
+.thinking {
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: #fafbfc;
+}
+
+.thinking__toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.thinking__toggle:hover {
+  color: var(--primary);
+}
+
+.thinking__list {
+  margin: 6px 0 0;
   padding-left: 16px;
   font-size: 12px;
   color: var(--muted);
   line-height: 1.7;
+}
+
+.thinking__list li {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.thinking__retry {
+  margin-top: 8px;
+  font-size: 12px;
 }
 
 .evidence {

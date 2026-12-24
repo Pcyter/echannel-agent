@@ -14,6 +14,7 @@ import com.nxch.agent.core.runtime.Confidence;
 import com.nxch.agent.core.runtime.DialoguePersona;
 import com.nxch.agent.core.runtime.Evidence;
 import com.nxch.agent.core.runtime.RiskLevel;
+import com.nxch.agent.core.runtime.ThinkingEvent;
 import com.nxch.agent.core.runtime.TurnStatus;
 import com.nxch.agent.core.runtime.Usage;
 import com.nxch.agent.core.session.SessionData;
@@ -27,6 +28,13 @@ import com.nxch.agent.model.ModelGateway;
 import com.nxch.agent.model.ModelOutputIncompleteException;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.core.event.AgentEvent;
+import io.agentscope.core.event.AgentResultEvent;
+import io.agentscope.core.event.AgentStartEvent;
+import io.agentscope.core.event.ModelCallStartEvent;
+import io.agentscope.core.event.ThinkingBlockStartEvent;
+import io.agentscope.core.event.ToolCallStartEvent;
+import io.agentscope.core.event.ToolResultStartEvent;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.tool.Toolkit;
@@ -45,10 +53,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * 基于 AgentScope 的对话运行时：由 {@link ReActAgent} 承载「理解—决策—执行—复核」循环，
  * 本项目只保留守门、授权、会话与文案四件事（design.md D3）。
+ *
+ * <p>同步与流式共用 {@link #invokeStream}：消费 {@code streamEvents} 把 AgentScope 事件映射为
+ * 面向用户的中文阶段进展，阶段摘要与最终 {@code AgentReply.steps()} 同源，避免两套口径漂移。</p>
  *
  * <p>四条出口全部走 {@link UserFacingText}：自然回答、需要补充、需要授权、降级；
  * 不把工具内部名、协议字段或异常类名带到用户面前。</p>
@@ -83,6 +95,12 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
 
     @Override
     public AgentReply invoke(AgentRequest request, ToolContext context) {
+        return invokeStream(request, context, null);
+    }
+
+    @Override
+    public AgentReply invokeStream(AgentRequest request, ToolContext context,
+                                   Consumer<ThinkingEvent> progress) {
         String taskId = TraceContext.taskId().orElseGet(() -> UUID.randomUUID().toString());
         DialogueExchange exchange = exchangeOf(request);
         SessionData session = sessionStore.load(request.sessionId()).orElse(null);
@@ -95,29 +113,34 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         AgentScopeModelAdapter adapter = new AgentScopeModelAdapter(modelGateway, modelName,
                 properties.model().maxTokens());
         ReActAgent agent = buildAgent(adapter, recorder, request, context, maxIters);
+        ThinkingRecorder thinking = new ThinkingRecorder(progress);
 
         Msg reply;
         try {
-            reply = agent.call(toMessages(session, request), RuntimeContext.empty()).block(timeout);
+            agent.streamEvents(toMessages(session, request), RuntimeContext.empty())
+                    .timeout(timeout)
+                    .doOnNext(thinking::accept)
+                    .blockLast(timeout);
+            reply = thinking.result();
         } catch (ModelOutputIncompleteException e) {
-            return degradeIncomplete(taskId, e, usageOf(adapter));
+            return degradeIncomplete(taskId, e, usageOf(adapter), thinking);
         } catch (ModelAccessDeniedException e) {
-            return degradeWithUserText(taskId, "出网内容被安全策略拦截：" + e.getMessage(), usageOf(adapter));
+            return degradeWithUserText(taskId, "出网内容被安全策略拦截：" + e.getMessage(), usageOf(adapter), thinking);
         } catch (RuntimeException e) {
             // 框架可能把异常包进自己的错误类型，按 cause 链再认一次「输出不完整」
             ModelOutputIncompleteException incomplete = causeOf(e, ModelOutputIncompleteException.class);
             if (incomplete != null) {
-                return degradeIncomplete(taskId, incomplete, usageOf(adapter));
+                return degradeIncomplete(taskId, incomplete, usageOf(adapter), thinking);
             }
             log.warn("对话运行时异常 taskId={}", taskId, e);
-            return degradeWithUserText(taskId, "模型通道异常：" + rootMessage(e), usageOf(adapter));
+            return degradeWithUserText(taskId, "模型通道异常：" + rootMessage(e), usageOf(adapter), thinking);
         }
         Usage usage = usageOf(adapter);
 
         // 被拒优先：无论模型后来怎么说，只要发生了未授权写操作，就按「需要授权」回答
         if (recorder.anyDenied()) {
             log.info("写操作未授权 taskId={} tools={}", taskId, recorder.deniedTools());
-            return degradeWithUserText(taskId, "ToolNotAllowed / 授权", usage);
+            return degradeWithUserText(taskId, "ToolNotAllowed / 授权", usage, thinking);
         }
 
         ToolRunRecorder.Run lastRun = recorder.last().orElse(null);
@@ -125,7 +148,7 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
             slots = absorbArguments(slots, recorder);
             publishSlots(exchange, slots);
             if (lastRun.ok()) {
-                return executed(taskId, lastRun, usage, slots, recorder);
+                return executed(taskId, lastRun, usage, slots, thinking);
             }
         }
 
@@ -133,7 +156,7 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         List<String> pending = pendingFields(slots, recorder);
         if (!pending.isEmpty()) {
             publishSlots(exchange, slots);
-            return clarified(taskId, pending, slots, usage);
+            return clarified(taskId, pending, slots, usage, thinking);
         }
 
         Optional<String> answer = AssistantTextResolver.lastAssistantText(
@@ -142,12 +165,92 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         if (answer.isPresent()) {
             return new AgentReply(taskId, answer.get(), List.of(), Confidence.MEDIUM, List.of(),
                     usage, false, null, TurnStatus.COMPLETED,
-                    steps("理解你的需求", "组织回答"), null);
+                    thinking.finish("组织回答"), null);
         }
         if (lastRun != null) {
-            return degradeWithUserText(taskId, "ToolCallInvalid / 参数", usage);
+            return degradeWithUserText(taskId, "ToolCallInvalid / 参数", usage, thinking);
         }
-        return degradeWithUserText(taskId, "空回答", usage);
+        return degradeWithUserText(taskId, "空回答", usage, thinking);
+    }
+
+    /**
+     * 把 AgentScope 事件收敛成面向用户的阶段摘要；只读取事件类型与安全字段，
+     * 不读取增量文本（原始思维链、工具入参原文本都不进入 SSE）。
+     */
+    private static final class ThinkingRecorder {
+
+        private static final int MAX_STEPS = 5;
+
+        private final Consumer<ThinkingEvent> sink;
+        private final long startedAt = System.nanoTime();
+        private final List<ThinkingEvent> events = new ArrayList<>();
+        private Msg result;
+        private int modelCalls;
+
+        private ThinkingRecorder(Consumer<ThinkingEvent> sink) {
+            this.sink = sink;
+        }
+
+        Msg result() {
+            return result;
+        }
+
+        void accept(AgentEvent event) {
+            if (event instanceof AgentStartEvent || event instanceof ModelCallStartEvent) {
+                if (modelCalls++ == 0) {
+                    emit("UNDERSTAND", "理解你的需求");
+                } else {
+                    emit("PLAN", "正在梳理处理步骤");
+                }
+            } else if (event instanceof ThinkingBlockStartEvent) {
+                emit("PLAN", "正在梳理处理步骤");
+            } else if (event instanceof ToolCallStartEvent toolCall) {
+                emit("ACT", UserFacingText.actionName(toolCall.getToolCallName()));
+            } else if (event instanceof ToolResultStartEvent) {
+                emit("OBSERVE", "已获取结果，正在整理");
+            } else if (event instanceof AgentResultEvent agentResult) {
+                result = agentResult.getResult();
+            }
+        }
+
+        /** 追加最终结果前的收口阶段：为本轮步骤留出最后一条，不占用流式推送中的名额。 */
+        List<String> finish(String summary) {
+            emit("ANSWER", summary);
+            return steps();
+        }
+
+        List<String> steps() {
+            return events.stream().map(ThinkingEvent::summary).toList();
+        }
+
+        private void emit(String phase, String raw) {
+            if (events.size() >= (sink == null ? MAX_STEPS : MAX_STEPS - 1) && !"ANSWER".equals(phase)) {
+                return;
+            }
+            String summary = limit(raw);
+            if (summary.isBlank()) {
+                return;
+            }
+            if (events.stream().anyMatch(e -> e.summary().equals(summary))) {
+                return;
+            }
+            long elapsedMs = Math.max(0L, (System.nanoTime() - startedAt) / 1_000_000L);
+            long lastElapsed = events.isEmpty() ? 0L : events.get(events.size() - 1).elapsedMs();
+            ThinkingEvent event = new ThinkingEvent(events.size() + 1, phase, summary,
+                    Math.max(lastElapsed, elapsedMs));
+            events.add(event);
+            if (sink != null) {
+                sink.accept(event);
+            }
+        }
+
+        private static String limit(String raw) {
+            if (raw == null) {
+                return "";
+            }
+            String trimmed = raw.strip();
+            return trimmed.length() > 20 ? trimmed.substring(0, 20) : trimmed;
+        }
     }
 
     private ReActAgent buildAgent(AgentScopeModelAdapter adapter, ToolRunRecorder recorder,
@@ -235,7 +338,7 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
     }
 
     private static AgentReply executed(String taskId, ToolRunRecorder.Run run,
-                                       Usage usage, DialogueSlots slots, ToolRunRecorder recorder) {
+                                       Usage usage, DialogueSlots slots, ThinkingRecorder thinking) {
         String action = UserFacingText.actionName(run.tool());
         StringBuilder text = new StringBuilder();
         text.append("结论：").append(run.summary()).append('\n');
@@ -252,14 +355,15 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
                 Confidence.MEDIUM,
                 List.of(new Action("已执行「" + action + "」", risk, false)),
                 usage, false, null, TurnStatus.COMPLETED,
-                steps("理解你的需求", action, "整理结果"), null);
+                thinking.finish("整理结果"), null);
     }
 
     private static boolean isReadOnly(String tool) {
         return "rdmp_requirement_query".equals(tool);
     }
 
-    private static AgentReply clarified(String taskId, List<String> pending, DialogueSlots slots, Usage usage) {
+    private static AgentReply clarified(String taskId, List<String> pending, DialogueSlots slots,
+                                        Usage usage, ThinkingRecorder thinking) {
         String pendingText = UserFacingText.pending(pending);
         StringBuilder text = new StringBuilder();
         text.append("还需要你确认：").append(pendingText).append("。补充后我就能继续。\n");
@@ -272,40 +376,27 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         List<String> labels = pending.stream().map(UserFacingText::fieldLabel).toList();
         Clarification clarification = new Clarification(labels, "请补充" + pendingText + "，我再继续。");
         return new AgentReply(taskId, text.toString(), List.of(), Confidence.LOW, List.of(), usage, false, null,
-                TurnStatus.NEEDS_CLARIFICATION, steps("理解你的需求", "需要确认" + pendingText), clarification);
+                TurnStatus.NEEDS_CLARIFICATION,
+                thinking.finish("需要确认" + pendingText), clarification);
     }
 
-    /** 步骤摘要：最多 5 条，每条截断到 20 个汉字，避免内部措辞与长句外泄。 */
-    private static List<String> steps(String... raw) {
-        List<String> out = new ArrayList<>();
-        for (String step : raw) {
-            if (step == null || step.isBlank()) {
-                continue;
-            }
-            if (out.size() >= 5) {
-                break;
-            }
-            String trimmed = step.strip();
-            out.add(trimmed.length() > 20 ? trimmed.substring(0, 20) : trimmed);
-        }
-        return List.copyOf(out);
-    }
-
-    private static AgentReply degradeWithUserText(String taskId, String reason, Usage usage) {
+    private static AgentReply degradeWithUserText(String taskId, String reason, Usage usage,
+                                                  ThinkingRecorder thinking) {
         log.warn("对话降级 taskId={} reason={}", taskId, reason);
         return new AgentReply(taskId, UserFacingText.reason(reason, TraceContext.traceIdOr("-")),
                 List.of(), Confidence.LOW, List.of(), usage, true, UserFacingText.category(reason),
-                TurnStatus.DEGRADED, steps("理解你的需求", "未能完成，已给出可操作提示"), null);
+                TurnStatus.DEGRADED, thinking.finish("未能完成，已给出可操作提示"), null);
     }
 
     /** 输出不完整（截断/空内容）：用户看到可操作原因，内部原因写日志，用量不能因为失败就丢。 */
-    private static AgentReply degradeIncomplete(String taskId, ModelOutputIncompleteException e, Usage usage) {
+    private static AgentReply degradeIncomplete(String taskId, ModelOutputIncompleteException e, Usage usage,
+                                                ThinkingRecorder thinking) {
         log.warn("对话降级 taskId={} reason={} stopReason={} blocks={} in={} out={}",
                 taskId, e.getReason(), e.getStopReason(), String.join("+", e.getBlockTypes()),
                 e.getInputTokens(), e.getOutputTokens());
         Usage spent = new Usage(usage.promptTokens() + e.getInputTokens(),
                 usage.completionTokens() + e.getOutputTokens(), usage.latencyMs(), usage.model());
-        return degradeWithUserText(taskId, "输出截断 / ModelOutputIncomplete", spent);
+        return degradeWithUserText(taskId, "输出截断 / ModelOutputIncomplete", spent, thinking);
     }
 
     private static <T extends Throwable> T causeOf(Throwable error, Class<T> type) {

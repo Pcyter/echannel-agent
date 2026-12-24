@@ -157,7 +157,8 @@ npm run dev
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/v1/chat` | 对话 |
+| POST | `/api/v1/chat` | 同步对话 |
+| POST | `/api/v1/chat/stream` | 流式对话（SSE），实时推送「思考过程」与最终结果 |
 | GET | `/api/v1/admin/health/summary` | 运行摘要 |
 | GET | `/api/v1/admin/tools` | 工具清单与权限 |
 | GET | `/api/v1/admin/approvals` | 待审批列表 |
@@ -165,11 +166,33 @@ npm run dev
 | POST | `/api/v1/admin/approvals/{id}/decide` | 审批决策 |
 | GET | `/actuator/health` | 健康检查 |
 
-请求头可选：`X-Trace-Id`、`X-Task-Id`、`X-User-Id`。缺省时自动生成。
+请求头可选：`X-Trace-Id`、`X-Task-Id`、`X-User-Id`。缺省时自动生成。显式传入 `X-Task-Id` 时，以 `(X-User-Id, sessionId, X-Task-Id)` 复用已完成轮次的结果，避免重试或流式中断造成重复写入。
+
+### 思考过程展示（SSE）
+
+前端对话默认走 `POST /api/v1/chat/stream`（`text/event-stream`），发送后立即展开「思考过程」折叠区，逐条追加阶段摘要与耗时；收到 `result` 帧后自动收起过程、展示最终正文，用户仍可点击「思考过程」手动展开回看，历史会话默认收起。加载文案随最新阶段更新。
+
+| 事件帧 | 数据 | 说明 |
+| --- | --- | --- |
+| `thinking` | `{"seq":1,"phase":"UNDERSTAND","summary":"正在理解你的需求","elapsedMs":0}` | 阶段进展；`phase` 为 `UNDERSTAND` / `PLAN` / `ACT` / `OBSERVE` / `ANSWER` |
+| `result` | 与 `POST /api/v1/chat` 的 `data` 同构（`ChatResponse`） | 最终回答、`status`、`steps` 等 |
+| `error` | `{"message":"...","traceId":"..."}` | 可读错误文案与追踪号 |
+
+响应头带 `Cache-Control: no-cache`、`X-Accel-Buffering: no`，每 15 秒发送心跳注释帧，超时为 `agent.dialogue.timeout-seconds + 30s`；网关 `/api/agent/**` 原样透传流。
+
+展示边界：仅推送用户可理解的阶段动作摘要（与 `AgentReply.steps()` 同源、最多 5 条），不返回原始思维链、系统提示词、内部工具标识或敏感入参原文。`POST /api/v1/chat` 同步契约不变。
+
+向下兼容：仅在未收到任何 `thinking` 帧的连接失败时自动回退同步 `/chat`；已收到阶段帧后再中断则不自动重放可能已执行的写操作，展示可读错误与 `traceId`，用户手动重试沿用同一 `X-Task-Id`，命中服务端幂等不产生二次写入。
+
+```bash
+curl -N -X POST -H "Content-Type: application/json" -H "X-User-Id: web-console" \
+  -d '{"sessionId":"sess-1a2b3c4d","input":"你好"}' \
+  "http://localhost:8080/api/agent/api/v1/chat/stream"
+```
 
 ### 对话历史
 
-对话历史与运行时会话分开存放，保留 7 天，供前端侧栏浏览与续问；`POST /api/v1/chat` 的契约不变。
+对话历史与运行时会话分开存放，保留 7 天，供前端侧栏浏览与续问；同步与流式对话共用同一编排与历史写入。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -231,7 +254,7 @@ npm run build
 
 ### 对话运行时与依赖说明
 
-- 对话链路：`ChatController` → `AgentScopeDialogueRuntime` → `AgentScopeModelAdapter` → `GuardedModelGateway` → 模型通道。
+- 对话链路：`ChatController` / `ChatStreamController` → `ChatTurnOrchestrator`（共享编排与幂等）→ `AgentScopeDialogueRuntime` → `AgentScopeModelAdapter` → `GuardedModelGateway` → 模型通道。
 - 记忆：不启用 AgentScope 自带持久化，历史每轮从 `SessionStore` 取最近 `historyRounds×2` 条折成消息；工具实际入参回写 `DialogueSlots`，跨轮继承「刚才的标题」。
 - 授权：`READ_ONLY` 直接放行，写操作必须在请求 `allowedTools` 里显式出现；被拒不会执行任何写入，用户看到的是「需要先授权」提示。
 - 响应新增可选字段 `status`（`COMPLETED`/`NEEDS_CLARIFICATION`/`DEGRADED`）、`steps`（中文动作摘要）、`clarification`（待确认字段），旧字段名与语义不变。

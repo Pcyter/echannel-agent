@@ -11,6 +11,7 @@ import com.nxch.agent.app.rdmp.RequirementQueryTool;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
 import com.nxch.agent.core.runtime.DialoguePersona;
+import com.nxch.agent.core.runtime.ThinkingEvent;
 import com.nxch.agent.core.runtime.TurnStatus;
 import com.nxch.agent.core.session.InMemorySessionStore;
 import com.nxch.agent.core.tool.ToolContext;
@@ -21,6 +22,7 @@ import com.nxch.agent.model.ModelResponse;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -147,6 +149,49 @@ class AgentScopeDialogueRuntimeTest {
 
         assertThat(reply.degraded()).isTrue();
         assertThat(reply.status()).isEqualTo(TurnStatus.DEGRADED);
+    }
+
+    @Test
+    void streamEventsMatchStepsAndStayUserFacing() {
+        ModelGateway gateway = (messages, options) ->
+                ModelResponse.ok("{\"tool\":\"rdmp_requirement_query\",\"arguments\":{\"size\":20}}", 10, 8, "mock");
+        AgentScopeDialogueRuntime runtime = runtime(queryClient(), gateway);
+        List<ThinkingEvent> events = new ArrayList<>();
+
+        AgentReply streamed = runtime.invokeStream(
+                request("有哪些需求？内部口令 SECRET-123", List.of()), context, events::add);
+
+        assertThat(events).isNotEmpty();
+        assertThat(events).extracting(ThinkingEvent::phase)
+                .contains("UNDERSTAND", "ACT", "OBSERVE", "ANSWER");
+        for (int i = 0; i < events.size(); i++) {
+            assertThat(events.get(i).seq()).isEqualTo(i + 1);
+            if (i > 0) {
+                assertThat(events.get(i).elapsedMs()).isGreaterThanOrEqualTo(events.get(i - 1).elapsedMs());
+            }
+        }
+        assertThat(events).extracting(ThinkingEvent::summary).containsExactlyElementsOf(streamed.steps());
+        for (ThinkingEvent event : events) {
+            assertThat(event.summary().length()).isLessThanOrEqualTo(20);
+            assertThat(event.summary()).doesNotContain("rdmp_", "allowedTools", "Exception", "SECRET-123");
+            for (String term : DialoguePersona.forbiddenTerms()) {
+                assertThat(event.summary()).doesNotContain(term);
+            }
+        }
+    }
+
+    @Test
+    void streamAndSyncProduceIdenticalSteps() {
+        ModelGateway gateway = (messages, options) ->
+                ModelResponse.ok("{\"tool\":null,\"answer\":\"我可以帮你查需求、建需求。\"}", 10, 8, "mock");
+        AgentScopeDialogueRuntime runtime = runtime(queryClient(), gateway);
+        List<ThinkingEvent> events = new ArrayList<>();
+
+        AgentReply sync = runtime.invoke(request("你能做什么？", List.of()), context);
+        AgentReply streamed = runtime.invokeStream(request("你能做什么？", List.of()), context, events::add);
+
+        assertThat(streamed.steps()).isEqualTo(sync.steps());
+        assertThat(events).extracting(ThinkingEvent::summary).containsExactlyElementsOf(sync.steps());
     }
 
     @Test

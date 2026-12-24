@@ -1,0 +1,149 @@
+package com.nxch.agent.app.web;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nxch.agent.app.config.AgentProperties;
+import com.nxch.agent.app.config.TraceIdFilter;
+import com.nxch.agent.app.dialogue.UserFacingText;
+import com.nxch.agent.core.guard.TraceContext;
+import com.nxch.agent.core.runtime.ThinkingEvent;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.io.IOException;
+import java.util.Map;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+
+/**
+ * 流式对话入口：把运行时阶段事件以 SSE 逐帧推给前端，最终结果单独一帧。
+ *
+ * <p>与 {@link ChatController} 共用 {@link ChatTurnOrchestrator}；所有业务降级仍由
+ * {@code result} 帧承载，只有传输或未预期异常才发 {@code error} 帧。</p>
+ */
+@RestController
+@RequestMapping("/api/v1")
+public class ChatStreamController {
+
+    private static final Logger log = LoggerFactory.getLogger(ChatStreamController.class);
+    private static final long HEARTBEAT_SECONDS = 15L;
+    private static final ScheduledExecutorService HEARTBEAT =
+            Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread thread = new Thread(r, "chat-sse-heartbeat");
+                thread.setDaemon(true);
+                return thread;
+            });
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private final ChatTurnOrchestrator orchestrator;
+    private final AgentProperties properties;
+    private final Executor executor;
+    private final Function<Long, SseEmitter> emitterFactory;
+
+    @Autowired
+    public ChatStreamController(ChatTurnOrchestrator orchestrator, AgentProperties properties) {
+        this(orchestrator, properties, Thread.ofVirtual()::start, SseEmitter::new);
+    }
+
+    /** 测试构造器：可替换执行器与 emitter 以实现确定性断言。 */
+    ChatStreamController(ChatTurnOrchestrator orchestrator, AgentProperties properties,
+                         Executor executor, Function<Long, SseEmitter> emitterFactory) {
+        this.orchestrator = orchestrator;
+        this.properties = properties;
+        this.executor = executor;
+        this.emitterFactory = emitterFactory;
+    }
+
+    @PostMapping(value = "/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter stream(@Valid @RequestBody ChatRequest request,
+                             @RequestHeader(value = TraceIdFilter.TASK_HEADER, required = false) String explicitTaskId,
+                             HttpServletResponse response) {
+        response.setCharacterEncoding("UTF-8");
+        response.setHeader("Cache-Control", "no-cache");
+        response.setHeader("X-Accel-Buffering", "no");
+
+        long timeoutMs = (properties.dialogue().effectiveTimeoutSeconds() + 30L) * 1000L;
+        SseEmitter emitter = emitterFactory.apply(timeoutMs);
+        ChatTurnOrchestrator.PreparedTurn turn = orchestrator.prepare(request,
+                explicitTaskId != null && !explicitTaskId.isBlank());
+
+        ChatResponse cached = orchestrator.cached(turn);
+        if (cached != null) {
+            send(emitter, "result", cached);
+            emitter.complete();
+            return emitter;
+        }
+
+        String traceId = turn.traceId();
+        String taskId = turn.taskId();
+        String userId = turn.userId();
+        ScheduledFuture<?> heartbeat = HEARTBEAT.scheduleAtFixedRate(() -> {
+            try {
+                emitter.send(SseEmitter.event().comment("heartbeat"));
+            } catch (IOException | IllegalStateException ignored) {
+                // 客户端已断开或 emitter 已结束：心跳任务会在 finally 中取消
+            }
+        }, HEARTBEAT_SECONDS, HEARTBEAT_SECONDS, TimeUnit.SECONDS);
+
+        emitter.onCompletion(() -> heartbeat.cancel(false));
+        emitter.onTimeout(() -> heartbeat.cancel(false));
+        emitter.onError(e -> heartbeat.cancel(false));
+
+        executor.execute(() -> {
+            TraceContext.set(traceId, taskId, userId);
+            try {
+                ChatResponse result = orchestrator.finish(turn,
+                        orchestrator.streamReply(turn, event -> send(emitter, "thinking", event)));
+                send(emitter, "result", result);
+                emitter.complete();
+            } catch (Throwable e) {
+                log.warn("流式对话异常 traceId={} taskId={}", traceId, taskId, e);
+                String message = UserFacingText.reason("模型通道异常：" + rootMessage(e), traceId);
+                try {
+                    send(emitter, "error", Map.of("message", message, "traceId", traceId));
+                    emitter.complete();
+                } catch (RuntimeException ignored) {
+                    // 连接已不可写，交由框架清理
+                }
+            } finally {
+                heartbeat.cancel(false);
+                TraceContext.clear();
+            }
+        });
+        return emitter;
+    }
+
+    private static void send(SseEmitter emitter, String event, Object data) {
+        try {
+            emitter.send(SseEmitter.event().name(event).data(MAPPER.writeValueAsString(data)));
+        } catch (IOException | IllegalStateException e) {
+            throw new IllegalStateException("SSE 帧写入失败", e);
+        }
+    }
+
+    private static String rootMessage(Throwable e) {
+        Throwable cur = e;
+        String last = e.getMessage();
+        while (cur.getCause() != null && cur.getCause() != cur) {
+            cur = cur.getCause();
+            if (cur.getMessage() != null) {
+                last = cur.getMessage();
+            }
+        }
+        return last == null ? e.getClass().getSimpleName() : last;
+    }
+}
