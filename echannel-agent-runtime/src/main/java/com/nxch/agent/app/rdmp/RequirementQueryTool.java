@@ -6,6 +6,7 @@ import com.nxch.agent.core.tool.AgentTool;
 import com.nxch.agent.core.tool.Permission;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolResult;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
@@ -16,6 +17,7 @@ import java.util.Map;
  * 对话查询需求工具：调用 RDMP U06（GET /api/v1/requirements）。只读，默认放行。
  */
 @Component
+@ConditionalOnProperty(name = "agent.runtime.mode", havingValue = "embedded", matchIfMissing = true)
 public class RequirementQueryTool implements AgentTool<RequirementQueryTool.Input, ToolResult> {
 
     private final RdmpClient rdmpClient;

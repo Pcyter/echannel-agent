@@ -50,6 +50,13 @@
             <scope>runtime</scope>
         </dependency>
 
+        <!-- 受控 MCP 工具面（任务 3.2）：供 Graph 工作流按节点绑定调用需求查询/审批意见/落库。
+             传输走 WebMvc SSE/Streamable HTTP，不改动既有 REST 契约。 -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-mcp-server-webmvc</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>

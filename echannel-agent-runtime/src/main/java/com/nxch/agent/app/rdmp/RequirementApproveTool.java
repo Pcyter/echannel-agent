@@ -8,6 +8,7 @@ import com.nxch.agent.core.tool.Permission;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolException;
 import com.nxch.agent.core.tool.ToolResult;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
@@ -19,6 +20,7 @@ import java.util.Map;
  * version 缺省时经 U07 详情取回；写操作需 allowedTools 显式授权。
  */
 @Component
+@ConditionalOnProperty(name = "agent.runtime.mode", havingValue = "embedded", matchIfMissing = true)
 public class RequirementApproveTool implements AgentTool<RequirementApproveTool.Input, ToolResult> {
 
     private final RdmpClient rdmpClient;

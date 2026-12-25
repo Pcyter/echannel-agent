@@ -1,7 +1,7 @@
 # echannel-agent 架构说明
 
-> 生成日期：2026-12-12　|　适用版本：1.0.0-SNAPSHOT（JDK 21 + Spring Boot 4.0.8）
-> 本文描述**当前代码的实际架构**，非目标架构。事实来源为源码与 `pom.xml`，不依赖 README 的历史描述。
+> 生成日期：2026-12-12，更新 2026-12-25　|　适用版本：1.0.0-SNAPSHOT（JDK 21 + Spring Boot 4.2.1）
+> §1–§8 为迁移前三进程基线；**§9 为当前五进程实现（权威口径）**。事实来源为源码与 `pom.xml`，不依赖 README 的历史描述。
 
 ---
 
@@ -149,3 +149,66 @@ bash scripts/e2e-smoke.sh          # 8 段：health / summary / tools / ping / �
 - 本文描述**当前实现**，与 README（对外说明 + 未实现清单）互补：README 说"应该是什么"，本文说"实际是什么"。
 - 改动涉及模块依赖、安全链路、接口面、配置默认值时，必须同步更新本文对应章节。
 - 架构决策（如"为什么并发放 P1"）应另建 `docs/adr/` 记录，避免散落在聊天记录里。
+
+---
+
+## 9. 当前实现：五进程 + Graph / A2A / AG-UI（权威）
+
+> 变更 `graph-agentscope-a2a-split` 落地后的实际拓扑；与 §1–§8 冲突时以本节为准。
+
+```mermaid
+flowchart TB
+    Web[Vue 3 控制台 :5173<br/>SSE /chat/stream 或 VITE_AGUI_ENABLED=true] -->|/api| GW
+    GW[echannel-agent-gateway :8080<br/>StripPrefix=2 + 限流]
+    GW -->|/api/agent/**| APP[echannel-agent-app :8081<br/>HTTP 接入 / 编排 / 契约适配]
+    GW -->|/api/runtime/**| RT[echannel-agent-runtime :8082<br/>AgentScope 多轮问答 / A2A / AG-UI]
+    GW -->|/api/graph/**| GRAPH[echannel-agent-graph :8085<br/>StateGraph / HITL / A2A]
+    GW -->|/api/rdmp/**| RDMP[echannel-agent-rdmp :8084<br/>需求平台 / MySQL / MCP 工具面]
+    APP -->|A2A 1.0 JSON-RPC| RT
+    APP -->|A2A 1.0 JSON-RPC| GRAPH
+    GRAPH -->|MCP 受控工具| RDMP
+    RT -->|REST| RDMP
+    subgraph Shared[共享依赖]
+        CORE[echannel-agent-core<br/>守门 / 会话 / A2A / AG-UI 契约]
+        MODEL[echannel-agent-model<br/>GuardedModelGateway]
+        TOOLS[echannel-agent-tools]
+    end
+    RT --> Shared
+    APP --> Shared
+    GRAPH --> CORE
+```
+
+### 9.1 模块与依赖
+
+| 模块 | 端口 | 职责 | 依赖 |
+| --- | --- | --- | --- |
+| `echannel-agent-core` | — | 契约、守门、会话、审批、A2A/AG-UI 协议实现 | 无业务依赖 |
+| `echannel-agent-model` | — | 五通道 `RawModelGateway` + `@Primary GuardedModelGateway` | core |
+| `echannel-agent-tools` | — | 只读 `AgentTool` 实现 | core |
+| `echannel-agent-runtime` | 8082 | 从 app 抽出的 `AgentScopeDialogueRuntime`、rdmp 工具、会话/历史存储、A2A 与 AG-UI 端点 | core + model + tools |
+| `echannel-agent-graph` | 8085 | `RequirementApprovalGraph`、`ApprovalWorkflowService`、文件检查点、A2A 端点 | core + `spring-ai-alibaba-graph-core:2.1.0.1` |
+| `echannel-agent-app` | 8081 | `ChatController`、`ChatTurnOrchestrator`、A2A 客户端适配 | core + model + tools + runtime |
+| `echannel-agent-rdmp` | 8084 | 需求平台 + `spring-ai-starter-mcp-server-webmvc` 受控工具面 | 独立 |
+| `echannel-agent-gateway` | 8080 | 四条前缀路由与令牌桶限流（`/api/agent/`、`/api/graph/`、`/api/runtime/`） | 独立 |
+
+依赖方向：`app → runtime → {model, tools} → core`，`graph → core`；`runtime` 的启动类由 `app` 显式排除（`AgentApplication` 用 `@SpringBootConfiguration + @EnableAutoConfiguration + @AutoConfigurationPackage + @ComponentScan(excludeFilters=RuntimeApplication.class)`）。`runtime` 可执行包加 `<classifier>exec</classifier>`，避免 `repackage` 覆盖被 `app` 依赖的主 artifact。
+
+### 9.2 Graph 工作流与 MCP
+
+- 四节点 `StateGraph`：`submit → analyze → approval_opinion → [interruptBefore("persist")] → persist`，共享 `OverAllState` 13 个键（`ReplaceStrategy`）。
+- HITL 中断态判据为检查点快照 `StateSnapshot.next()` 指向非 `__END__`/`__START__` 的待执行节点（`getPendingInterruption` 对编译期 `interruptBefore` 返回空）；恢复走 `updateState` + `invoke(Map.of(), updated.withResume())`，批准/修改/驳回三路径幂等，驳回不落库。
+- 检查点：`FileSystemSaver`（`graph.checkpoint.type=file`，默认 `./data/graph-checkpoints`），可选 `MemorySaver`；`workflowId` 即 checkpoint `threadId` 与落库幂等键。
+- rdmp MCP 工具面：`rdmp_requirement_search`（只读）、`rdmp_requirement_write_opinion`（写）、`rdmp_requirement_persist`（写，事务+幂等）。`McpToolAuthorization` 校验 `X-User-Id`/`X-Trace-Id` 必填与写工具 `X-Allowed-Tools` 显式授权；Graph 侧 `NodeToolPermissions` 最小化绑定，双侧默认拒绝。
+- REST：`POST /api/v1/workflows/requirements`、`GET /api/v1/workflows/requirements/{workflowId}`、`POST /api/v1/workflows/requirements/{workflowId}/decision`（经网关加 `/api/graph` 前缀）。
+
+### 9.3 A2A 1.0 / AG-UI 协议
+
+- A2A 零第三方依赖实现位于 `echannel-agent-core`：`A2aProtocol`（AgentCard / A2aTask / JSON-RPC 2.0，固定 `protocolVersion="1.0"`）、`A2aClient`、`HttpJsonRpcA2aClient`。runtime 与 graph 均发布 `GET /.well-known/agent-card.json` 与 `POST /a2a`（`SendMessage`/`GetTask`）；app 侧 `A2aAgentRuntime` 经 `A2aClient` 调用，透传身份/追踪/授权头，被调侧重新校验写授权。
+- AG-UI：`AguiRuntimeEndpoint` + `AguiEventMapper` 在 `POST /agui`（网关 `/api/runtime/agui`）输出 `RUN_*`/`REASONING_MESSAGE_*`/`TOOL_CALL_*`/`TEXT_MESSAGE_*`/`CUSTOM`/`RUN_FINISHED`，只推用户可见中文摘要；`RUN_FINISHED.outcome.interrupts[]` 呈现待确认写操作，同 `threadId` 带 `resume[]` 恢复，`REJECT` 直接终止不调用运行时。
+- 前端：`echannel-agent-web/src/api/agui.ts` 解析帧，`ChatPanel.vue` 以 `VITE_AGUI_ENABLED` 切换，默认保留原 SSE `/chat/stream`。
+
+### 9.4 模式开关与验证
+
+- `agent.runtime.mode=embedded|a2a`（默认 `embedded`）：`a2a` 时 app 侧内嵌 `AgentScopeDialogueRuntime` 与三个 rdmp 工具退场，`A2aAgentRuntime` 生效；`scripts/demo-up.ps1 -Embedded` 回退三进程。
+- 启动脚本：`scripts/demo-up.ps1` 默认五进程（8080/8081/8082/8084/8085），覆盖端口占用检查、健康等待、`-Stop` 清理、`-WithWeb -Agui` 前端切换。
+- 验证口径：`mvn clean test` 全绿；`demo-up.ps1 -SkipBuild` 五进程 `/actuator/health` 均 200，双端 AgentCard 200 且 `protocolVersion=1.0`，经网关 AG-UI SSE 收到完整帧序列，`-Stop` 全部退出。

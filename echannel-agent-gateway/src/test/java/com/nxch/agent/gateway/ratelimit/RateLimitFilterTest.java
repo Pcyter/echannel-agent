@@ -91,6 +91,15 @@ class RateLimitFilterTest {
     }
 
     @Test
+    void graphAndRuntimePathsAreLimitedToo() throws Exception {
+        RateLimitFilter filter = filter(1, 0.0001);
+        assertTrue(run(filter, "POST", "/api/agent/api/v1/chat").chained());
+        assertTrue(!run(filter, "POST", "/api/graph/api/v1/workflows/requirements").chained());
+        assertTrue(!run(filter, "POST", "/api/runtime/agui").chained());
+        assertTrue(run(filter, "GET", "/api/rdmp/api/v1/requirements").chained());
+    }
+
+    @Test
     void optionsPreflightNotLimited() throws Exception {
         RateLimitFilter filter = filter(1, 0.0001);
         // 耗尽 agent 桶

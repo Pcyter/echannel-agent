@@ -2,7 +2,9 @@
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import ConversationSidebar from './ConversationSidebar.vue'
 import { api, newTaskId } from '../api/client'
+import { AGUI_EVENTS, aguiStream, extractInterrupt, newAguiThreadId } from '../api/agui'
 import { ApiError, newTraceId } from '../api/http'
+import type { AguiEvent, AguiInterrupt, AguiResume } from '../api/agui'
 import type { StreamHandle } from '../api/http'
 import type {
   ChatResponse,
@@ -38,7 +40,12 @@ interface Item {
   thinkingOpen: boolean
   /** 中断后可按同一任务标识重试，服务端幂等不重复写入 */
   retry?: RetryContext
+  /** AG-UI 写操作确认中断，决策后同 threadId 带 resume[] 恢复 */
+  interrupt?: AguiInterrupt | null
 }
+
+/** AG-UI 事件流开关：默认关闭保持既有 SSE 契约；开启后走独立运行时 :8082 */
+const aguiEnabled = import.meta.env.VITE_AGUI_ENABLED === 'true'
 
 const STORAGE_KEY = 'echannel-agent.conversation'
 let seq = 0
@@ -231,7 +238,9 @@ async function runTurn(text: string, allowed: string[], reuse?: RetryContext) {
   let gotThinking = false
   let gotResult = false
   try {
-    const handle = api.chatStream(sessionId.value, text, allowed, traceId, taskId, (event) => {
+    const handle = aguiEnabled
+      ? runAguiTurn(item, text, traceId, taskId, [], () => { gotThinking = true }, () => { gotResult = true })
+      : api.chatStream(sessionId.value, text, allowed, traceId, taskId, (event) => {
       if (event.event === 'thinking') {
         gotThinking = true
         item.thinking.push(event.data)
@@ -266,6 +275,84 @@ async function runTurn(text: string, allowed: string[], reuse?: RetryContext) {
       applyError(item, new ApiError(-1,
         `本次未能完成，连接已中断。请稍后重试（追踪号：${traceId}）。`, traceId))
     }
+  } finally {
+    activeStream.value = null
+    loading.value = false
+    loadingSummary.value = ''
+    await scrollToBottom()
+  }
+}
+
+/** 把 AG-UI 帧映射到既有思考折叠区与助手回复，不新增第二条助手气泡。 */
+function runAguiTurn(item: Item, text: string, traceId: string, taskId: string,
+                     resume: AguiResume[], onThinking: () => void, onResult: () => void): StreamHandle {
+  let phaseSeq = item.thinking.length
+  return aguiStream(newAguiThreadId(sessionId.value), text, traceId, taskId, resume, (event: AguiEvent) => {
+    if (event.type === AGUI_EVENTS.REASONING_MESSAGE_CONTENT && event.delta) {
+      onThinking()
+      phaseSeq += 1
+      item.thinking.push({ seq: phaseSeq, phase: event.name ?? 'ANSWER', summary: event.delta, elapsedMs: 0 })
+      item.thinkingOpen = true
+      loadingSummary.value = event.delta
+      scrollToBottom()
+    } else if (event.type === AGUI_EVENTS.TEXT_MESSAGE_CONTENT && event.delta) {
+      item.text += event.delta
+      scrollToBottom()
+    } else if (event.type === AGUI_EVENTS.RUN_FINISHED) {
+      onResult()
+      item.interrupt = extractInterrupt(event.outcome)
+      item.thinkingOpen = false
+      if (!item.meta) {
+        item.meta = {
+          sessionId: sessionId.value,
+          taskId,
+          text: item.text,
+          evidence: [],
+          confidence: 'MEDIUM',
+          actions: [],
+          usage: { promptTokens: 0, completionTokens: 0, latencyMs: 0, model: 'AG-UI' },
+          degraded: event.outcome?.status === 'failed',
+          degradeReason: null,
+          status: item.interrupt ? 'NEEDS_CLARIFICATION' : 'COMPLETED',
+          steps: item.thinking.map(s => s.summary),
+          clarification: null
+        }
+      }
+      persistSession()
+      refreshHistory()
+    } else if (event.type === AGUI_EVENTS.RUN_ERROR) {
+      onResult()
+      applyError(item, new ApiError(-1, event.delta || '问答服务暂不可用，请稍后重试。', traceId))
+    }
+  })
+}
+
+/** 以同一 threadId 带 resume[] 恢复 AG-UI 中断，写操作仅执行一次或零次。 */
+async function resumeInterrupt(item: Item, decision: 'APPROVE' | 'REJECT') {
+  if (loading.value || !item.interrupt || !item.retry) {
+    return
+  }
+  const interrupt = item.interrupt
+  const retry = item.retry
+  item.interrupt = null
+  item.text = ''
+  item.thinking = []
+  item.error = false
+  item.meta = undefined
+  loading.value = true
+  loadingSummary.value = decision === 'APPROVE' ? '正在按授权继续执行…' : '已取消本次操作…'
+  let gotResult = false
+  try {
+    const resume: AguiResume[] = [{ interruptId: interrupt.interruptId, decision, opinion: '' }]
+    const handle = runAguiTurn(item, retry.input, retry.traceId, retry.taskId, resume,
+      () => {}, () => { gotResult = true })
+    activeStream.value = handle
+    await handle.done
+    if (!gotResult) {
+      throw new ApiError(-1, '连接已中断，请稍后重试。', retry.traceId)
+    }
+  } catch (e) {
+    applyError(item, e)
   } finally {
     activeStream.value = null
     loading.value = false
@@ -419,6 +506,14 @@ onMounted(async () => {
 
             <div v-if="item.meta?.degradeReason" class="warnbox">
               本次未能完成：{{ item.meta.degradeReason }}
+            </div>
+
+            <div v-if="item.interrupt" class="warnbox">
+              待确认：{{ item.interrupt.prompt }}
+              <div class="chat__actions">
+                <button type="button" @click="resumeInterrupt(item, 'APPROVE')">批准并继续</button>
+                <button type="button" class="ghost" @click="resumeInterrupt(item, 'REJECT')">驳回</button>
+              </div>
             </div>
 
             <ul v-if="item.meta?.evidence?.length" class="evidence">

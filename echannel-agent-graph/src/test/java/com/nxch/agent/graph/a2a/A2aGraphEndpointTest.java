@@ -1,0 +1,148 @@
+package com.nxch.agent.graph.a2a;
+
+import com.alibaba.cloud.ai.graph.checkpoint.savers.MemorySaver;
+import com.nxch.agent.core.a2a.A2aProtocol;
+import com.nxch.agent.core.a2a.A2aProtocol.A2aTask;
+import com.nxch.agent.core.a2a.A2aProtocol.AgentCard;
+import com.nxch.agent.core.a2a.A2aProtocol.JsonRpcRequest;
+import com.nxch.agent.core.a2a.A2aProtocol.JsonRpcResponse;
+import com.nxch.agent.graph.workflow.ApprovalWorkflowService;
+import com.nxch.agent.graph.workflow.RequirementApprovalGraph;
+import com.nxch.agent.graph.workflow.RequirementWorkflowTools;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Graph 工作流 A2A 1.0 契约与跨进程 HITL 恢复。
+ */
+class A2aGraphEndpointTest {
+
+    private static class StubTools implements RequirementWorkflowTools {
+        int persistCount;
+
+        @Override
+        public List<String> findSimilarRequirements(String title) {
+            return List.of();
+        }
+
+        @Override
+        public PersistedRequirement persistRequirement(PersistCommand command) {
+            persistCount++;
+            return new PersistedRequirement("REQ-" + command.workflowId());
+        }
+    }
+
+    private StubTools tools;
+    private A2aGraphEndpoint endpoint;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        tools = new StubTools();
+        ApprovalWorkflowService service = new ApprovalWorkflowService(
+                new RequirementApprovalGraph(tools, MemorySaver.builder().build()),
+                java.time.Duration.ofSeconds(30));
+        endpoint = new A2aGraphEndpoint(service, "http://localhost:8085");
+    }
+
+    private JsonRpcResponse call(String method, Map<String, Object> params,
+                                 String userId, String traceId, String allowedTools) {
+        return endpoint.jsonRpc(
+                new JsonRpcRequest(A2aProtocol.JSONRPC_VERSION, "req-1", method, params),
+                userId, traceId, null, allowedTools).getBody();
+    }
+
+    @Test
+    @DisplayName("AgentCard 声明 A2A 1.0 与审批工作流技能")
+    void agentCardDeclaresA2aVersion() {
+        AgentCard card = endpoint.agentCard();
+
+        assertThat(card.protocolVersion()).isEqualTo("1.0");
+        assertThat(card.supportedInterfaces()).hasSize(2);
+        assertThat(card.supportedInterfaces())
+                .allSatisfy(i -> assertThat(i.protocolVersion()).isEqualTo("1.0"));
+        assertThat(card.skills().get(0).id()).isEqualTo("requirement_approval_workflow");
+    }
+
+    @Test
+    @DisplayName("跨进程 HITL：提交→等待审批→批准恢复→GetTask，仅落库一次")
+    void hitlSubmitThenApproveThenGetTask() {
+        JsonRpcResponse submitted = call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(
+                "action", "submit", "workflowId", "wf-a2a-1",
+                "title", "标题", "description", "描述", "priority", "P1"),
+                "user-1", "trace-1", null);
+        assertThat(submitted.error()).isNull();
+        A2aTask task = (A2aTask) submitted.result();
+        assertThat(task.status().state()).isEqualTo("input-required");
+        assertThat(tools.persistCount).isZero();
+
+        JsonRpcResponse decided = call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(
+                "action", "decide", "workflowId", "wf-a2a-1", "decision", "APPROVE"),
+                "user-1", "trace-2", "rdmp_requirement_persist");
+        assertThat(decided.error()).isNull();
+        A2aTask resumed = (A2aTask) decided.result();
+        assertThat(resumed.status().state()).isEqualTo("completed");
+        assertThat(resumed.metadata()).containsEntry("requirementId", "REQ-wf-a2a-1");
+        assertThat(tools.persistCount).isEqualTo(1);
+
+        JsonRpcResponse fetched = call(A2aProtocol.METHOD_GET_TASK, Map.of("id", "wf-a2a-1"),
+                "user-1", "trace-3", null);
+        assertThat(fetched.error()).isNull();
+        assertThat(((A2aTask) fetched.result()).status().state()).isEqualTo("completed");
+        assertThat(tools.persistCount).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("驳回终止流程且不落库")
+    void rejectTerminatesWithoutPersisting() {
+        call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(
+                "action", "submit", "workflowId", "wf-a2a-reject",
+                "title", "标题", "description", "描述"),
+                "user-1", "trace-1", null);
+
+        JsonRpcResponse decided = call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(
+                "action", "decide", "workflowId", "wf-a2a-reject", "decision", "REJECT"),
+                "user-1", "trace-2", null);
+
+        assertThat(decided.error()).isNull();
+        assertThat(((A2aTask) decided.result()).status().state()).isEqualTo("completed");
+        assertThat(tools.persistCount).isZero();
+    }
+
+    @Test
+    @DisplayName("未授权写决策被拒且零写入")
+    void unauthorizedWriteDecisionRejected() {
+        call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(
+                "action", "submit", "workflowId", "wf-a2a-deny",
+                "title", "标题", "description", "描述"),
+                "user-1", "trace-1", null);
+
+        JsonRpcResponse decided = call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(
+                "action", "decide", "workflowId", "wf-a2a-deny", "decision", "APPROVE"),
+                "user-1", "trace-2", "");
+
+        assertThat(decided.error()).isNotNull();
+        assertThat(decided.error().code()).isEqualTo(A2aProtocol.ErrorCode.UNAUTHORIZED);
+        assertThat(decided.error().message()).contains("显式授权");
+        assertThat(tools.persistCount).isZero();
+    }
+
+    @Test
+    @DisplayName("不支持方法与协议版本返回明确错误且含追踪标识")
+    void unsupportedMethodAndVersionReturnExplicitErrors() {
+        JsonRpcResponse unknown = call("Nonexistent", Map.of(), "user-1", "trace-x", null);
+        assertThat(unknown.error().code()).isEqualTo(A2aProtocol.ErrorCode.METHOD_NOT_FOUND);
+        assertThat(unknown.error().traceId()).isEqualTo("trace-x");
+        assertThat(unknown.error().message()).doesNotContain("Exception");
+
+        JsonRpcResponse version = call(A2aProtocol.METHOD_SEND_MESSAGE,
+                Map.of("protocolVersion", "0.3"), "user-1", "trace-y", null);
+        assertThat(version.error().code()).isEqualTo(A2aProtocol.ErrorCode.UNSUPPORTED_PROTOCOL_VERSION);
+        assertThat(version.error().message()).contains("1.0");
+    }
+}

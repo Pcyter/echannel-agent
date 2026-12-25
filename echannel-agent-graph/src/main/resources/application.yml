@@ -1,0 +1,32 @@
+server:
+  port: 8085
+  shutdown: graceful
+
+spring:
+  application:
+    name: echannel-agent-graph
+  config:
+    import:
+      - classpath:config/logging.yml
+  threads:
+    virtual:
+      enabled: true
+
+# 流程检查点：默认落文件目录，服务重启后仍可从人工中断点恢复
+graph:
+  checkpoint:
+    type: file
+    folder: ./data/graph-checkpoints
+
+agent:
+  a2a:
+    base-url: ${A2A_BASE_URL:http://localhost:8085}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always

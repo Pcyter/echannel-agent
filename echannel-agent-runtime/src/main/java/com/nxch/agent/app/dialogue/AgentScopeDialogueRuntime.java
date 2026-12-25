@@ -40,6 +40,7 @@ import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.tool.Toolkit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
@@ -67,6 +68,7 @@ import java.util.function.Consumer;
  */
 @Component
 @Primary
+@ConditionalOnProperty(name = "agent.runtime.mode", havingValue = "embedded", matchIfMissing = true)
 public class AgentScopeDialogueRuntime implements AgentRuntime {
 
     private static final Logger log = LoggerFactory.getLogger(AgentScopeDialogueRuntime.class);

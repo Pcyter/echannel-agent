@@ -23,5 +23,5 @@ Thumbs.db
 .claude/*
 !.claude/CLAUDE.md
 .playwright-mcp/
+/data/
 /docs
-.claude

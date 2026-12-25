@@ -15,9 +15,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * TASK-20261220-gateway-cleanup-ratelimit（ADR-20261220-03）：
- * Agent 路由全局限流。仅拦 /api/agent/**，单机令牌桶（容量/补充速率经
- * {@code gateway.rate-limit.*} 配置），取不到令牌 fail-fast 返回 HTTP 429
- * + 业务信封 JSON（code=4290）。
+ * Agent / Graph / Runtime 路由全局限流。仅拦 /api/agent/**、/api/graph/**、
+ * /api/runtime/**，单机令牌桶（容量/补充速率经 {@code gateway.rate-limit.*} 配置），
+ * 取不到令牌 fail-fast 返回 HTTP 429 + 业务信封 JSON（code=4290）。
  *
  * <p>排序：TraceHeaderFilter（HIGHEST_PRECEDENCE）之后一级——超限响应时
  * 可直接复用 MDC 中的 traceId，保证响应体与 X-Trace-Id 一致。</p>
@@ -33,7 +33,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
     static final int REJECTED_STATUS = 429;
     static final int REJECTED_CODE = 4290;
     static final String REJECTED_MESSAGE = "请求过于频繁，请稍后再试";
-    private static final String AGENT_PREFIX = "/api/agent/";
+    private static final java.util.List<String> LIMITED_PREFIXES = java.util.List.of(
+            "/api/agent/", "/api/graph/", "/api/runtime/");
 
     private final GatewayProps props;
     private TokenBucket bucket;
@@ -58,10 +59,13 @@ public class RateLimitFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
-    /** 仅 /api/agent/** 的非预检请求计入限流。 */
+    /** 仅 Agent / Graph / Runtime 前缀的非预检请求计入限流。 */
     private boolean limited(HttpServletRequest request) {
-        return !"OPTIONS".equalsIgnoreCase(request.getMethod())
-                && request.getRequestURI().startsWith(AGENT_PREFIX);
+        if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
+            return false;
+        }
+        String uri = request.getRequestURI();
+        return LIMITED_PREFIXES.stream().anyMatch(uri::startsWith);
     }
 
     private void writeRejected(HttpServletRequest request, HttpServletResponse response)

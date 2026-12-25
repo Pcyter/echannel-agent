@@ -6,6 +6,7 @@ import com.nxch.agent.core.tool.AgentTool;
 import com.nxch.agent.core.tool.Permission;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolResult;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
@@ -18,6 +19,7 @@ import java.util.Map;
  * 写操作，需会话 allowedTools 显式授权；reporter 由 X-User-Id 透传。
  */
 @Component
+@ConditionalOnProperty(name = "agent.runtime.mode", havingValue = "embedded", matchIfMissing = true)
 public class RequirementCreateTool implements AgentTool<RequirementCreateTool.Input, ToolResult> {
 
     private final RdmpClient rdmpClient;

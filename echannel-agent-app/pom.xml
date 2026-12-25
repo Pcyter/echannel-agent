@@ -32,6 +32,11 @@
             <groupId>com.nxch</groupId>
             <artifactId>echannel-agent-tools</artifactId>
         </dependency>
+        <!-- 独立问答运行时的共享实现（迁移自本模块，保持包路径与契约不变） -->
+        <dependency>
+            <groupId>com.nxch</groupId>
+            <artifactId>echannel-agent-runtime</artifactId>
+        </dependency>
 
         <dependency>
             <groupId>org.springframework.boot</groupId>

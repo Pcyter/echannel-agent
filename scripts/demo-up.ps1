@@ -1,8 +1,10 @@
 ﻿# 内网演示一键启停（Windows PowerShell 5.1+）
 #
 # 用法：
-#   powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1                  # 起网关 8080 + app 8081(local/mock) + rdmp 8084
-#   powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1 -WithWeb        # 另起前端 dev server 5173（需先 npm install）
+#   powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1                  # 五进程：网关 8080 + app 8081 + runtime 8082 + rdmp 8084 + graph 8085
+#   powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1 -WithWeb         # 另起前端 dev server 5173（需先 npm install）
+#   powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1 -WithWeb -Agui   # 前端切到 AG-UI 事件流（VITE_AGUI_ENABLED=true）
+#   powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1 -Embedded        # 回滚：仅起三进程，app 内嵌运行时走同步 /chat
 #   powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1 -Profile newland # 走内部模型（需 NEWLAND_AUTH_TOKEN）
 #   powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1 -SkipBuild       # 跳过 mvn package
 #   powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1 -Stop            # 停止本次启动的进程
@@ -16,6 +18,8 @@ param(
     [ValidateSet('local', 'newland', 'agnes')]
     [string]$Profile = 'local',
     [switch]$WithWeb,
+    [switch]$Agui,
+    [switch]$Embedded,
     [switch]$SkipBuild,
     [switch]$Stop
 )
@@ -129,11 +133,12 @@ function Assert-NotOccupied([string]$Name, [int]$Port) {
     }
 }
 
-function Start-JavaService([string]$Name, [string]$Jar, [string]$WindowStyle = 'Hidden') {
+function Start-JavaService([string]$Name, [string]$Jar, [string]$WindowStyle = 'Hidden', [string]$ExtraArgs = '') {
     $outLog = Join-Path $LogDir "demo-$Name.log"
     $errLog = Join-Path $LogDir "demo-$Name.err.log"
     # 用单个参数字符串，确保安装路径含空格时也能正确传给 JVM
     $argString = '-jar "' + $Jar + '" --spring.profiles.active=' + $Profile
+    if ($ExtraArgs) { $argString += ' ' + $ExtraArgs }
     Write-Step "启动 $Name（profile=$Profile）→ $outLog"
     $proc = Start-Process -FilePath $javaExe -ArgumentList $argString -WorkingDirectory $Root `
         -RedirectStandardOutput $outLog -RedirectStandardError $errLog `
@@ -185,10 +190,12 @@ Write-Step "仓库根：$Root"
 $appJar = Join-Path $Root 'echannel-agent-app/target/echannel-agent.jar'
 $rdmpJar = Join-Path $Root 'echannel-agent-rdmp/target/echannel-agent-rdmp.jar'
 $gatewayJar = Join-Path $Root 'echannel-agent-gateway/target/echannel-agent-gateway.jar'
+$runtimeJar = Join-Path $Root 'echannel-agent-runtime/target/echannel-agent-runtime-exec.jar'
+$graphJar = Join-Path $Root 'echannel-agent-graph/target/echannel-agent-graph.jar'
 
-$needBuild = (-not (Test-Path -LiteralPath $appJar)) -or
-             (-not (Test-Path -LiteralPath $rdmpJar)) -or
-             (-not (Test-Path -LiteralPath $gatewayJar))
+$allJars = @($gatewayJar, $appJar, $rdmpJar)
+if (-not $Embedded) { $allJars += @($runtimeJar, $graphJar) }
+$needBuild = $allJars | Where-Object { -not (Test-Path -LiteralPath $_) }
 
 if ($needBuild -and -not $SkipBuild) {
     Write-Step '缺少 jar，执行 mvn -q -DskipTests package …'
@@ -200,13 +207,17 @@ if ($needBuild -and -not $SkipBuild) {
         Pop-Location
     }
 }
-foreach ($jar in @($gatewayJar, $appJar, $rdmpJar)) {
+foreach ($jar in $allJars) {
     if (-not (Test-Path -LiteralPath $jar)) { throw "缺少 jar：$jar（先执行 mvn -DskipTests package）" }
 }
 
 Assert-NotOccupied 'gateway' 8080
 Assert-NotOccupied 'app' 8081
 Assert-NotOccupied 'rdmp' 8084
+if (-not $Embedded) {
+    Assert-NotOccupied 'runtime' 8082
+    Assert-NotOccupied 'graph' 8085
+}
 
 # ---------- 启动 ----------
 $map = @{}
@@ -215,17 +226,31 @@ $failed = @()
 $gateway = Start-JavaService -Name 'gateway' -Jar $gatewayJar
 $map['gateway'] = $gateway.Id
 
-$app = Start-JavaService -Name 'app' -Jar $appJar
+# 五进程模式：app 通过 A2A 调用独立运行时；-Embedded 回滚为内嵌运行时 + 同步 /chat
+$appExtra = if ($Embedded) { '' } else { '--agent.runtime.mode=a2a' }
+$app = Start-JavaService -Name 'app' -Jar $appJar -ExtraArgs $appExtra
 $map['app'] = $app.Id
 
 $rdmp = Start-JavaService -Name 'rdmp' -Jar $rdmpJar
 $map['rdmp'] = $rdmp.Id
+
+if (-not $Embedded) {
+    $runtime = Start-JavaService -Name 'runtime' -Jar $runtimeJar
+    $map['runtime'] = $runtime.Id
+
+    $graph = Start-JavaService -Name 'graph' -Jar $graphJar
+    $map['graph'] = $graph.Id
+}
 
 Save-PidMap $map
 
 if (-not (Wait-Port -Name 'gateway' -TargetHost '127.0.0.1' -Port 8080 -TimeoutSec 120)) { $failed += 'gateway' }
 if (-not (Wait-Port -Name 'app' -TargetHost '127.0.0.1' -Port 8081 -TimeoutSec 120)) { $failed += 'app' }
 if (-not (Wait-Port -Name 'rdmp' -TargetHost '127.0.0.1' -Port 8084 -TimeoutSec 120)) { $failed += 'rdmp' }
+if (-not $Embedded) {
+    if (-not (Wait-Port -Name 'runtime' -TargetHost '127.0.0.1' -Port 8082 -TimeoutSec 120)) { $failed += 'runtime' }
+    if (-not (Wait-Port -Name 'graph' -TargetHost '127.0.0.1' -Port 8085 -TimeoutSec 120)) { $failed += 'graph' }
+}
 
 if ($WithWeb) {
     $webDir = Join-Path $Root 'echannel-agent-web'
@@ -236,7 +261,8 @@ if ($WithWeb) {
     } else {
         $webOut = Join-Path $LogDir 'demo-web.log'
         $webErr = Join-Path $LogDir 'demo-web.err.log'
-        Write-Step "启动前端 dev server → $webOut"
+        $env:VITE_AGUI_ENABLED = if ($Agui -and -not $Embedded) { 'true' } else { 'false' }
+        Write-Step "启动前端 dev server（AG-UI=$env:VITE_AGUI_ENABLED）→ $webOut"
         $npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
         if (-not $npm) { $npm = Get-Command npm -ErrorAction SilentlyContinue }
         if (-not $npm) {
@@ -254,12 +280,17 @@ if ($WithWeb) {
 # ---------- 汇总 ----------
 Write-Host ''
 Write-Host '================ 内网演示已启动 ================' -ForegroundColor Green
-Write-Host '  前端控制台   http://localhost:5173   （-WithWeb 时可用）'
+Write-Host '  前端控制台   http://localhost:5173   （-WithWeb 时可用；默认同步 /chat，-Agui 切 AG-UI）'
 Write-Host '  网关         http://localhost:8080/actuator/health'
-Write-Host '  需求平台     http://localhost:8084/actuator/health'
 Write-Host '  Agent 对话   http://localhost:8081/actuator/health'
+Write-Host '  需求平台     http://localhost:8084/actuator/health'
+if (-not $Embedded) {
+    Write-Host '  问答运行时   http://localhost:8082/actuator/health  （A2A: /.well-known/agent-card.json，AG-UI: POST /agui）'
+    Write-Host '  工作流服务   http://localhost:8085/actuator/health  （A2A: /.well-known/agent-card.json）'
+}
 Write-Host '  日志目录     logs/demo-*.log'
 Write-Host '  停止命令     powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1 -Stop'
+Write-Host '  回滚开关     -Embedded 退回三进程与同步 /chat'
 Write-Host '================================================' -ForegroundColor Green
 
 if ($failed.Count -gt 0) {

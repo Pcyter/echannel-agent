@@ -24,11 +24,29 @@ spring:
                 - StripPrefix=2
                 # 去除上游自带的 CORS 头，避免与网关 CORS 叠加成两份导致浏览器判失败
                 - RemoveResponseHeader=Access-Control-Allow-Origin
-                - RemoveResponseHeader=Access-Control-Allow-Credentials
+                - RemoveResponseHeader=Access-Control-Allow-Credentials                
             - id: agent
               uri: http://localhost:8081
               predicates:
                 - Path=/api/agent/**
+              filters:
+                - StripPrefix=2
+                - RemoveResponseHeader=Access-Control-Allow-Origin
+                - RemoveResponseHeader=Access-Control-Allow-Credentials
+            # 双运行时拓扑：Graph 工作流服务（:8085）
+            - id: graph
+              uri: http://localhost:8085
+              predicates:
+                - Path=/api/graph/**
+              filters:
+                - StripPrefix=2
+                - RemoveResponseHeader=Access-Control-Allow-Origin
+                - RemoveResponseHeader=Access-Control-Allow-Credentials
+            # 独立 AgentScope 问答运行时（:8082，A2A / AG-UI 入口）
+            - id: runtime
+              uri: http://localhost:8082
+              predicates:
+                - Path=/api/runtime/**
               filters:
                 - StripPrefix=2
                 - RemoveResponseHeader=Access-Control-Allow-Origin

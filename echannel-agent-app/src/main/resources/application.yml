@@ -72,6 +72,13 @@ agent:
     base-url: ${RDMP_BASE_URL:http://localhost:8084}
     connect-timeout-ms: 1000
     read-timeout-ms: 3000
+  # 运行时拓扑开关：embedded=内嵌（兼容/回滚）；a2a=通过 A2A 调用独立问答运行时（:8082）
+  runtime:
+    mode: embedded
+  a2a:
+    runtime-url: ${A2A_RUNTIME_URL:http://localhost:8082}
+    graph-url: ${A2A_GRAPH_URL:http://localhost:8085}
+    timeout-seconds: 30
 
 logging:
   level:
