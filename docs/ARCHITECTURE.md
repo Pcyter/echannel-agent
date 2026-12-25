@@ -212,3 +212,16 @@ flowchart TB
 - `agent.runtime.mode=embedded|a2a`（默认 `embedded`）：`a2a` 时 app 侧内嵌 `AgentScopeDialogueRuntime` 与三个 rdmp 工具退场，`A2aAgentRuntime` 生效；`scripts/demo-up.ps1 -Embedded` 回退三进程。
 - 启动脚本：`scripts/demo-up.ps1` 默认五进程（8080/8081/8082/8084/8085），覆盖端口占用检查、健康等待、`-Stop` 清理、`-WithWeb -Agui` 前端切换。
 - 验证口径：`mvn clean test` 全绿；`demo-up.ps1 -SkipBuild` 五进程 `/actuator/health` 均 200，双端 AgentCard 200 且 `protocolVersion=1.0`，经网关 AG-UI SSE 收到完整帧序列，`-Stop` 全部退出。
+
+### 9.5 流程视图（只读查看）
+
+把「流程长什么样、这条需求卡在哪一步」从读代码变成看页面，不引入 Spring AI Alibaba Studio（该构件仅发布到 1.0.0.2，2.1.x 线无对应版本，与当前 Spring Boot 4.2.1 + Spring AI 2.1.1 不兼容）。
+
+- 后端只读端点（`echannel-agent-graph`，包 `com.nxch.agent.graph.controller`）：
+  - `GET /api/v1/workflows/debug/diagram?type=mermaid|plantuml` → `data: {type, content}`，内容由 `CompiledGraph.getGraph(GraphRepresentation.Type, title)` 生成；`GraphRepresentation.Type` 仅支持 `MERMAID` / `PLANTUML` 两种文本，不出 PNG。
+  - `GET /api/v1/workflows/debug/trace/{workflowId}` → `data: [{node, next, state}]`，来自 `getStateHistory`，**按时间顺序**返回（框架原生为新→旧，`GraphViewQuery` 内已反转），未知实例返回空数组。
+- 只读约束：`GraphViewQuery` 只调用 `getGraph` / `getStateHistory`，不碰 `invoke` / `updateState` / `withResume`，查看在实现层无法推进流程；回归测试 `GraphViewQueryTest.traceDoesNotAdvanceWorkflow` 固定该约束。
+- 响应口径：统一信封 `{code, message, data, traceId}`（`controller/ApiResponse`），失败码 `1011`（结构图）/`1012`（轨迹），失败信息为可读中文且不含异常类名；`traceId` 优先取 `X-Trace-Id` 透传值。
+- 前端：`views/GraphWorkflowView.vue` 左图右轨迹，点某步看状态快照；Mermaid 以动态 `import()` 懒加载（独立分包，约 300KB），加载失败退化为可复制的原始文本，轨迹查询不受影响；支持 `?view=graph&workflowId=xxx` 深链与「复制链接」。
+- 顶栏约定修订：由「品牌 + 一个文字按钮」改为「品牌 + 至多两个文字按钮」，需求/字典/流程视图三态切换，任一时刻只显示另外两个入口（`App.vue`）。
+- 已知现象：一次「中断后恢复」会产生两条相邻且节点相同的检查点（中断时一条、恢复时一条），轨迹按事实全量呈现，未做去重；如需区分可后续在 UI 标注「中断点恢复」。
