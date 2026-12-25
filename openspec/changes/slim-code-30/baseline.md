@@ -24,7 +24,7 @@
 - 退出码 0，全绿。
 - 首次统计为 41 个报告 / 199 例——其中 5 个报告来自已删除的 p3 任务包（`SupervisorAgentTest` 等），是 `target/` 未清理留下的陈旧 surefire 文件，**不是真实用例**。
 - 更正：执行 `mvn -o -q clean test` 后，真实为 **36 个测试类 / 184 例 / 0 失败 / 0 错误**。后续所有"用例数不得低于基线"的判定以 184 为准。
-- 本次新增：`com.nxch.agent.app.web.AdminControllerTest`（6 例）、`com.nxch.agent.rdmp.RequirementApiContractTest`（8 例）。
+- 本次新增：`com.nxch.agent.app.controller.AdminControllerTest`（6 例）、`com.nxch.agent.rdmp.RequirementApiContractTest`（8 例）。
 
 ## 3. 前端构建（`npm run build`）
 

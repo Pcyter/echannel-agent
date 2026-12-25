@@ -9,11 +9,11 @@
 
 ## 背景
 
-技术设计 §1（方案 C）要求 rdmp 独立启动且"响应包装与 TraceContext 在 rdmp 内自持同构实现，不依赖 app 任何类，避免循环依赖"。现有 `com.nxch.agent.core.guard.TraceContext` 与 `com.nxch.agent.app.web.ApiResponse` 属于 app/core 链路。
+技术设计 §1（方案 C）要求 rdmp 独立启动且"响应包装与 TraceContext 在 rdmp 内自持同构实现，不依赖 app 任何类，避免循环依赖"。现有 `com.nxch.agent.core.guard.TraceContext` 与 `com.nxch.agent.app.controller.ApiResponse` 属于 app/core 链路。
 
 ## 决策
 
-在 `com.nxch.agent.rdmp.web` / `com.nxch.agent.rdmp.trace` 包内新写同构实现（ApiResponse record、TraceContext ThreadLocal、TraceIdFilter），字段语义与 app 侧一致（`{code,message,data,traceId}`、`X-Trace-Id`/`X-User-Id`），代码不共享、依赖不引用。
+在 `com.nxch.agent.rdmp.controller` / `com.nxch.agent.rdmp.trace` 包内新写同构实现（ApiResponse record、TraceContext ThreadLocal、TraceIdFilter），字段语义与 app 侧一致（`{code,message,data,traceId}`、`X-Trace-Id`/`X-User-Id`），代码不共享、依赖不引用。
 
 ## 理由
 
