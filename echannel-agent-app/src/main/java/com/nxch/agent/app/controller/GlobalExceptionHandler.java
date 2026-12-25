@@ -1,4 +1,4 @@
-package com.nxch.agent.app.web;
+package com.nxch.agent.app.controller;
 
 import com.nxch.agent.app.dialogue.UserFacingText;
 import com.nxch.agent.core.conversation.ConversationNotFoundException;

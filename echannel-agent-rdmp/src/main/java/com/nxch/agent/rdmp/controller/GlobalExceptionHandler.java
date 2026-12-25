@@ -1,4 +1,4 @@
-package com.nxch.agent.rdmp.web;
+package com.nxch.agent.rdmp.controller;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;

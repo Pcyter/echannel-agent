@@ -1,4 +1,4 @@
-package com.nxch.agent.graph.web;
+package com.nxch.agent.graph.controller;
 
 import com.nxch.agent.graph.workflow.ApprovalDecision;
 import com.nxch.agent.graph.workflow.ApprovalWorkflowService;

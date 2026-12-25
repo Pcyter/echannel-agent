@@ -1,4 +1,4 @@
-package com.nxch.agent.app.web;
+package com.nxch.agent.app.controller;
 
 import com.nxch.agent.core.conversation.AssistantSnapshot;
 import com.nxch.agent.core.conversation.ConversationHistoryStore;

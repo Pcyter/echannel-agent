@@ -1,15 +1,15 @@
-package com.nxch.agent.rdmp.web;
+package com.nxch.agent.rdmp.controller;
 
 import com.mybatisflex.core.paginate.Page;
 import com.nxch.agent.rdmp.entity.ReqRequirement;
 import com.nxch.agent.rdmp.entity.SysDictItem;
 import com.nxch.agent.rdmp.service.RequirementService;
-import com.nxch.agent.rdmp.web.RequirementDtos.CreateRequirementRequest;
-import com.nxch.agent.rdmp.web.RequirementDtos.PageResult;
-import com.nxch.agent.rdmp.web.RequirementDtos.RequirementDetail;
-import com.nxch.agent.rdmp.web.RequirementDtos.RequirementView;
-import com.nxch.agent.rdmp.web.RequirementDtos.TransitionRequest;
-import com.nxch.agent.rdmp.web.RequirementDtos.UpdateRequirementRequest;
+import com.nxch.agent.rdmp.controller.RequirementDtos.CreateRequirementRequest;
+import com.nxch.agent.rdmp.controller.RequirementDtos.PageResult;
+import com.nxch.agent.rdmp.controller.RequirementDtos.RequirementDetail;
+import com.nxch.agent.rdmp.controller.RequirementDtos.RequirementView;
+import com.nxch.agent.rdmp.controller.RequirementDtos.TransitionRequest;
+import com.nxch.agent.rdmp.controller.RequirementDtos.UpdateRequirementRequest;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;

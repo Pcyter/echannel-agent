@@ -1,4 +1,4 @@
-package com.nxch.agent.rdmp.web;
+package com.nxch.agent.rdmp.controller;
 
 import com.nxch.agent.rdmp.entity.SysDictItem;
 import com.nxch.agent.rdmp.entity.SysDictType;

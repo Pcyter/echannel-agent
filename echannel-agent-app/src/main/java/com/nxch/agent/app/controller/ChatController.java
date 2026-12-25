@@ -1,4 +1,4 @@
-package com.nxch.agent.app.web;
+package com.nxch.agent.app.controller;
 
 import com.nxch.agent.app.config.AgentProperties;
 import com.nxch.agent.app.config.TraceIdFilter;

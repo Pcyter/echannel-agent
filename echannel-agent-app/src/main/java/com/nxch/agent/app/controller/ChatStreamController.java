@@ -1,11 +1,10 @@
-package com.nxch.agent.app.web;
+package com.nxch.agent.app.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nxch.agent.app.config.AgentProperties;
 import com.nxch.agent.app.config.TraceIdFilter;
 import com.nxch.agent.app.dialogue.UserFacingText;
 import com.nxch.agent.core.guard.TraceContext;
-import com.nxch.agent.core.runtime.ThinkingEvent;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;

@@ -1,7 +1,7 @@
 package com.nxch.agent.rdmp;
 
 import com.nxch.agent.rdmp.service.BizException;
-import com.nxch.agent.rdmp.web.GlobalExceptionHandler;
+import com.nxch.agent.rdmp.controller.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
