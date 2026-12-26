@@ -59,6 +59,8 @@ class RateLimitLogTest {
         return appender;
     }
 
+    // 例外说明（add-gateway-observability）：按 logger 名取 logback 具体类型挂 ListAppender，
+    // @Slf4j 生成的 SLF4J 门面无法 addAppender，故此处保留 LoggerFactory。
     private static Logger logger(Class<?> type) {
         return (Logger) LoggerFactory.getLogger(type);
     }

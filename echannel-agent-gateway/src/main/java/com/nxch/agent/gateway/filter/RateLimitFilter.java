@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -67,6 +68,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private TokenBucket bucket;
     private ScheduledExecutorService flusher;
 
+    /**
+     * 生产构造器。类里有两个构造器，Spring 无法自动选，故显式标注注入点。
+     */
+    @Autowired
     public RateLimitFilter(GatewayProps props) {
         this(props, () -> System.currentTimeMillis() / 1000L, true);
     }

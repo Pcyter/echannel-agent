@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.gateway.server.mvc.config.GatewayMvcProperties;
 import org.springframework.cloud.gateway.server.mvc.config.PredicateProperties;
 import org.springframework.cloud.gateway.server.mvc.config.RouteProperties;
@@ -30,6 +31,8 @@ public class GatewayRouteResolver {
 
     private final List<Mapping> mappings;
 
+    /** 生产构造器：类里另有私有构造器供 {@link #of(Map)} 使用，故显式标注注入点。 */
+    @Autowired
     public GatewayRouteResolver(GatewayMvcProperties properties) {
         this(toMappings(properties));
     }

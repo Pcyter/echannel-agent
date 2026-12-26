@@ -29,8 +29,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *
  * <p>流式/异步请求（SSE）在 {@code chain} 返回时只代表"已建立上游响应"，
  * {@code costMs} 是首段耗时而非流全程；此时 {@code stream=true} 明确标注，
- * 不要把它当成流结束的证据。若 {@code chain} 抛异常，容器随后才写 500，
- * 本条日志可能仍记 200——异常本身有堆栈，排障以堆栈为准。</p>
+ * 不要把它当成流结束的证据。若 {@code chain} 抛异常（如上游不可达），容器会在异常
+ * 离开过滤器之后才把响应改写成 500，此时 {@code response.getStatus()} 仍是 200，
+ * 故本类按"异常即 500"记 {@code status=500}/ERROR，与客户端实际看到的码一致。</p>
  */
 @Slf4j
 @Component
@@ -39,6 +40,7 @@ public class RouteLogFilter extends OncePerRequestFilter {
 
     static final String API_PREFIX = "/api/";
     private static final int NOT_FOUND = 404;
+    private static final int SERVER_ERROR = 500;
 
     private final GatewayRouteResolver routeResolver;
 
@@ -54,10 +56,14 @@ public class RouteLogFilter extends OncePerRequestFilter {
             return;
         }
         long startNanos = System.nanoTime();
+        Throwable failure = null;
         try {
             chain.doFilter(request, response);
+        } catch (Throwable t) {
+            failure = t;
+            throw t;
         } finally {
-            logRoute(request, response, startNanos);
+            logRoute(request, response, startNanos, failure);
         }
     }
 
@@ -68,10 +74,12 @@ public class RouteLogFilter extends OncePerRequestFilter {
                 && request.getRequestURI().startsWith(API_PREFIX);
     }
 
-    private void logRoute(HttpServletRequest request, HttpServletResponse response, long startNanos) {
+    private void logRoute(HttpServletRequest request, HttpServletResponse response, long startNanos,
+                          Throwable failure) {
         String method = request.getMethod();
         String path = request.getRequestURI();
-        int status = response.getStatus();
+        // 异常尚未被容器改写成 500 时先按 500 记，保证日志级别与客户端看到的码一致
+        int status = failure != null ? SERVER_ERROR : response.getStatus();
         long costMs = Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000L);
 
         RouteMatch match = routeResolver.resolve(path);

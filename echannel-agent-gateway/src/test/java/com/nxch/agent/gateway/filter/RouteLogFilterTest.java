@@ -45,6 +45,8 @@ class RouteLogFilterTest {
         logger().detachAppender(appender);
     }
 
+    // 例外说明（add-gateway-observability）：断言日志内容需 logback 具体 Logger 挂 ListAppender，
+    // @Slf4j 生成的 SLF4J 门面无法 addAppender，故此处保留 LoggerFactory。
     private static Logger logger() {
         return (Logger) LoggerFactory.getLogger(RouteLogFilter.class);
     }
@@ -56,6 +58,32 @@ class RouteLogFilterTest {
         filter.doFilter(request, response,
                 (req, res) -> ((HttpServletResponse) res).setStatus(status));
         return response;
+    }
+
+    @Test
+    void chainFailureIsLoggedAsServerError() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/graph/api/v1/workflows");
+        request.setRequestURI("/api/graph/api/v1/workflows");
+        Map<String, RouteMatch> routes = new LinkedHashMap<>();
+        routes.put("/api/graph/**", new RouteMatch("graph", "http://localhost:8085"));
+        RouteLogFilter failingFilter = new RouteLogFilter(GatewayRouteResolver.of(routes));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        // 模拟上游不可达：chain 抛异常，容器此时还没把状态改成 500（仍是默认 200）
+        try {
+            failingFilter.doFilter(request, response, (req, res) -> {
+                throw new IllegalStateException("Connection refused");
+            });
+        } catch (IllegalStateException expected) {
+            // 异常必须继续上抛，日志只是旁路
+        }
+
+        assertEquals(1, appender.list.size());
+        ILoggingEvent event = appender.list.get(0);
+        assertEquals(Level.ERROR, event.getLevel(), "上游异常必须记 ERROR");
+        String message = event.getFormattedMessage();
+        assertTrue(message.contains("route=graph"), message);
+        assertTrue(message.contains("status=500"), "异常未被容器改写前也要按 500 记，实际: " + message);
     }
 
     @Test
