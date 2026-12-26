@@ -21,7 +21,11 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 字典接口（O01-O05，H01-H05）。
+ * 字典接口（O01–O05，前缀 {@code /api/v1/dicts}）。
+ *
+ * <p>依赖 {@link DictService} 管理字典类型与字典项；读操作只返回启用中的项（{@code sort} 升序），
+ * 写操作由服务层校验编码唯一、单类型 200 上限、引用完整性与乐观锁，并记录业务事件日志，
+ * 本类不重复打点。业务失败映射为 1001/1005/1006/1009/1010。</p>
  */
 @RestController
 @RequestMapping("/api/v1/dicts")
@@ -70,19 +74,29 @@ public class DictController {
             @Size(max = 512) String remark) {
     }
 
-    /** O01 字典类型列表 */
+    /**
+     * O01 GET {@code /api/v1/dicts/types}：列出全部字典类型。
+     * 只读，无前置条件；返回 {@code code=0} 与类型视图列表。
+     */
     @GetMapping("/types")
     public ApiResponse<List<DictTypeView>> types() {
         return ApiResponse.ok(dictService.listTypes().stream().map(DictTypeView::from).toList());
     }
 
-    /** O02 查询字典项（启用，sort 升序） */
+    /**
+     * O02 GET {@code /api/v1/dicts/{type}/items}：查询指定类型的启用字典项（{@code sort} 升序）。
+     * 只读；类型不存在返回 1001，存在但无启用项返回 {@code code=0} 与空列表。
+     */
     @GetMapping("/{type}/items")
     public ApiResponse<List<DictItemView>> items(@PathVariable String type) {
         return ApiResponse.ok(dictService.listItems(type).stream().map(DictItemView::from).toList());
     }
 
-    /** O03 新增字典项（code 唯一 1010 / 200 上限） */
+    /**
+     * O03 POST {@code /api/v1/dicts/items}：新增字典项。
+     * 前置条件：类型存在、{@code itemCode} 同类型唯一且符合字母数字/中划线/下划线格式、该类型项数未达 200。
+     * 写操作，返回 {@code code=0} 与新字典项；类型不存在 1001、编码重复 1010、达上限 1006。
+     */
     @PostMapping("/items")
     public ApiResponse<DictItemView> create(@Valid @RequestBody CreateItemRequest req) {
         SysDictItem i = dictService.createItem(req.dictType(), req.itemCode(), req.itemLabel(),
@@ -90,7 +104,11 @@ public class DictController {
         return ApiResponse.ok(DictItemView.from(i));
     }
 
-    /** O04 编辑字典项（code 不可改，乐观锁 1005） */
+    /**
+     * O04 PUT {@code /api/v1/dicts/items/{id}}：编辑字典项标签、排序、颜色、状态与备注。
+     * 前置条件：请求体含当前 {@code version}；{@code itemCode} 稳定不可改（BR-13/H04）。
+     * 写操作，返回 {@code code=0} 与更新后的字典项；不存在 1001、乐观锁冲突 1005。
+     */
     @PutMapping("/items/{id}")
     public ApiResponse<DictItemView> update(@PathVariable long id, @Valid @RequestBody UpdateItemRequest req) {
         SysDictItem i = dictService.updateItem(id, req.version(), req.itemLabel(), req.sort(),
@@ -98,7 +116,11 @@ public class DictController {
         return ApiResponse.ok(DictItemView.from(i));
     }
 
-    /** O05 删除字典项（被引用 1009） */
+    /**
+     * O05 DELETE {@code /api/v1/dicts/items/{id}}：物理删除字典项。
+     * 前置条件：该项未被业务数据或历史引用；被引用时须改为停用而非删除。
+     * 写操作，返回 {@code code=0}；不存在 1001、已被引用 1009。
+     */
     @DeleteMapping("/items/{id}")
     public ApiResponse<Void> delete(@PathVariable long id) {
         dictService.deleteItem(id);
