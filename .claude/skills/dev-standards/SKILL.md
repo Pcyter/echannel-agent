@@ -3,17 +3,19 @@ name: dev-standards
 description: echannel-agent 团队开发规约 v1.0。以《阿里巴巴 Java 开发手册》为基线，叠加本项目 AI 工程铁律（模块依赖、守门、工具授权、traceId、信封、数据层、配置、前端与验收）。写代码、改代码、代码评审、code review、CR、生成 tasks 时读取。适用模块：echannel-agent-core/model/tools/app/runtime/graph/rdmp/gateway/config 与 echannel-agent-web。
 license: MIT
 metadata:
-  version: "1.0.2"
+  version: "1.0.4"
   effective: "2026-12-26"
   owner: "架构组"
 ---
 
-# echannel-agent 开发规约 v1.0.2
+# echannel-agent 开发规约 v1.0.4
 
-**版本**：v1.0.2 | **生效日期**：2026-12-26 | **维护人**：架构组
+**版本**：v1.0.4 | **生效日期**：2026-12-26 | **维护人**：架构组
 
 **变更日志**
 
+- v1.0.4 (2026-12-26)：新增 `## 技术选型边界（本项目不做的事）`（B1–B8）：服务调用、配置、事务、数据库、调度、JSON、序列化、缓存八项"不做 X、做 Y（出处）"，用来回答"为什么规范里没有某条要求"。触发原因：原来的取舍说明夹带外部项目名与版本，易被误当成依据；现全部改写为本项目第一人称陈述。来源变更：`openspec/changes/add-tech-boundaries`。
+- v1.0.3 (2026-12-26)：日志声明口径收敛为【强制】统一 `@Slf4j`（A6-4），禁 `LoggerFactory` 手写声明；存量 26 处按"改动到就迁移"过渡；删除 `P8` 里重复且强度不同的【推荐】"统一使用 `@Slf4j`"，日志声明只由 A6-4 定义。触发原因：同一文档存在"新代码优先"与"统一使用"两套口径，评审无法判定。来源变更：`openspec/changes/unify-slf4j-standards`。
 - v1.0.2 (2026-12-26)：Lombok 依赖落到父 pom（`lombok.version=1.18.46`、`dependencyManagement` 声明 version+provided、`<dependencies>` 全模块继承，`spring-boot-maven-plugin` 配 `excludes` 防止 repackage 打进 `BOOT-INF/lib`）；差异说明里"本项目未引入该依赖"的表述改为"依赖已统一声明"。来源变更：`openspec/changes/add-lombok-dependency`。
 - v1.0.1 (2026-12-26)：按团队决定保留 Lombok——A2-1/A2-2 改为"`record` 与 Lombok 分工"，Lombok 由禁用改为允许并加三条硬约束；A6 日志声明改为新代码优先 `@Slf4j`、存量不强制改造；差异说明中 Lombok 由"删除"移入"保留"。触发原因：Lombok 属团队熟悉写法，禁用的依据只是"当前 0 处引用"这一现状，不是技术结论。
 - v1.0.0 (2026-12-26)：首版。A 段取《阿里巴巴 Java 开发手册》适用项；P 段为本项目铁律（依赖方向、模型守门、工具授权、链路与信封、rdmp 数据层、配置密钥、前端与验收）。来源变更：`openspec/changes/add-dev-standards`。
@@ -93,11 +95,19 @@ metadata:
 - 【强制】A6-1 禁吞异常：`catch` 块必须处理、转换抛出（保留 cause）或降级并注释说明；禁空 catch。禁用异常做流程控制（不得以 throw 代替条件判断与返回值）。
 - 【强制】A6-2 业务失败抛 `BizException(code, msg)`，由各服务 `GlobalExceptionHandler` 转 `ApiResponse`；Controller 禁 try-catch 后自拼错误响应。出处：`rdmp/service/BizException`、`rdmp/controller/GlobalExceptionHandler`。
 - 【强制】A6-3 日志用占位符 `{}`，禁字符串拼接；`log.error` 必须把异常对象作为最后一个参数。
-- 【强制】A6-4 禁 `System.out`、`printStackTrace`；统一 SLF4J + `config/logback-common.xml`。新代码日志声明优先 `@Slf4j`；存量 `LoggerFactory.getLogger(X.class)` 不强制改造，不为风格统一另开改写。
+- 【强制】A6-4 日志声明统一 `@Slf4j`（Lombok 已由父 pom 提供，1.18.46 / provided），禁 `LoggerFactory.getLogger(X.class)` 手写声明；存量 26 处不单开改写任务，**改动该文件时一并迁移**。禁 `System.out`、`printStackTrace`；统一 SLF4J + `config/logback-common.xml`。
 - 【强制】A6-5 日志与审计禁出现：提示词全文、请求/响应正文、密钥/令牌、手机号等个人信息原文；脱敏走 `%mask`（`MaskingMessageConverter`），需要定位字段只记字段名、长度、哈希。
 - 【强制】A6-6 `try-with-resources` 或 `finally` 关闭资源；禁在 `finally` 中 return 或再抛异常覆盖原异常。
 - 【推荐】A6-7 级别口径：预期内失败（参数校验、鉴权拒绝、降级）用 `WARN`，系统故障用 `ERROR`，明细用 `DEBUG`（生产默认不输出）。
 
+### NPE 防御（阿里手册重点）
+
+- 【强制】返回类型为集合/Map 时返回空集合，不返回 null。
+- 【强制】远程调用/反序列化/数据库查询结果使用前判空。
+- 【强制】集合元素中的对象字段 NPE：`list.stream().map(x -> x.getY())` 前确认 x 与 y 的空语义。
+- 【推荐】链式取值用 `Optional`；数据库可能为 null 的列对应包装类型并判空。
+
+---
 ## P 段｜本项目铁律
 
 ### P1 模块与依赖
@@ -156,13 +166,26 @@ metadata:
 - 【强制】P7-5 有任务卡时 `python .ai-collab/gates/run_all.py <task-id>` 全绿才可宣称完成；门禁 FAIL 不得报完成，WARN 必须解释。
 - 【推荐】P7-6 OpenSpec 变更按 `explore → propose → apply → archive → sync-specs` 推进；归档前先把增量规格同步进主规格，再移动目录。
 
-## 与 echannel-cloud 规约的差异
 
-迁移自同集团 `echannel-cloud` 的 dev-standards v2.0，按技术栈体检后取舍：
+### P8 Lombok 与序列化规范
 
-- **保留**：命名、禁魔法值、`BigDecimal(String)`、包装类 `equals`、集合视图与遍历、`StringBuilder`、日志占位符与传异常对象、NPE 防御、`switch` `default`、卫语句、**Lombok**（继承类禁 `@Data`、`@EqualsAndHashCode(callSuper = true)`、`@Slf4j`；见 A2-2。依赖已在父 pom 统一声明 1.18.46、scope=provided，可直接使用；不主动给全仓存量类批量加注解）。
-- **改写**：`R<T>`/`PageResult` → `ApiResponse` record 与 0/1001–1012；`@Slf4j` → 新代码优先、存量 `LoggerFactory` 不迁移；缓存条款 → 会话/历史 Redis key 与 TTL；MQ 幂等 → 写工具与 A2A 重试幂等。
-- **删除（本项目无对应物，勿补回）**：`serialVersionUID` 作为所有 DTO 的强制项（不可变契约用 `record`，无此字段；仅 Lombok 可序列化类适用）、Feign 契约与版本管理（服务间走 A2A）、Nacos 配置优先级（配置在 `echannel-agent-config`）、XXL-JOB 调度、Seata TCC/Saga、500 万分库分表、Fastjson/Gson 禁令（本项目统一 Jackson 2.21.8，不新增 JSON 库）。
+- 【强制】`@EqualsAndHashCode` 在继承场景下必须显式设置 `callSuper = true`，否则子类比较将忽略父类字段。
+- 【强制】禁止在继承类上使用 `@Data`（`@Data` 生成的 `equals`/`hashCode` 不包含父类字段），改用 `@Getter` + `@Setter` + 自定义 `equals`/`hashCode`。
+- 【强制】项目统一使用 **Jackson** 作为 JSON 序列化库，**禁止**引入 Fastjson / Gson（存量迁移除外）。
+- 【强制】日期字段统一序列化格式为 **ISO-8601**：`yyyy-MM-dd'T'HH:mm:ss.SSSZ`（通过 `@JsonFormat` 或全局配置）。
+
+## 技术选型边界（本项目不做的事）
+
+本节回答"为什么规范里没有某条要求"。每条写"不做 X、做 Y（出处）"；新增此类能力时**先改本节并升版，再补条款**，不允许悄悄加依赖。
+
+- 【强制】B1 服务间调用只用 A2A（JSON-RPC 1.0）与 MCP：不引入注册中心、服务发现与第二套 RPC/声明式客户端框架。服务地址一律写进配置或环境变量（`rdmp.base-url: ${RDMP_BASE_URL:...}`、`agent.a2a.runtime-url`），调用超时口径见 P4-5。
+- 【强制】B2 配置只来自 `echannel-agent-config` 的 yml 与环境变量占位（如 `datasource.yml` 的 `${RDMP_DB_URL:...}`）：不引入配置中心与动态推送，改配置即重新发布；注入口径见 P6-1。
+- 【强制】B3 不做分布式事务，不引入 TCC/Saga 框架：跨服务一致性靠状态机 + 幂等键（P5-5），失败可见、可重放。
+- 【强制】B4 单库单表：只有 `echannel-agent-rdmp` 连一套 MySQL（库名 `rdmpdb`，MyBatis-Flex），不做分库分表与读写分离；分页、索引与 SQL 约束见 P5。
+- 【强制】B5 定时任务用进程内调度（`ScheduledExecutorService` 或 Spring 调度，现有实例见 `ChatStreamController`），不引入分布式调度平台；多实例部署时任务必须可重复执行或自行加锁去重。
+- 【强制】B6 JSON 只用 Jackson（2.21.8，与 Boot BOM 对齐）：不新增 Fastjson、Gson 等第二个 JSON 库（与 P8 一致）。
+- 【强制】B7 不对所有 DTO 强制 `serialVersionUID`：不可变契约用 `record`，本就没有该字段；只有走 RPC/Redis JSON 的 Lombok 可序列化类必须显式声明（A2-2③）。
+- 【推荐】B8 缓存只用 Redis（会话、历史、去重计数），不引入本地缓存框架；key 命名与 TTL 由各能力规格定义，禁永久 key。
 
 ## 维护
 
