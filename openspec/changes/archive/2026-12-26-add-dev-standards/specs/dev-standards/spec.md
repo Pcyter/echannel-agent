@@ -78,8 +78,8 @@
 
 #### Scenario: 文件不被忽略
 
-- **WHEN** 在仓库根执行 `git check-ignore -v .claude/skills/dev-standards/SKILL.md`
-- **THEN** 命令无输出（未被忽略），`git status` 可见该文件为新增待提交
+- **WHEN** 在仓库根执行 `git check-ignore -q .claude/skills/dev-standards/SKILL.md`
+- **THEN** 命令退出码为 1（未被忽略），且 `git status` 可见该文件为新增或已跟踪
 
 ### Requirement: 版本、生效日期与变更日志
 
