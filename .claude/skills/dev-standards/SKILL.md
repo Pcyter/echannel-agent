@@ -1,0 +1,171 @@
+---
+name: dev-standards
+description: echannel-agent 团队开发规约 v1.0。以《阿里巴巴 Java 开发手册》为基线，叠加本项目 AI 工程铁律（模块依赖、守门、工具授权、traceId、信封、数据层、配置、前端与验收）。写代码、改代码、代码评审、code review、CR、生成 tasks 时读取。适用模块：echannel-agent-core/model/tools/app/runtime/graph/rdmp/gateway/config 与 echannel-agent-web。
+license: MIT
+metadata:
+  version: "1.0.0"
+  effective: "2026-12-26"
+  owner: "架构组"
+---
+
+# echannel-agent 开发规约 v1.0.0
+
+**版本**：v1.0.0 | **生效日期**：2026-12-26 | **维护人**：架构组
+
+**变更日志**
+
+- v1.0.0 (2026-12-26)：首版。A 段取《阿里巴巴 Java 开发手册》适用项；P 段为本项目铁律（依赖方向、模型守门、工具授权、链路与信封、rdmp 数据层、配置密钥、前端与验收）。来源变更：`openspec/changes/add-dev-standards`。
+
+## 怎么用
+
+- **【强制】** 违反即缺陷，评审阻断，必须改。
+- **【推荐】** 应当遵循；偏离需在 PR 描述或任务卡写理由。
+- **【参考】** 鼓励采用，不作评审依据。
+
+引用单位是条款号：`A<章>-<序>` 为阿里基线，`P<域>-<序>` 为本项目铁律。评审输出固定三段：阻断项（违反【强制】）/ 建议项（违反【推荐】【参考】）/ 项目约定项（`P` 段偏离），每条带 `文件:行号` + 条款号 + 修复方向；无违规就写"无阻断项"，不得虚构。
+
+## 红线速查（8 条，先看这里）
+
+| # | 红线 | 条款 |
+| --- | --- | --- |
+| 1 | 模型调用绕开 `GuardedModelGateway` | P2-1 |
+| 2 | 业务类注入 raw 通道 | P2-1 |
+| 3 | 信任客户端自报身份（`X-User-Id`、body 里的 `decidedBy`） | P3-4 |
+| 4 | `System.out` / `printStackTrace` | A6-4 |
+| 5 | 吞异常（catch 后无处理或仅打日志继续） | A6-1 |
+| 6 | 日志/审计打出提示词、请求正文、密钥 | A6-5 |
+| 7 | `${}` 拼 SQL 或用户输入 | P5-1 |
+| 8 | 直接改生产配置、硬编码口令、提交 `.env.local` | P6-1、P6-2 |
+
+## 术语表
+
+| 术语 | 说明 |
+| --- | --- |
+| `ApiResponse` | 统一响应信封 record：`{code, message, data, traceId}`，`app`/`graph`/`rdmp` 各一份，字段与码值口径必须一致 |
+| raw 通道 | `RawModelGateway` 的实现（Mock/各厂商），只在 `GuardedModelGateway` 内部使用 |
+| 守门 | 分级（L1/L2）+ 脱敏 + 审计 + 放行决策这一整条链路 |
+| MCP 写工具 | `rdmp_requirement_write_opinion`、`rdmp_requirement_persist` 等有副作用的工具 |
+| A2A / AG-UI | 服务间 JSON-RPC 1.0 协作协议 / 前端流式事件协议 |
+| `traceId` | 请求链路标识，网关生成、服务透传、日志 `[%X{traceId}]` 输出 |
+| `TableDef` | MyBatis-Flex 生成的表定义类（`entity/table/*TableDef`），用于类型安全查询 |
+
+## A 段｜阿里基线（只留本项目适用项）
+
+### A1 命名与常量
+
+- 【强制】A1-1 类 `UpperCamelCase`、方法/变量 `lowerCamelCase`、常量 `UPPER_SNAKE`、包全小写；禁 `a`、`b`、`temp1` 这类缩写，望文知义优先于简短。
+- 【强制】A1-2 禁魔法值：出现在代码里的固定值必须提为常量或枚举（状态、动作、错误码、字典编码尤其如此）。
+- 【推荐】A1-3 后缀固定：`Controller`/`Service`/`Mapper`/`Entity`/`Dtos`(record 集合)/`Exception`；新增文件放进对应 layer 包（`controller`/`service`/`entity`/`mapper`/`config`），不新建"杂项"包。
+
+### A2 POJO 与取值
+
+- 【强制】A2-1 传输对象优先 `record`（不可变、字段即契约，如 `controller/ApiResponse`、`*Dtos`）；确需可变再用普通类手写 getter/setter。
+- 【强制】A2-2 禁引入 Lombok（`@Data`/`@Builder`/`@Slf4j` 等，全仓 `import lombok` 实测 0 处）；日志用 `LoggerFactory.getLogger(X.class)`。
+- 【强制】A2-3 `BigDecimal` 必须用 `BigDecimal(String)` 构造，禁 `new BigDecimal(double)`；金额、费率、比例禁 `double`/`float` 比较，用 `compareTo`。
+- 【强制】A2-4 可空数值/布尔字段用包装类型（`Integer`/`Long`/`Boolean`），`null` 与 `0` 语义不同；包装类比较一律 `equals`/`Objects.equals`，禁 `==`。
+- 【强制】A2-5 `Map`/`Set` 的 key 为自定义对象时必须重写 `hashCode`/`equals`（用 `record` 自动满足，用普通类手写）。
+
+### A3 集合与字符串
+
+- 【强制】A3-1 `Arrays.asList` 返回定长视图、`subList` 返回原列表视图：禁对其 `add/remove`，禁强转 `ArrayList`；要可变用 `new ArrayList<>(...)`。
+- 【强制】A3-2 遍历中修改集合用 `Iterator#remove` 或 `removeIf`；禁在 foreach 体内增删。
+- 【强制】A3-3 循环内拼接字符串用 `StringBuilder`（固定元素数用 `String.join`）；禁 `+=` 累积。
+- 【强制】A3-4 判断相等把确定值放前面（`"Y".equals(flag)`、`Objects.equals(a, b)`），避免 NPE。
+- 【推荐】A3-5 返回集合宁可空集合（`List.of()`/`Collections.emptyList()`）也不返回 `null`。
+
+### A4 并发
+
+- 【强制】A4-1 并发任务用 `ThreadPoolExecutor` 显式指定核心数、队列、拒绝策略与业务化线程名；禁 `newFixedThreadPool`/`newCachedThreadPool`/`newSingleThreadExecutor`（无界队列 OOM 风险）。单线程定时器可用工厂方法，但必须自带命名守护线程工厂（现行例：`ChatStreamController` 的 SSE 心跳）。
+- 【强制】A4-2 `ThreadLocal` 必须在 `finally` 中 `remove()`（范例：`TraceContext` 与各服务 `TraceIdFilter` 的清理）；异步/线程池场景必须先复制上下文再清理。
+- 【强制】A4-3 时间统一 `java.time`（`LocalDate`/`Instant`/`DateTimeFormatter`），禁共享 `SimpleDateFormat` 实例。
+- 【强制】A4-4 `app`/`runtime`/`graph` 已开虚拟线程（`spring.threads.virtual.enabled=true`）：不得依赖"线程常驻/线程复用"做缓存、计数或身份传递。
+- 【推荐】A4-5 锁对象不用包装类型或字符串常量（`Boolean`/`Integer`/`"lock"`），用专用 `private static final Object`。
+
+### A5 控制语句
+
+- 【强制】A5-1 `switch` 必须有 `default`；传统 `case` 不省略 `break`（JDK 14+ arrow 形式除外）。
+- 【强制】A5-2 嵌套超过 3 层 `if-else`（按同一方法内缩进层级计）必须改卫语句、策略或提前返回。
+
+### A6 异常与日志
+
+- 【强制】A6-1 禁吞异常：`catch` 块必须处理、转换抛出（保留 cause）或降级并注释说明；禁空 catch。禁用异常做流程控制（不得以 throw 代替条件判断与返回值）。
+- 【强制】A6-2 业务失败抛 `BizException(code, msg)`，由各服务 `GlobalExceptionHandler` 转 `ApiResponse`；Controller 禁 try-catch 后自拼错误响应。出处：`rdmp/service/BizException`、`rdmp/controller/GlobalExceptionHandler`。
+- 【强制】A6-3 日志用占位符 `{}`，禁字符串拼接；`log.error` 必须把异常对象作为最后一个参数。
+- 【强制】A6-4 禁 `System.out`、`printStackTrace`；统一 SLF4J + `config/logback-common.xml`。
+- 【强制】A6-5 日志与审计禁出现：提示词全文、请求/响应正文、密钥/令牌、手机号等个人信息原文；脱敏走 `%mask`（`MaskingMessageConverter`），需要定位字段只记字段名、长度、哈希。
+- 【强制】A6-6 `try-with-resources` 或 `finally` 关闭资源；禁在 `finally` 中 return 或再抛异常覆盖原异常。
+- 【推荐】A6-7 级别口径：预期内失败（参数校验、鉴权拒绝、降级）用 `WARN`，系统故障用 `ERROR`，明细用 `DEBUG`（生产默认不输出）。
+
+## P 段｜本项目铁律
+
+### P1 模块与依赖
+
+- 【强制】P1-1 依赖方向固定：`app → runtime → {model, tools} → core`、`graph → core`；禁反向依赖与循环依赖。出处：`ARCHITECTURE.md` §9.1 与各模块 `pom.xml`。
+- 【强制】P1-2 `core` 零业务：不放业务错误码语义、不放业务配置、不依赖任何上层模块与 Web 容器。
+- 【强制】P1-3 `config` 只放公共配置与 `logback-common.xml`；服务私有配置回各自 `application.yml`。
+- 【强制】P1-4 `rdmp` 保持独立（不依赖 `core`/`model`/`tools`）；需要对话能力时由 `runtime`/`graph` 经 HTTP/MCP 接入。
+- 【推荐】P1-5 端口与模块对应关系（8080 网关 / 8081 app / 8082 runtime / 8084 rdmp / 8085 graph）改动必须同步 `ARCHITECTURE.md` 与启动脚本。
+
+### P2 模型与守门
+
+- 【强制】P2-1 模型调用只经 `GuardedModelGateway`（`@Primary`，`ModelGatewayConfig` 装配）；禁把 `RawModelGateway` 注入任何业务类。违规特征：`app`/`runtime` 主代码出现 `RawModelGateway` 字段。
+- 【强制】P2-2 禁绕过分级/脱敏/审计：L2 命中即拒、不做部分放行；脱敏器不得为"方便调试"关闭；审计只记哈希与元数据。
+- 【强制】P2-3 新增通道必须：实现 `RawModelGateway`、用 `@ConditionalOnProperty` 开关、补齐超时/空响应/非 2xx 三类处理，且不得标 `@Primary`。出处：`ARCHITECTURE.md` §6 扩展点。
+- 【强制】P2-4 模型客户端必须显式配置连接与读取超时；禁裸 `RestClient.builder().build()`（`ARCHITECTURE.md` §4 已知问题 3）。
+- 【推荐】P2-5 通道层只做协议适配，不在通道里写业务分支或降级策略（降级在 `GuardedModelGateway` 或调用方）。
+
+### P3 工具与身份授权
+
+- 【强制】P3-1 工具名必须 snake_case 且全局唯一；重复注册即启动失败。出处：`core` `ToolRegistry` 以 `[a-z][a-z0-9_]*` 校验并拒绝重复（实测）。
+- 【强制】P3-2 未注册工具调用必须抛异常（默认拒绝）；禁 catch 后静默降级为"不执行工具"。
+- 【强制】P3-3 MCP 写工具必须校验 `X-User-Id`、`X-Trace-Id`、`X-Allowed-Tools`，缺一即拒；调用侧（`NodeToolPermissions` 最小绑定）与被调侧（`McpToolAuthorization`）双侧都校验。
+- 【强制】P3-4 身份只认网关注入的头；禁用请求体里的 `decidedBy`/`operator` 做鉴权（`ARCHITECTURE.md` §4 已知问题 1 即此缺陷）。
+- 【推荐】P3-5 工具只读优先；写工具必须能说出幂等键（业务唯一键或 `workflowId`），A2A 重试不得重复落库。
+
+### P4 链路与响应契约
+
+- 【强制】P4-1 `X-Trace-Id` 全链透传：网关生成/透传 → 服务写入 `TraceContext` → 出站调用与响应头回写，日志按 `[%X{traceId}]` 输出；禁自造第二套链路标识。
+- 【强制】P4-2 响应信封固定 `{code, message, data, traceId}`；`0` 成功，业务码 `1001–1012`（1001–1010 业务、1011/1012 流程视图）。语义归对应能力规格，禁各服务自造 code 含义；是否合并三份 `ApiResponse` 另议，不属本规约。
+- 【强制】P4-3 失败信息为可读中文，禁输出异常类名、SQL、内网地址、堆栈。
+- 【强制】P4-4 AG-UI 只推用户可见中文摘要；`RUN_FINISHED.outcome.interrupts[]` 结构与 A2A `protocolVersion="1.0"` 不得私改。出处：`AguiEventMapper`、`A2aProtocol`。
+- 【强制】P4-5 出站调用（A2A、`RdmpClient`、模型通道）必须带 `X-Trace-Id`，且超时必须小于网关层超时。
+
+### P5 数据层（仅 `echannel-agent-rdmp`，MyBatis-Flex 1.11.8）
+
+- 【强制】P5-1 SQL 参数用 `#{}`；禁 `${}` 拼用户输入；动态列/排序字段必须走白名单枚举或集合。
+- 【强制】P5-2 `UPDATE`/`DELETE` 必须带 `WHERE`；`WHERE` 条件列禁函数包裹（`DATE(create_time)=...` 会失效），改用范围条件。
+- 【强制】P5-3 统一 `count(*)`；`in` 元素 ≤1000，超出分批；禁全表扫描式查询。
+- 【强制】P5-4 并发更新用乐观锁 `@Column(version = true)`（`ReqRequirement.version` 已标），版本不一致返回约定业务码（现为 1005，出处 `RequirementService.update`）；禁读改写覆盖，禁 `update ... set` 不带 version 条件。
+- 【强制】P5-5 事务只包数据库读写：`@Transactional` 方法内禁调模型、A2A、HTTP、MQ；跨服务一致性用状态机 + 幂等键，不用分布式事务。
+- 【推荐】P5-6 查询指定列或用 `TableDef` 构造条件，禁 `select *` 映射到宽实体。
+
+### P6 配置与密钥
+
+- 【强制】P6-1 密钥、口令、令牌一律环境变量注入；新增配置项在生产 profile（`application-prod.yml`）不设默认值，缺失即启动失败；可调参数支持环境变量覆盖，并在 yml 注释写明缺省值与作用。
+- 【强制】P6-2 禁硬编码地址与账号；禁提交 `.env.local`（已在 `.gitignore`）、禁把本地口令写进 `application*.yml`。
+- 【强制】P6-3 依赖清单、构建配置（`pom.xml`/`vite.config`）、`.env.*`、部署脚本的改动属人工确认范围（`CLAUDE.md` 红线），AI 不自行放行。
+
+### P7 前端、测试与变更流程
+
+- 【强制】P7-1 `echannel-agent-web` 的 HTTP 只经 `src/api/`（`http.ts`/`client.ts`/`rdmp.ts`/`graph.ts`/`agui.ts`）出口；组件内禁拼 URL、禁直接 `fetch`（现有组件均 `import { api } from '../api/...'`）。
+- 【强制】P7-2 AG-UI 帧解析只在 `api/agui.ts`；组件只消费解析后的事件对象。
+- 【强制】P7-3 提交前端改动前 `npm run typecheck`（`vue-tsc --noEmit`）必须通过。
+- 【强制】P7-4 后端改动 `mvn clean test` 必须全绿；跨服务链路改动追加 `scripts/e2e-smoke.sh` 冒烟，并说明覆盖了哪几段。
+- 【强制】P7-5 有任务卡时 `python .ai-collab/gates/run_all.py <task-id>` 全绿才可宣称完成；门禁 FAIL 不得报完成，WARN 必须解释。
+- 【推荐】P7-6 OpenSpec 变更按 `explore → propose → apply → archive → sync-specs` 推进；归档前先把增量规格同步进主规格，再移动目录。
+
+## 与 echannel-cloud 规约的差异
+
+迁移自同集团 `echannel-cloud` 的 dev-standards v2.0，按技术栈体检后取舍：
+
+- **保留**：命名、禁魔法值、`BigDecimal(String)`、包装类 `equals`、集合视图与遍历、`StringBuilder`、日志占位符与传异常对象、NPE 防御、`switch` `default`、卫语句。
+- **改写**：`R<T>`/`PageResult` → `ApiResponse` record 与 0/1001–1012；`@Slf4j` → 显式 `LoggerFactory`；缓存条款 → 会话/历史 Redis key 与 TTL；MQ 幂等 → 写工具与 A2A 重试幂等。
+- **删除（本项目无对应物，勿补回）**：Lombok 全部条款（`@Data`/`@Builder`/`@EqualsAndHashCode`）、`serialVersionUID`（POJO 为 `record`）、Feign 契约与版本管理（服务间走 A2A）、Nacos 配置优先级（配置在 `echannel-agent-config`）、XXL-JOB 调度、Seata TCC/Saga、500 万分库分表、Fastjson/Gson 禁令（本项目统一 Jackson 2.21.8，不新增 JSON 库）。
+
+## 维护
+
+- 条款变更必须升版本并在变更日志追加一条（日期 + 变更点 + 触发原因），禁静默改措辞。
+- 同一类问题被纠正两次，固化为条款或修订既有条款，并记下触发场景。
+- 条款与实现冲突时以实现为准，登记"条款待修订"，不反向要求代码迁就文档。
+- 规约只定义"怎么写"；"要做什么"（日志打点范围、接口行为、错误码语义）归对应 OpenSpec 能力规格。
+- 本文件是唯一正文；其他文档只引用不复制。入口：`.claude/CLAUDE.md`。

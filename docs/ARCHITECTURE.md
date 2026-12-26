@@ -140,7 +140,7 @@ bash scripts/e2e-smoke.sh          # 8 段：health / summary / tools / ping / �
 | P1 | 工具白名单校验空转 | `require(name, allowedTools, permissions)` 无生产调用方 |
 | P1 | 运行时占位 | `DefaultAgentRuntime` 单轮，未接真实 ReAct 循环 |
 | P2 | 审计未落库、审批内存态、脱敏无映射表 | README"尚未实现"清单已声明 |
-| P2 | 工程治理缺口 | 非 git 仓库；无 CODING_STANDARDS.md / CONTRIBUTING.md / ADR |
+| P2 | 工程治理缺口 | 开发约束见 `.claude/skills/dev-standards/SKILL.md`（条款编号 A/P，唯一正文）；仍无 CONTRIBUTING.md / ADR |
 
 ---
 

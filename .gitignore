@@ -22,6 +22,11 @@ Thumbs.db
 .workbuddy/
 .claude/*
 !.claude/CLAUDE.md
+# 开发规约是团队共享资产，需入库；其余 .claude 本地内容继续忽略。
+# 负向规则无法重新纳入被忽略目录下的文件，故父目录需逐级放行。
+!.claude/skills/
+!.claude/skills/dev-standards/
+!.claude/skills/dev-standards/**
 .playwright-mcp/
 /data/
 /docs

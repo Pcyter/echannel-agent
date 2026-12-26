@@ -10,6 +10,10 @@
 3. **Sol**（开发）按契约实现，只改 `task.md` 的 `allowed_paths` 与白名单允许的路径
 4. **Opus** 终审：`python .ai-collab/gates/run_all.py <task-id>` 全绿才放行
 
+## 开发规约
+
+写代码、评审代码、生成任务卡之前先读 `.claude/skills/dev-standards/SKILL.md`：条款编号 `A`（阿里基线）/`P`（本项目铁律），评审按"阻断项 / 建议项 / 项目约定项"三段输出并引用条款号。
+
 ## 强度档位
 
 | 档 | 触发条件 | 走什么 |
