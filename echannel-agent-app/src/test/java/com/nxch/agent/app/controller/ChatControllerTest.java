@@ -84,7 +84,7 @@ class ChatControllerTest {
             DialogueExchange exchange = (DialogueExchange) request.variables().get(DialogueExchange.VARIABLE_KEY);
             exchange.updateSlots(exchange.slots()
                     .withTool("rdmp_requirement_create")
-                    .withField("title", "登录失败重试", DialogueSlots.SOURCE_USER));
+                    .withField("rdmp_requirement_create", "title", "登录失败重试", DialogueSlots.SOURCE_USER));
             return new AgentReply("t1", "已记录标题", List.of(), Confidence.LOW, List.of(),
                     Usage.unavailable(), false, null);
         }).when(runtime).invoke(any(AgentRequest.class), any(ToolContext.class));
@@ -98,8 +98,8 @@ class ChatControllerTest {
         ArgumentCaptor<SessionData> saved = ArgumentCaptor.forClass(SessionData.class);
         Mockito.verify(sessionStore).save(saved.capture());
         DialogueSlots slots = DialogueSlots.fromJson(saved.getValue().attributes().get(DialogueSlots.SESSION_ATTRIBUTE));
-        assertThat(slots.tool()).isEqualTo("rdmp_requirement_create");
-        assertThat(slots.value("title")).isEqualTo("登录失败重试");
+        assertThat(slots.activeTool()).isEqualTo("rdmp_requirement_create");
+        assertThat(slots.value("rdmp_requirement_create", "title")).isEqualTo("登录失败重试");
         assertThat(saved.getValue().messages()).extracting(m -> m.role()).containsExactly("user", "assistant");
         Mockito.verify(runtime, Mockito.times(1)).invoke(any(AgentRequest.class), any(ToolContext.class));
     }

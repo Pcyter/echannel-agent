@@ -25,6 +25,16 @@ public final class RequirementWorkflowState {
     public static final String DECIDED_OPINION = "decidedOpinion";
     /** 落库后返回的需求标识。 */
     public static final String REQUIREMENT_ID = "requirementId";
+    /** 评审入口指定的既有需求数字标识/编码；与新建流程区分。 */
+    public static final String TARGET_REQUIREMENT_ID = "targetRequirementId";
+    public static final String TARGET_REQ_CODE = "targetReqCode";
+    /** 入口模式：NEW（新建立项）/ EXISTING（既有需求评审）。 */
+    public static final String REVIEW_MODE = "reviewMode";
+    public static final String MODE_NEW = "NEW";
+    public static final String MODE_EXISTING = "EXISTING";
+    /** 预检取到的当前状态与版本，供流转做乐观锁。 */
+    public static final String TARGET_STATUS = "targetStatus";
+    public static final String TARGET_VERSION = "targetVersion";
     public static final String TRACE_ID = "traceId";
     /** 流程当前状态，取值见下方 STATUS_* 常量。 */
     public static final String STATUS = "status";

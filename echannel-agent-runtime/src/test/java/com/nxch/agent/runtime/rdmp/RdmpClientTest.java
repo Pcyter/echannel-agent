@@ -86,6 +86,39 @@ class RdmpClientTest {
     }
 
     @Test
+    void pageWithReqCodePassesExactFilter() {
+        responseBody = "{\"code\":0,\"message\":\"ok\",\"data\":{\"total\":1,\"page\":1,\"size\":20,"
+                + "\"records\":[" + VIEW_JSON + "]},\"traceId\":\"tr1\"}";
+        PageResult<RequirementView> page = client.page(null, null, null, null, "REQ-20261223-0001", 1, 20);
+
+        assertThat(page.total()).isEqualTo(1);
+        assertThat(page.records().get(0).reqCode()).isEqualTo("REQ-20261223-0001");
+        assertThat(receivedPaths).containsExactly("GET /api/v1/requirements");
+        assertThat(receivedQueries.get(0)).contains("reqCode=REQ-20261223-0001");
+        assertThat(receivedQueries.get(0)).doesNotContain("keyword=");
+    }
+
+    @Test
+    void pageWithoutReqCodeKeepsBehaviorUnchanged() {
+        responseBody = "{\"code\":0,\"message\":\"ok\",\"data\":{\"total\":0,\"page\":1,\"size\":20,"
+                + "\"records\":[]},\"traceId\":\"tr1\"}";
+        PageResult<RequirementView> page = client.page("DRAFT", null, null, null, 1, 20);
+
+        assertThat(page.total()).isZero();
+        assertThat(receivedQueries.get(0)).doesNotContain("reqCode=");
+    }
+
+    @Test
+    void pageWithReqCodeSurfacesUpstreamError() {
+        responseStatus = 404;
+        responseBody = "{\"code\":1001,\"message\":\"需求不存在\",\"data\":null,\"traceId\":\"tr-404\"}";
+
+        assertThatThrownBy(() -> client.page(null, null, null, null, "REQ-20990101-0001", 1, 20))
+                .isInstanceOf(ToolException.class)
+                .hasMessageContaining("RDMP code=1001");
+    }
+
+    @Test
     void detailCallsU07() {
         responseBody = "{\"code\":0,\"message\":\"ok\",\"data\":{\"requirement\":" + VIEW_JSON + ","
                 + "\"type\":{\"code\":\"FEATURE\",\"label\":\"功能\",\"color\":\"primary\"},"

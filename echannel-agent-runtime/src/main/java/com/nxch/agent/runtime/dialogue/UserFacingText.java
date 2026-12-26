@@ -17,6 +17,7 @@ public final class UserFacingText {
             Map.entry("priority", "优先级"),
             Map.entry("type", "需求类型"),
             Map.entry("id", "需求编号"),
+            Map.entry("reqCode", "需求编号"),
             Map.entry("remark", "审批意见"),
             Map.entry("status", "状态"),
             Map.entry("keyword", "关键词"),
@@ -29,10 +30,30 @@ public final class UserFacingText {
             Map.entry("rdmp_requirement_create", "新增需求"),
             Map.entry("rdmp_requirement_query", "查询需求"),
             Map.entry("rdmp_requirement_approve", "审批需求"),
+            Map.entry("rdmp_requirement_reject", "驳回需求"),
             Map.entry("read_config_snapshot", "读取配置快照"),
             Map.entry("summarize_log", "日志摘要"));
 
+    /** 状态 code -> 中文标签。 */
+    private static final Map<String, String> STATUS_LABELS = Map.ofEntries(
+            Map.entry("DRAFT", "草稿"),
+            Map.entry("REVIEWING", "评审中"),
+            Map.entry("SCHEDULED", "已排期"),
+            Map.entry("DEVELOPING", "开发中"),
+            Map.entry("ACCEPTED", "已验收"),
+            Map.entry("CLOSED", "已关闭"),
+            Map.entry("CANCELLED", "已取消"),
+            Map.entry("REJECTED", "已驳回"));
+
     private UserFacingText() {
+    }
+
+    /** 状态中文标签（未知 code 回退原值）。 */
+    public static String statusLabel(String status) {
+        if (status == null || status.isBlank()) {
+            return "未知";
+        }
+        return STATUS_LABELS.getOrDefault(status, status);
     }
 
     /** 字段中文标签。 */
@@ -41,6 +62,14 @@ public final class UserFacingText {
             return "该字段";
         }
         return FIELD_LABELS.getOrDefault(field, field);
+    }
+
+    /** 字段中文标签（按工具上下文）：驳回场景的 remark 显示为「驳回意见」。 */
+    public static String fieldLabel(String tool, String field) {
+        if ("rdmp_requirement_reject".equals(tool) && "remark".equals(field)) {
+            return "驳回意见";
+        }
+        return fieldLabel(field);
     }
 
     /** 工具中文动作名。 */
@@ -101,6 +130,12 @@ public final class UserFacingText {
         return "本次未执行任何写入。";
     }
 
+    /** 6.2：续跑词命中但没有待续操作。 */
+    public static String noPendingTurn() {
+        return "结论：当前没有待继续的操作。\n"
+                + "下一步：直接告诉我你要做的事（查询、新建、审批、驳回），我从头开始执行。";
+    }
+
     /** 待确认字段清单，最多 3 项（spec 要求单次追问不超过 3 个）。 */
     public static String pending(List<String> fields) {
         if (fields == null || fields.isEmpty()) {
@@ -118,7 +153,7 @@ public final class UserFacingText {
         // 必须排在「模型」分支之前：截断原因的键里带 Model，否则会被误判成「模型服务不可用」
         if (isOutputIncomplete(s)) {
             return "这次的回答因长度限制没能完整生成。可以把要求拆小一些（例如一次只让我办一件事），"
-                    + "或先告诉我要看哪一部分；本次没有改动任何数据。";
+                    + "或先告诉我要看哪一部分；也可以直接回复「继续」，我会重试刚才的请求；本次没有改动任何数据。";
         }
         if (s.contains("ToolNotAllowed")) {
             return "这项操作会修改数据，需要先授权。请在输入框下方勾选对应操作后再试；" + notExecuted();
@@ -148,15 +183,16 @@ public final class UserFacingText {
             return "同类型下已存在相同编码的字典项，请换一个编码。";
         }
         if (s.contains("RDMP") || s.contains("需求平台")) {
-            return "需求平台暂时不可用，请稍后重试；" + notExecuted();
+            return "需求平台暂时不可用，请稍后重试；也可以直接回复「继续」重试刚才的请求；" + notExecuted();
         }
         if (s.contains("模型") || s.contains("Model") || s.contains("model")) {
-            return "助手暂时无法连接模型服务，请稍后重试。";
+            return "助手暂时无法连接模型服务，请稍后重试；也可以直接回复「继续」，我会接着处理你刚才的请求。";
         }
         if (s.contains("拦截") || s.contains("守门")) {
             return "输入中包含疑似密钥或敏感凭据，为保护数据安全已在出网前拦截。请删除相关内容后重试。";
         }
-        return "本次没能完成，原因暂未归类。可以把请求拆小一些或换成更具体的说法重试，并把追踪号发给我们排查。";
+        return "本次没能完成，原因暂未归类。可以把请求拆小一些、换成更具体的说法重试，"
+                + "或直接回复「继续」重试刚才的请求，并把追踪号发给我们排查。";
     }
 
     /** 输出不完整（截断/空内容）：与「模型通道不可用」区分开，两者对用户意味着不同的下一步。 */

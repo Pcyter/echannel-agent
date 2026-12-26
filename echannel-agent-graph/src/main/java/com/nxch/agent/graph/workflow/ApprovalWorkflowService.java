@@ -54,22 +54,35 @@ public class ApprovalWorkflowService {
         this.runTimeout = runTimeout;
     }
 
-    /** 提交一条需求并推进到人工中断点或流程终点。 */
+    /** 提交一条需求（新建模式）并推进到人工中断点或流程终点。 */
     public WorkflowView submit(SubmitCommand command) {
+        return submit(command, null);
+    }
+
+    /** 提交既有需求评审（EXISTING 模式）：reqCode/id 入口 → 预检 → 意见 → 中断 → 流转。 */
+    public WorkflowView submit(SubmitCommand command, ReviewTarget target) {
         String workflowId = command.workflowId() == null || command.workflowId().isBlank()
                 ? "wf-" + UUID.randomUUID()
                 : command.workflowId();
         RunnableConfig config = RunnableConfig.builder().threadId(workflowId).build();
         Map<String, Object> input = new LinkedHashMap<>();
         input.put(WORKFLOW_ID, workflowId);
-        input.put(TITLE, nullToEmpty(command.title()));
-        input.put(DESCRIPTION, nullToEmpty(command.description()));
-        input.put(PRIORITY, nullToEmpty(command.priority()));
         input.put(TRACE_ID, nullToEmpty(command.traceId()));
+        if (target != null) {
+            input.put(RequirementWorkflowState.REVIEW_MODE, RequirementWorkflowState.MODE_EXISTING);
+            input.put(RequirementWorkflowState.TARGET_REQUIREMENT_ID,
+                    target.requirementId() == null ? "" : target.requirementId());
+            input.put(RequirementWorkflowState.TARGET_REQ_CODE,
+                    target.reqCode() == null ? "" : target.reqCode());
+        } else {
+            input.put(TITLE, nullToEmpty(command.title()));
+            input.put(DESCRIPTION, nullToEmpty(command.description()));
+            input.put(PRIORITY, nullToEmpty(command.priority()));
+        }
 
         NodeOutput last = graph.compiled().stream(input, config).blockLast(runTimeout);
         if (last instanceof InterruptionMetadata interruption) {
-            // 人工中断点：审批意见已生成，尚未落库
+            // 人工中断点：审批意见已生成，尚未落库/流转
             return view(workflowId, interruption.state(), STATUS_AWAITING_APPROVAL);
         }
         if (last == null) {
@@ -95,6 +108,16 @@ public class ApprovalWorkflowService {
             // 已完成（落库或驳回）或已终止的流程：按既有结果返回，重复决策不产生第二次写入
             log.info("流程无待执行中断，按既有结果返回 workflowId={}", workflowId);
             return view(workflowId, snapshotState(config), "");
+        }
+        // 8.1：驳回必须填写意见；空意见直接返回可读提示且不推进状态，流程仍停在中断点可再次提交
+        if (decision == ApprovalDecision.REJECT && (opinion == null || opinion.isBlank())) {
+            OverAllState current = snapshotState(config);
+            String mode = current == null ? "" : text(current, RequirementWorkflowState.REVIEW_MODE);
+            String hint = RequirementWorkflowState.MODE_EXISTING.equals(mode)
+                    ? "驳回既有需求必须填写驳回原因，请补充评审意见后再次提交；流程仍停在评审中断点。"
+                    : "驳回需求必须填写驳回原因，请补充意见后再次提交；流程仍停在审批中断点。";
+            log.info("驳回意见为空，拒绝推进 workflowId={}", workflowId);
+            return view(workflowId, current, STATUS_AWAITING_APPROVAL).withFailure(hint);
         }
         Map<String, Object> update = new LinkedHashMap<>();
         update.put(RequirementWorkflowState.DECISION, decision.name());
@@ -159,7 +182,10 @@ public class ApprovalWorkflowService {
                 state == null ? "" : text(state, APPROVAL_OPINION),
                 state == null ? "" : text(state, REQUIREMENT_ID),
                 state == null ? "" : text(state, FAILURE),
-                state == null ? "" : text(state, TRACE_ID));
+                state == null ? "" : text(state, TRACE_ID),
+                state == null ? "" : text(state, RequirementWorkflowState.REVIEW_MODE),
+                state == null ? "" : text(state, RequirementWorkflowState.TARGET_REQUIREMENT_ID),
+                state == null ? "" : text(state, RequirementWorkflowState.TARGET_REQ_CODE));
     }
 
     private static String text(OverAllState state, String key) {
@@ -185,5 +211,9 @@ public class ApprovalWorkflowService {
             String description,
             String priority,
             String traceId) {
+    }
+
+    /** 既有需求评审入口：数字标识与编码至少一个。 */
+    public record ReviewTarget(String requirementId, String reqCode) {
     }
 }

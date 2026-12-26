@@ -26,6 +26,45 @@ public interface RequirementWorkflowTools {
      */
     PersistedRequirement persistRequirement(PersistCommand command);
 
+    /**
+     * 既有需求评审预检（只读）：按数字标识或编码取当前状态与版本。
+     * 未实现的适配器默认拒绝，避免被误当成新建流程处理。
+     */
+    default ExistingRequirement precheckExisting(PrecheckCommand command) {
+        throw new IllegalStateException("当前需求工具不支持既有需求评审预检");
+    }
+
+    /**
+     * 既有需求流转（写）：approve=评审通过，reject=驳回；意见必填规则由工作流保证。
+     * 实现必须以 {@code workflowId} 作为幂等键，重复决策不得产生第二次流转。
+     */
+    default TransitionResult transitionExisting(TransitionCommand command) {
+        throw new IllegalStateException("当前需求工具不支持既有需求流转");
+    }
+
+    /** 既有需求预检入参：id 与 reqCode 至少一个。 */
+    record PrecheckCommand(String requirementId, String reqCode, String traceId) {
+    }
+
+    /** 既有需求当前快照。 */
+    record ExistingRequirement(String requirementId, String reqCode, String status, int version) {
+    }
+
+    /** 流转入参。 */
+    record TransitionCommand(
+            String workflowId,
+            String requirementId,
+            String reqCode,
+            String action,
+            String opinion,
+            int expectedVersion,
+            String traceId) {
+    }
+
+    /** 流转结果。 */
+    record TransitionResult(String requirementId, String reqCode, String status, int version) {
+    }
+
     /** 落库入参。 */
     record PersistCommand(
             String workflowId,

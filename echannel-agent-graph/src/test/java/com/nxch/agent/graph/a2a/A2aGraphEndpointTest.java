@@ -98,16 +98,26 @@ class A2aGraphEndpointTest {
     }
 
     @Test
-    @DisplayName("驳回终止流程且不落库")
+    @DisplayName("驳回终止流程且不落库（意见必填；空意见停留可重试）")
     void rejectTerminatesWithoutPersisting() {
         call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(
                 "action", "submit", "workflowId", "wf-a2a-reject",
                 "title", "标题", "description", "描述"),
                 "user-1", "trace-1", null);
 
-        JsonRpcResponse decided = call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(
+        // 空意见驳回：不推进，仍停在中断点等待补充
+        JsonRpcResponse blank = call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(
                 "action", "decide", "workflowId", "wf-a2a-reject", "decision", "REJECT"),
                 "user-1", "trace-2", null);
+        assertThat(blank.error()).isNull();
+        assertThat(((A2aTask) blank.result()).status().state()).isEqualTo("input-required");
+        assertThat(tools.persistCount).isZero();
+
+        // 带意见驳回：流转到已驳回，需求不落库
+        JsonRpcResponse decided = call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(
+                "action", "decide", "workflowId", "wf-a2a-reject",
+                "decision", "REJECT", "opinion", "需求信息不足，无法立项"),
+                "user-1", "trace-3", null);
 
         assertThat(decided.error()).isNull();
         assertThat(((A2aTask) decided.result()).status().state()).isEqualTo("completed");

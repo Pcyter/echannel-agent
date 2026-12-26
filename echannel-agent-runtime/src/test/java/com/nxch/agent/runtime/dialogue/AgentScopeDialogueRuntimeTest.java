@@ -111,6 +111,56 @@ class AgentScopeDialogueRuntimeTest {
     }
 
     @Test
+    void unknownCodeDuringApprovalGivesCheckHintWithoutWrite() {
+        RdmpClient client = Mockito.mock(RdmpClient.class);
+        Mockito.when(client.page(any(), any(), any(), any(), any(), Mockito.anyInt(), Mockito.anyInt()))
+                .thenReturn(new RdmpDtos.PageResult<>(0L, 1, 20, List.of()));
+        ToolRegistry registry = new ToolRegistry(List.of(
+                new RequirementQueryTool(client), new RequirementCreateTool(client), new RequirementApproveTool(client)));
+        AgentScopeDialogueRuntime runtime = new AgentScopeDialogueRuntime(
+                (messages, options) -> ModelResponse.ok(
+                        "{\"tool\":\"rdmp_requirement_query\",\"arguments\":{\"reqCode\":\"REQ-20261225-0003\"}}",
+                        10, 8, "mock"),
+                registry, new InMemorySessionStore(120), AgentProperties.defaults());
+
+        AgentReply reply = runtime.invoke(request(
+                "审批 REQ-20261225-0003", List.of("rdmp_requirement_query", "rdmp_requirement_approve")), context);
+
+        assertThat(reply.status()).isEqualTo(TurnStatus.NEEDS_CLARIFICATION);
+        assertThat(reply.text()).contains("没有查到编号", "REQ-20261225-0003", "未执行任何写入");
+        Mockito.verify(client, Mockito.never()).transition(Mockito.anyLong(), any(), anyString());
+    }
+
+    @Test
+    void approvalIntentWithPrecheckQueryReportsTransitionNotQueryCount() {
+        RdmpClient client = Mockito.mock(RdmpClient.class);
+        RdmpDtos.RequirementView reviewing = new RdmpDtos.RequirementView(
+                8L, "REQ-20261223-0001", "登录失败重试", null, "FEATURE", "P2", "REVIEWING",
+                "alice", "anonymous", null, null, null, 3, "anonymous", "anonymous", "-", "-");
+        Mockito.when(client.page(any(), any(), any(), any(), any(), Mockito.anyInt(), Mockito.anyInt()))
+                .thenReturn(new RdmpDtos.PageResult<>(1L, 1, 20, List.of(reviewing)));
+        Mockito.when(client.transition(Mockito.eq(8L), any(), anyString()))
+                .thenReturn(new RdmpDtos.RequirementView(
+                        8L, "REQ-20261223-0001", "登录失败重试", null, "FEATURE", "P2", "SCHEDULED",
+                        "alice", "anonymous", null, null, null, 4, "anonymous", "anonymous", "-", "-"));
+        ToolRegistry registry = new ToolRegistry(List.of(
+                new RequirementQueryTool(client), new RequirementCreateTool(client), new RequirementApproveTool(client)));
+        AgentScopeDialogueRuntime runtime = new AgentScopeDialogueRuntime(
+                (messages, options) -> ModelResponse.ok(
+                        "{\"tool\":\"rdmp_requirement_query\",\"arguments\":{\"reqCode\":\"REQ-20261223-0001\"}}",
+                        10, 8, "mock"),
+                registry, new InMemorySessionStore(120), AgentProperties.defaults());
+
+        AgentReply reply = runtime.invoke(request(
+                "审批 REQ-20261223-0001", List.of("rdmp_requirement_query", "rdmp_requirement_approve")), context);
+
+        assertThat(reply.status()).isEqualTo(TurnStatus.COMPLETED);
+        assertThat(reply.text()).contains("已审批需求");
+        assertThat(reply.text()).doesNotContain("查询到需求共 1 条", "查询需求");
+        Mockito.verify(client).transition(Mockito.eq(8L), any(), anyString());
+    }
+
+    @Test
     void missingTitleEndsWithClarificationInsteadOfWrite() {
         RdmpClient client = queryClient();
         ModelGateway gateway = (messages, options) ->

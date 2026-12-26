@@ -25,10 +25,11 @@ class AgentApplicationTests {
     @Test
     void contextLoadsWithMockProvider() {
         assertThat(modelGateway).isNotNull();
-        // 需求三项 + 运维两项
-        assertThat(toolRegistry.size()).isEqualTo(5);
+        // 需求四项（查询/新建/审批/驳回）+ 运维两项
+        assertThat(toolRegistry.size()).isEqualTo(6);
         assertThat(toolRegistry.names()).contains(
-                "rdmp_requirement_create", "rdmp_requirement_approve", "rdmp_requirement_query");
+                "rdmp_requirement_create", "rdmp_requirement_approve", "rdmp_requirement_query",
+                "rdmp_requirement_reject");
         assertThat(gatekeeper).isNotNull();
     }
 }

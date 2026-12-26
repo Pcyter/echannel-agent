@@ -16,6 +16,8 @@ public final class ToolFieldPolicy {
     public enum Kind {
         /** 必须由用户提供，缺失时定向追问，不得猜测 */
         REQUIRED_USER,
+        /** 必须可解析到目标实体：用户提供编码/数字标识或已有解析结果均可满足 */
+        REQUIRED_RESOLVABLE,
         /** 可选字段，不参与缺失判定 */
         OPTIONAL
     }
@@ -36,8 +38,14 @@ public final class ToolFieldPolicy {
                 "reviewer", Kind.OPTIONAL,
                 "expectDate", Kind.OPTIONAL));
         all.put("rdmp_requirement_approve", Map.of(
-                "id", Kind.REQUIRED_USER,
+                "id", Kind.REQUIRED_RESOLVABLE,
+                "code", Kind.OPTIONAL,
                 "remark", Kind.OPTIONAL,
+                "version", Kind.OPTIONAL));
+        all.put("rdmp_requirement_reject", Map.of(
+                "id", Kind.REQUIRED_RESOLVABLE,
+                "code", Kind.OPTIONAL,
+                "remark", Kind.REQUIRED_USER,
                 "version", Kind.OPTIONAL));
         all.put("rdmp_requirement_query", Map.of());
         return Collections.unmodifiableMap(all);
@@ -51,14 +59,24 @@ public final class ToolFieldPolicy {
         return fields == null ? Kind.OPTIONAL : fields.getOrDefault(field, Kind.OPTIONAL);
     }
 
-    /** 用户必须提供且当前仍未收集的字段。 */
+    /** 用户必须提供且当前仍未收集的字段；REQUIRED_RESOLVABLE 字段在已有解析结果时视为满足。 */
     public static List<String> missingUserFields(String tool, DialogueSlots slots) {
         Map<String, Kind> fields = POLICIES.getOrDefault(tool, Map.of());
         return fields.entrySet().stream()
-                .filter(e -> e.getValue() == Kind.REQUIRED_USER)
+                .filter(e -> e.getValue() == Kind.REQUIRED_USER || e.getValue() == Kind.REQUIRED_RESOLVABLE)
                 .map(Map.Entry::getKey)
-                .filter(name -> slots == null || !slots.has(name))
+                .filter(name -> slots == null
+                        || (!slots.has(tool, name) && !hasResolvedTarget(slots, tool)))
                 .toList();
+    }
+
+    /** REQUIRED_RESOLVABLE 字段声明的实体键：槽位中已有 resolved 来源的目标即满足。 */
+    private static boolean hasResolvedTarget(DialogueSlots slots, String tool) {
+        String id = slots.value(tool, "id");
+        boolean resolved = DialogueSlots.SOURCE_RESOLVED.equals(slots.source(tool, "id"));
+        String code = slots.value(tool, "reqCode");
+        boolean codeResolved = DialogueSlots.SOURCE_RESOLVED.equals(slots.source(tool, "reqCode"));
+        return (id != null && resolved) || (code != null && codeResolved);
     }
 
     /** 声明为 REQUIRED_USER 的字段名。 */

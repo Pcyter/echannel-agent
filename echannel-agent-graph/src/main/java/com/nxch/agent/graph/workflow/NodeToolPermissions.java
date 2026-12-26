@@ -17,6 +17,9 @@ public final class NodeToolPermissions {
     public static final String TOOL_QUERY = "rdmp_requirement_search";
     public static final String TOOL_WRITE_OPINION = "rdmp_requirement_write_opinion";
     public static final String TOOL_PERSIST = "rdmp_requirement_persist";
+    /** 既有需求评审：只读预检与状态流转（流转工具仅授予 review_persist 节点）。 */
+    public static final String TOOL_PRECHECK_EXISTING = "rdmp_requirement_precheck_existing";
+    public static final String TOOL_TRANSITION = "rdmp_requirement_transition";
 
     private final Map<String, Set<String>> nodeTools;
 
@@ -24,13 +27,15 @@ public final class NodeToolPermissions {
         this.nodeTools = Map.copyOf(nodeTools);
     }
 
-    /** 默认策略：分析节点只读，落库节点仅落库工具，其余节点无工具。 */
+    /** 默认策略：分析/预检节点只读，落库节点仅对应写工具，其余节点无工具。 */
     public static NodeToolPermissions defaults() {
         return new NodeToolPermissions(Map.of(
                 RequirementApprovalGraph.NODE_SUBMIT, Set.of(),
                 RequirementApprovalGraph.NODE_ANALYZE, Set.of(TOOL_QUERY),
+                RequirementApprovalGraph.NODE_REVIEW_PRECHECK, Set.of(TOOL_PRECHECK_EXISTING),
                 RequirementApprovalGraph.NODE_APPROVAL_OPINION, Set.of(),
-                RequirementApprovalGraph.NODE_PERSIST, Set.of(TOOL_PERSIST)));
+                RequirementApprovalGraph.NODE_PERSIST, Set.of(TOOL_PERSIST),
+                RequirementApprovalGraph.NODE_REVIEW_PERSIST, Set.of(TOOL_TRANSITION)));
     }
 
     /**

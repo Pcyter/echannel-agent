@@ -20,6 +20,31 @@ import java.util.concurrent.ConcurrentHashMap;
 public class LocalRequirementWorkflowTools implements RequirementWorkflowTools {
 
     private final Map<String, PersistedRequirement> persisted = new ConcurrentHashMap<>();
+    private final Map<String, TransitionResult> transitions = new ConcurrentHashMap<>();
+
+    @Override
+    public ExistingRequirement precheckExisting(PrecheckCommand command) {
+        log.info("本地工具：既有需求预检 id={} reqCode={}", command.requirementId(), command.reqCode());
+        String id = command.requirementId() == null || command.requirementId().isBlank()
+                ? command.reqCode() : command.requirementId();
+        return new ExistingRequirement(id, command.reqCode(), "REVIEWING", 1);
+    }
+
+    @Override
+    public TransitionResult transitionExisting(TransitionCommand command) {
+        TransitionResult existing = transitions.get(command.workflowId());
+        if (existing != null) {
+            log.info("本地工具：命中流转幂等键，跳过重复流转 workflowId={}", command.workflowId());
+            return existing;
+        }
+        String status = "reject".equals(command.action()) ? "REJECTED" : "SCHEDULED";
+        TransitionResult result = new TransitionResult(command.requirementId(), command.reqCode(),
+                status, command.expectedVersion() + 1);
+        transitions.put(command.workflowId(), result);
+        log.info("本地工具：既有需求已流转 workflowId={} id={} status={}",
+                command.workflowId(), command.requirementId(), status);
+        return result;
+    }
 
     @Override
     public List<String> findSimilarRequirements(String title) {

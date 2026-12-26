@@ -16,7 +16,7 @@ public record AgentProperties(String env, Guard guard, Model model, Session sess
         guard = guard == null ? new Guard(null, 0) : guard;
         model = model == null ? new Model(null, 0, null, null, null, null) : model;
         session = session == null ? new Session(null, 0) : session;
-        dialogue = dialogue == null ? new Dialogue(0, 0) : dialogue;
+        dialogue = dialogue == null ? new Dialogue(0, 0, true, true) : dialogue;
     }
 
     /** 全默认值实例：等价于"配置里什么都没写"，测试与兜底用。 */
@@ -91,10 +91,21 @@ public record AgentProperties(String env, Guard guard, Model model, Session sess
         }
     }
 
-    public record Dialogue(int historyRounds, int timeoutSeconds) {
+    public record Dialogue(int historyRounds, int timeoutSeconds,
+                           Boolean entityResolutionEnabled, Boolean pendingTurnEnabled) {
         public Dialogue {
             historyRounds = historyRounds == 0 ? 10 : historyRounds;
             timeoutSeconds = timeoutSeconds == 0 ? 180 : timeoutSeconds;
+            entityResolutionEnabled = entityResolutionEnabled == null ? Boolean.TRUE : entityResolutionEnabled;
+            pendingTurnEnabled = pendingTurnEnabled == null ? Boolean.TRUE : pendingTurnEnabled;
+        }
+
+        public boolean isEntityResolutionEnabled() {
+            return Boolean.TRUE.equals(entityResolutionEnabled);
+        }
+
+        public boolean isPendingTurnEnabled() {
+            return Boolean.TRUE.equals(pendingTurnEnabled);
         }
 
         /** 收敛到 [30,600]，避免误配成 0 或无限等待。 */

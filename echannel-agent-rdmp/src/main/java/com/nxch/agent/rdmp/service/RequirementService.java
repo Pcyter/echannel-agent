@@ -89,9 +89,15 @@ public class RequirementService {
         throw new IllegalStateException("编号生成冲突重试耗尽", last);
     }
 
-    /** B03 分页过滤：status/priority/type eq + title like，id 倒序，size 钳制 ≤100。 */
+    /** B03 分页过滤：status/priority/type/reqCode eq + title like，id 倒序，size 钳制 ≤100。 */
     public Page<ReqRequirement> page(String status, String priority, String type,
                                      String keyword, int page, int size) {
+        return page(status, priority, type, keyword, null, page, size);
+    }
+
+    /** B03 分页过滤（含需求编码精确条件，与其它条件为「与」关系；不传时行为不变）。 */
+    public Page<ReqRequirement> page(String status, String priority, String type,
+                                     String keyword, String reqCode, int page, int size) {
         int p = Math.max(page, 1);
         int s = size <= 0 ? 20 : Math.min(size, 100);
         QueryWrapper qw = QueryWrapper.create();
@@ -99,6 +105,7 @@ public class RequirementService {
         if (notBlank(priority)) qw.and(REQ_REQUIREMENT.PRIORITY.eq(priority));
         if (notBlank(type)) qw.and(REQ_REQUIREMENT.TYPE.eq(type));
         if (notBlank(keyword)) qw.and(REQ_REQUIREMENT.TITLE.like(keyword));
+        if (notBlank(reqCode)) qw.and(REQ_REQUIREMENT.REQ_CODE.eq(reqCode));
         qw.orderBy(REQ_REQUIREMENT.ID.desc());
         return requirementMapper.paginate(p, s, qw);
     }

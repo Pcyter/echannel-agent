@@ -49,12 +49,16 @@ public class RequirementApprovalGraph {
 
     public static final String NODE_SUBMIT = "submit";
     public static final String NODE_ANALYZE = "analyze";
+    public static final String NODE_REVIEW_PRECHECK = "review_precheck";
     public static final String NODE_APPROVAL_OPINION = "approval_opinion";
     public static final String NODE_PERSIST = "persist";
+    public static final String NODE_REVIEW_PERSIST = "review_persist";
 
     private static final String ROUTE_CONTINUE = "continue";
     private static final String ROUTE_NEEDS_INPUT = "needs_input";
     private static final String ROUTE_FAILED = "failed";
+    private static final String ROUTE_NEW = "new";
+    private static final String ROUTE_EXISTING = "existing";
 
     private final CompiledGraph compiled;
     private final NodeToolPermissions permissions;
@@ -73,7 +77,9 @@ public class RequirementApprovalGraph {
             for (String key : List.of(
                     RequirementWorkflowState.WORKFLOW_ID, TITLE, DESCRIPTION, PRIORITY, ANALYSIS,
                     APPROVAL_OPINION, DECISION, DECIDED_OPINION, REQUIREMENT_ID, TRACE_ID,
-                    STATUS, FAILURE)) {
+                    STATUS, FAILURE, RequirementWorkflowState.TARGET_REQUIREMENT_ID,
+                    RequirementWorkflowState.TARGET_REQ_CODE, RequirementWorkflowState.REVIEW_MODE,
+                    RequirementWorkflowState.TARGET_STATUS, RequirementWorkflowState.TARGET_VERSION)) {
                 strategies.put(key, new ReplaceStrategy());
             }
             strategies.put(MISSING_FIELDS, new ReplaceStrategy());
@@ -83,26 +89,47 @@ public class RequirementApprovalGraph {
         StateGraph graph = new StateGraph(keyStrategyFactory)
                 .addNode(NODE_SUBMIT, AsyncNodeAction.node_async(state -> submit(state)))
                 .addNode(NODE_ANALYZE, AsyncNodeAction.node_async(state -> analyze(state, tools, permissions)))
+                .addNode(NODE_REVIEW_PRECHECK,
+                        AsyncNodeAction.node_async(state -> reviewPrecheck(state, tools, permissions)))
                 .addNode(NODE_APPROVAL_OPINION,
                         AsyncNodeAction.node_async(state -> approvalOpinion(state)))
                 .addNode(NODE_PERSIST, AsyncNodeAction.node_async(state -> persist(state, tools, permissions)))
+                .addNode(NODE_REVIEW_PERSIST,
+                        AsyncNodeAction.node_async(state -> reviewPersist(state, tools, permissions)))
                 .addEdge(StateGraph.START, NODE_SUBMIT)
                 .addConditionalEdges(NODE_SUBMIT, route(state -> {
                     if (STATUS_FAILED.equals(text(state, STATUS))) {
                         return ROUTE_FAILED;
                     }
-                    return STATUS_NEEDS_INPUT.equals(text(state, STATUS)) ? ROUTE_NEEDS_INPUT : ROUTE_CONTINUE;
-                }), Map.of(ROUTE_CONTINUE, NODE_ANALYZE, ROUTE_NEEDS_INPUT, StateGraph.END,
+                    if (STATUS_NEEDS_INPUT.equals(text(state, STATUS))) {
+                        return ROUTE_NEEDS_INPUT;
+                    }
+                    return RequirementWorkflowState.MODE_EXISTING.equals(text(state, RequirementWorkflowState.REVIEW_MODE))
+                            ? ROUTE_EXISTING : ROUTE_NEW;
+                }), Map.of(ROUTE_NEW, NODE_ANALYZE, ROUTE_EXISTING, NODE_REVIEW_PRECHECK,
+                        ROUTE_NEEDS_INPUT, StateGraph.END,
                         ROUTE_FAILED, StateGraph.END))
                 .addConditionalEdges(NODE_ANALYZE, route(state ->
                         STATUS_FAILED.equals(text(state, STATUS)) ? ROUTE_FAILED : ROUTE_CONTINUE),
                         Map.of(ROUTE_CONTINUE, NODE_APPROVAL_OPINION, ROUTE_FAILED, StateGraph.END))
-                .addEdge(NODE_APPROVAL_OPINION, NODE_PERSIST)
-                .addEdge(NODE_PERSIST, StateGraph.END);
+                .addConditionalEdges(NODE_REVIEW_PRECHECK, route(state ->
+                        STATUS_FAILED.equals(text(state, STATUS)) ? ROUTE_FAILED : ROUTE_CONTINUE),
+                        Map.of(ROUTE_CONTINUE, NODE_APPROVAL_OPINION, ROUTE_FAILED, StateGraph.END))
+                // 意见生成后按入口模式分流：新建走 persist，既有评审走 review_persist
+                .addConditionalEdges(NODE_APPROVAL_OPINION, route(state ->
+                        STATUS_FAILED.equals(text(state, STATUS)) ? ROUTE_FAILED
+                                : (RequirementWorkflowState.MODE_EXISTING
+                                .equals(text(state, RequirementWorkflowState.REVIEW_MODE))
+                                ? ROUTE_EXISTING : ROUTE_NEW)),
+                        Map.of(ROUTE_NEW, NODE_PERSIST, ROUTE_EXISTING, NODE_REVIEW_PERSIST,
+                                ROUTE_FAILED, StateGraph.END))
+                .addEdge(NODE_PERSIST, StateGraph.END)
+                .addEdge(NODE_REVIEW_PERSIST, StateGraph.END);
 
         this.compiled = graph.compile(CompileConfig.builder()
                 .saverConfig(SaverConfig.builder().register(saver).build())
-                .interruptBefore(NODE_PERSIST)
+                // varargs 是覆盖式赋值：两个中断节点必须一次传入
+                .interruptBefore(NODE_PERSIST, NODE_REVIEW_PERSIST)
                 .build());
     }
 
@@ -117,12 +144,21 @@ public class RequirementApprovalGraph {
 
     /** 需求提交：校验必填字段，缺失时停在提交阶段并给出待补充字段。 */
     private static Map<String, Object> submit(OverAllState state) {
+        boolean existing = RequirementWorkflowState.MODE_EXISTING
+                .equals(text(state, RequirementWorkflowState.REVIEW_MODE));
         List<String> missing = new ArrayList<>();
-        if (text(state, TITLE).isBlank()) {
-            missing.add("需求标题");
-        }
-        if (text(state, DESCRIPTION).isBlank()) {
-            missing.add("需求描述");
+        if (existing) {
+            if (text(state, RequirementWorkflowState.TARGET_REQUIREMENT_ID).isBlank()
+                    && text(state, RequirementWorkflowState.TARGET_REQ_CODE).isBlank()) {
+                missing.add("需求编号");
+            }
+        } else {
+            if (text(state, TITLE).isBlank()) {
+                missing.add("需求标题");
+            }
+            if (text(state, DESCRIPTION).isBlank()) {
+                missing.add("需求描述");
+            }
         }
         Map<String, Object> update = new LinkedHashMap<>();
         if (!missing.isEmpty()) {
@@ -132,6 +168,40 @@ public class RequirementApprovalGraph {
         }
         update.put(STATUS, RequirementWorkflowState.STATUS_SUBMITTED);
         return update;
+    }
+
+    /** 既有需求评审预检：只读取当前状态与版本；不在评审中或版本过期则失败停留。 */
+    private static Map<String, Object> reviewPrecheck(OverAllState state,
+                                                      RequirementWorkflowTools tools,
+                                                      NodeToolPermissions permissions) {
+        if (!permissions.allows(NODE_REVIEW_PRECHECK, NodeToolPermissions.TOOL_PRECHECK_EXISTING)) {
+            return failed("既有需求评审预检工具未被授权，请检查节点工具许可清单");
+        }
+        try {
+            RequirementWorkflowTools.ExistingRequirement existing = tools.precheckExisting(
+                    new RequirementWorkflowTools.PrecheckCommand(
+                            text(state, RequirementWorkflowState.TARGET_REQUIREMENT_ID),
+                            text(state, RequirementWorkflowState.TARGET_REQ_CODE),
+                            text(state, TRACE_ID)));
+            if (existing == null) {
+                return failed("没有找到这条需求，请核对需求编号后重新提交");
+            }
+            if (!"REVIEWING".equals(existing.status())) {
+                return failed("该需求当前状态是「" + existing.status() + "」，不在评审中，无法执行评审流转");
+            }
+            Map<String, Object> update = new LinkedHashMap<>();
+            update.put(RequirementWorkflowState.TARGET_REQUIREMENT_ID, existing.requirementId());
+            update.put(RequirementWorkflowState.TARGET_REQ_CODE, existing.reqCode());
+            update.put(RequirementWorkflowState.TARGET_STATUS, existing.status());
+            update.put(RequirementWorkflowState.TARGET_VERSION, existing.version());
+            update.put(ANALYSIS, "既有需求评审：目标 " + existing.reqCode()
+                    + "，当前状态 " + existing.status() + "，版本 " + existing.version() + "。");
+            update.put(STATUS, RequirementWorkflowState.STATUS_ANALYZED);
+            return update;
+        } catch (RuntimeException e) {
+            log.warn("既有需求预检失败 traceId={} err={}", text(state, TRACE_ID), e.getMessage(), e);
+            return failed("需求状态核对暂不可用，请稍后重试");
+        }
     }
 
     /** 需求分析：只读查询可参考的历史需求。 */
@@ -175,7 +245,9 @@ public class RequirementApprovalGraph {
             return failed("未收到有效的审批结论，流程已暂停，请重新提交审批决策");
         }
         if (decision == ApprovalDecision.REJECT) {
+            // 8.2：驳回分支写入人工意见与 STATUS_REJECTED，需求不落库
             Map<String, Object> update = new LinkedHashMap<>();
+            update.put(APPROVAL_OPINION, text(state, DECIDED_OPINION));
             update.put(STATUS, STATUS_REJECTED);
             return update;
         }
@@ -207,6 +279,60 @@ public class RequirementApprovalGraph {
             log.warn("需求落库失败 traceId={}", text(state, TRACE_ID), e);
             return failed("需求落库未成功，请稍后重试");
         }
+    }
+
+    /** 既有需求评审落库节点：按决策执行流转（approve/reject），驳回必须带意见。 */
+    private static Map<String, Object> reviewPersist(OverAllState state,
+                                                     RequirementWorkflowTools tools,
+                                                     NodeToolPermissions permissions) {
+        ApprovalDecision decision = ApprovalDecision.parse(text(state, DECISION));
+        if (decision == null) {
+            return failed("未收到有效的评审结论，流程已暂停，请重新提交评审决策");
+        }
+        String opinion = switch (decision) {
+            case MODIFY, REJECT -> text(state, DECIDED_OPINION);
+            default -> text(state, APPROVAL_OPINION);
+        };
+        if (opinion.isBlank()) {
+            String hint = decision == ApprovalDecision.REJECT
+                    ? "驳回意见为空，流程已暂停；请填写驳回原因后重新提交评审决策"
+                    : "评审意见为空，流程已暂停，请重新提交评审决策";
+            return failed(hint);
+        }
+        if (!permissions.allows(NODE_REVIEW_PERSIST, NodeToolPermissions.TOOL_TRANSITION)) {
+            return failed("评审流转工具未被授权，需求未流转，请检查节点工具许可清单");
+        }
+        String action = decision == ApprovalDecision.REJECT ? "reject" : "approve";
+        try {
+            RequirementWorkflowTools.TransitionResult result = tools.transitionExisting(
+                    new RequirementWorkflowTools.TransitionCommand(
+                            text(state, RequirementWorkflowState.WORKFLOW_ID),
+                            text(state, RequirementWorkflowState.TARGET_REQUIREMENT_ID),
+                            text(state, RequirementWorkflowState.TARGET_REQ_CODE),
+                            action,
+                            opinion,
+                            versionOf(state),
+                            text(state, TRACE_ID)));
+            Map<String, Object> update = new LinkedHashMap<>();
+            update.put(APPROVAL_OPINION, opinion);
+            update.put(REQUIREMENT_ID, result == null ? "" : result.requirementId());
+            update.put(RequirementWorkflowState.TARGET_STATUS, result == null ? "" : result.status());
+            update.put(RequirementWorkflowState.TARGET_VERSION, result == null ? 0 : result.version());
+            update.put(STATUS, decision == ApprovalDecision.REJECT
+                    ? STATUS_REJECTED : STATUS_PERSISTED);
+            return update;
+        } catch (RuntimeException e) {
+            log.warn("既有需求流转失败 traceId={}", text(state, TRACE_ID), e);
+            return failed("需求流转未成功，请稍后重试");
+        }
+    }
+
+    private static int versionOf(OverAllState state) {
+        return state.value(RequirementWorkflowState.TARGET_VERSION)
+                .map(String::valueOf)
+                .filter(s -> s.matches("\\d+"))
+                .map(Integer::parseInt)
+                .orElse(0);
     }
 
     private static Map<String, Object> failed(String message) {

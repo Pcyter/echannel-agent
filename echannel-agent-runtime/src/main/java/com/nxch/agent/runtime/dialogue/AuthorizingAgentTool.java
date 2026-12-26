@@ -101,6 +101,11 @@ public class AuthorizingAgentTool implements io.agentscope.core.tool.AgentTool {
                 Object result = delegate.invoke(bind(arguments), context);
                 String text = textOf(result);
                 recorder.recordOk(delegate.name(), arguments, text);
+                if (result instanceof ToolResult toolResult && toolResult.data() instanceof Map<?, ?> data) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> typed = (Map<String, Object>) data;
+                    recorder.recordData(typed);
+                }
                 return ToolResultBlock.text(text);
             } catch (RuntimeException e) {
                 recorder.recordError(delegate.name(), arguments, messageOf(e));

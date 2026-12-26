@@ -95,4 +95,24 @@ class UserFacingTextTest {
 
         assertThat(text).contains("暂未归类", "追踪号：tr-7").doesNotContain("换个说法", "xyz");
     }
+
+    @Test
+    void degradeHintsCarryResumeGuidance() {
+        assertThat(UserFacingText.reason("模型通道异常：connection refused", null))
+                .contains("「继续」");
+        assertThat(UserFacingText.reason("RDMP upstream timeout", null)).contains("「继续」");
+        assertThat(UserFacingText.reason("输出截断 / ModelOutputIncomplete", null)).contains("「继续」");
+        assertThat(UserFacingText.reason("某个未登记的原因 xyz", null)).contains("「继续」");
+        assertThat(UserFacingText.noPendingTurn()).contains("当前没有待继续的操作");
+    }
+
+    @Test
+    void rejectRemarkLabelDiffersFromApprove() {
+        assertThat(UserFacingText.fieldLabel("remark")).isEqualTo("审批意见");
+        assertThat(UserFacingText.fieldLabel("rdmp_requirement_reject", "remark")).isEqualTo("驳回意见");
+        assertThat(UserFacingText.fieldLabel("rdmp_requirement_approve", "remark")).isEqualTo("审批意见");
+        assertThat(UserFacingText.fieldLabel("reqCode")).isEqualTo("需求编号");
+        assertThat(UserFacingText.statusLabel("SCHEDULED")).isEqualTo("已排期");
+        assertThat(UserFacingText.statusLabel("REJECTED")).isEqualTo("已驳回");
+    }
 }

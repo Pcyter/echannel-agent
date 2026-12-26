@@ -2,8 +2,17 @@ package com.nxch.agent.runtime.dialogue;
 
 import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.runtime.rdmp.DialogueExchange;
+import com.nxch.agent.runtime.rdmp.DialogueIntent;
 import com.nxch.agent.runtime.rdmp.DialogueSlots;
+import com.nxch.agent.runtime.rdmp.PendingTurn;
+import com.nxch.agent.runtime.rdmp.RequirementQueryTool;
+import com.nxch.agent.runtime.rdmp.RequirementReferenceResolver;
+import com.nxch.agent.runtime.rdmp.RequirementReviewFlow;
+import com.nxch.agent.runtime.rdmp.ResolvedReference;
+import com.nxch.agent.runtime.rdmp.RdmpDtos;
+import com.nxch.agent.runtime.rdmp.RdmpClient;
 import com.nxch.agent.runtime.rdmp.ToolFieldPolicy;
+import com.nxch.agent.runtime.rdmp.UserInputFacts;
 import com.nxch.agent.core.guard.TraceContext;
 import com.nxch.agent.core.runtime.Action;
 import com.nxch.agent.core.runtime.AgentReply;
@@ -71,9 +80,10 @@ import java.util.function.Consumer;
 @Slf4j
 public class AgentScopeDialogueRuntime implements AgentRuntime {
 
-    /** 对话运行时只挂这三件事，目录白名单在注册阶段就固定。 */
+    /** 对话运行时挂四件事（查询/创建/审批/驳回），目录白名单在注册阶段就固定。 */
     static final List<String> DIALOGUE_TOOLS = List.of(
-            "rdmp_requirement_create", "rdmp_requirement_query", "rdmp_requirement_approve");
+            "rdmp_requirement_create", "rdmp_requirement_query",
+            "rdmp_requirement_approve", "rdmp_requirement_reject");
 
     private final ModelGateway modelGateway;
     private final ToolRegistry toolRegistry;
@@ -93,6 +103,13 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         this.timeout = Duration.ofSeconds(properties.dialogue().effectiveTimeoutSeconds());
     }
 
+    /** 需求平台访问入口：实体解析与只读核对用；测试可注入 mock。 */
+    private RdmpClient rdmpClient() {
+        return toolRegistry.find("rdmp_requirement_query")
+                .map(t -> ((RequirementQueryTool) t).rdmpClient())
+                .orElse(null);
+    }
+
     @Override
     public AgentReply invoke(AgentRequest request, ToolContext context) {
         return invokeStream(request, context, null);
@@ -107,6 +124,38 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         DialogueSlots slots = exchange != null
                 ? exchange.slots()
                 : DialogueSlots.fromJson(session == null ? null : session.attributes().get(DialogueSlots.SESSION_ATTRIBUTE));
+        DialogueIntent intent = exchange != null && exchange.intent() != null
+                ? exchange.intent()
+                : DialogueIntent.fromJson(session == null ? null : session.attributes().get(DialogueIntent.SESSION_ATTRIBUTE));
+        PendingTurn pendingTurn = exchange != null && exchange.pendingTurn() != null
+                ? exchange.pendingTurn()
+                : PendingTurn.fromJson(session == null ? null : session.attributes().get(PendingTurn.SESSION_ATTRIBUTE));
+        boolean entityResolutionEnabled = properties.dialogue().isEntityResolutionEnabled();
+        boolean pendingTurnEnabled = properties.dialogue().isPendingTurnEnabled();
+
+        // 续跑请求：重放降级轮的原始输入（写前核对在执行编排里做）
+        String effectiveInput = request.input();
+        boolean isResume = pendingTurnEnabled && UserInputFacts.isResumeRequest(effectiveInput);
+        if (isResume && pendingTurn == null) {
+            // 6.2：没有待续操作时直接说明，不重放、不猜测
+            ThinkingRecorder thinking = new ThinkingRecorder(progress);
+            publishState(exchange, slots, intent, null);
+            return new AgentReply(taskId, UserFacingText.noPendingTurn(), List.of(), Confidence.HIGH,
+                    List.of(), Usage.unavailable(), false, null, TurnStatus.COMPLETED,
+                    thinking.finish("当前没有待继续操作"), null);
+        }
+        if (isResume && pendingTurn != null) {
+            effectiveInput = pendingTurn.input() == null ? effectiveInput : pendingTurn.input();
+        }
+
+        String currentIntent = UserInputFacts.detectIntent(effectiveInput);
+        boolean correction = UserInputFacts.isCorrection(effectiveInput);
+        List<String> recentUserMessages = recentUserMessages(session, effectiveInput);
+
+        // 意图延续：本轮没有新的需求动作时，沿用上一轮的待办意图（缺参时意图不丢）
+        if (DialogueIntent.ANSWER.equals(currentIntent) && intent.active()) {
+            currentIntent = intent.kind();
+        }
 
         int maxIters = Math.max(1, Math.min(request.maxRounds(), AgentRequest.HARD_MAX_ROUNDS));
         ToolRunRecorder recorder = new ToolRunRecorder();
@@ -115,53 +164,119 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         ReActAgent agent = buildAgent(adapter, recorder, request, context, maxIters);
         ThinkingRecorder thinking = new ThinkingRecorder(progress);
 
+        // 用户原话事实抽取：只有这些值才允许以 user 来源落槽
+        Map<String, String> userFacts = new UserInputFacts().extract(effectiveInput);
+
         Msg reply;
         try {
-            agent.streamEvents(toMessages(session, request), RuntimeContext.empty())
+            agent.streamEvents(toMessages(session, request, effectiveInput), RuntimeContext.empty())
                     .timeout(timeout)
                     .doOnNext(thinking::accept)
                     .blockLast(timeout);
             reply = thinking.result();
         } catch (ModelOutputIncompleteException e) {
-            return degradeIncomplete(taskId, e, usageOf(adapter), thinking);
+            return degradeTurn(taskId, "输出截断 / ModelOutputIncomplete", spentUsage(adapter, e),
+                    request.input(), intent.withKind(currentIntent), recorder, thinking, exchange, pendingTurnEnabled);
         } catch (ModelAccessDeniedException e) {
-            return degradeWithUserText(taskId, "出网内容被安全策略拦截：" + e.getMessage(), usageOf(adapter), thinking);
+            return degradeTurn(taskId, "出网内容被安全策略拦截：" + e.getMessage(), usageOf(adapter),
+                    request.input(), intent.withKind(currentIntent), recorder, thinking, exchange, pendingTurnEnabled);
         } catch (RuntimeException e) {
             // 框架可能把异常包进自己的错误类型，按 cause 链再认一次「输出不完整」
             ModelOutputIncompleteException incomplete = causeOf(e, ModelOutputIncompleteException.class);
             if (incomplete != null) {
-                return degradeIncomplete(taskId, incomplete, usageOf(adapter), thinking);
+                return degradeTurn(taskId, "输出截断 / ModelOutputIncomplete", spentUsage(adapter, incomplete),
+                        request.input(), intent.withKind(currentIntent), recorder, thinking, exchange, pendingTurnEnabled);
             }
             log.warn("对话运行时异常 taskId={}", taskId, e);
-            return degradeWithUserText(taskId, "模型通道异常：" + rootMessage(e), usageOf(adapter), thinking);
+            return degradeTurn(taskId, "模型通道异常：" + rootMessage(e), usageOf(adapter),
+                    request.input(), intent.withKind(currentIntent), recorder, thinking, exchange, pendingTurnEnabled);
         }
         Usage usage = usageOf(adapter);
+
+        // 意图更新：目标实体（解析结果）与用户原话事实进入意图，缺参不丢
+        DialogueIntent nextIntent = intent
+                .withKind(currentIntent);
+
+        // 实体解析：本轮输入/历史/工具结果中的编码与数字标识统一为 ResolvedReference
+        ResolvedReference resolved = entityResolutionEnabled
+                ? resolveTarget(effectiveInput, recentUserMessages, recorder, rdmpClient())
+                : null;
+        if (resolved != null) {
+            nextIntent = nextIntent.withTarget(resolved);
+        } else if (intent.targetId() == null && pendingTurn != null && pendingTurn.targetId() != null) {
+            nextIntent = nextIntent.withTarget(new ResolvedReference(pendingTurn.targetId(),
+                    pendingTurn.reqCode(), null, null, "resolved"));
+        }
+        for (Map.Entry<String, String> fact : userFacts.entrySet()) {
+            nextIntent = nextIntent.withField(fact.getKey(), fact.getValue());
+        }
+
+        // 槽位吸收：工具入参进 lastCall 快照；用户原话事实与解析结果才进域字段
+        slots = absorbSlots(slots, recorder, request, resolved, userFacts, recentUserMessages);
 
         // 被拒优先：无论模型后来怎么说，只要发生了未授权写操作，就按「需要授权」回答
         if (recorder.anyDenied()) {
             log.info("写操作未授权 taskId={} tools={}", taskId, recorder.deniedTools());
+            nextIntent = nextIntent.withKind(currentIntent);
+            publishState(exchange, slots, nextIntent, pendingTurnEnabled ? pendingTurn : null);
             return degradeWithUserText(taskId, "ToolNotAllowed / 授权", usage, thinking);
         }
 
-        ToolRunRecorder.Run lastRun = recorder.last().orElse(null);
-        if (lastRun != null) {
-            slots = absorbArguments(slots, recorder);
-            publishSlots(exchange, slots);
-            if (lastRun.ok()) {
-                return executed(taskId, lastRun, usage, slots, thinking);
+        // 意图驱动的审批/驳回编排：解析 → 预检 → 执行 → 汇报，预检查询不作为最终答复
+        boolean wantsReview = DialogueIntent.APPROVE.equals(nextIntent.kind())
+                || DialogueIntent.REJECT.equals(nextIntent.kind());
+        // 6.3：续跑且中断前可能已写入 → 先只读核对，已流转则据实汇报，不重复执行写操作
+        if (wantsReview && isResume && pendingTurn != null && pendingTurn.mayHaveWritten()
+                && pendingTurn.targetId() != null && entityResolutionEnabled) {
+            ResolvedReference fresh = refreshTargetStatus(new ResolvedReference(pendingTurn.targetId(),
+                    pendingTurn.reqCode(), null, null, "resolved"), rdmpClient());
+            if (fresh != null && fresh.status() != null && !"REVIEWING".equals(fresh.status())) {
+                nextIntent = nextIntent.withKind(currentIntent).withTarget(fresh);
+                publishState(exchange, slots, nextIntent, null);
+                return correctionReply(taskId, fresh, usage, thinking);
+            }
+        }
+        if (wantsReview && entityResolutionEnabled) {
+            // 2.4：解析不到唯一目标时给核对/候选回复，不再机械追问"需求编号"
+            RequirementReferenceResolver.Result resolution = resolveResult(effectiveInput,
+                    recentUserMessages(session, effectiveInput), recorder, rdmpClient());
+            if (resolution instanceof RequirementReferenceResolver.NotFound
+                    || resolution instanceof RequirementReferenceResolver.Ambiguous
+                    || resolution instanceof RequirementReferenceResolver.Conflict) {
+                nextIntent = nextIntent.withClarification("需求编号");
+                publishState(exchange, slots, nextIntent, pendingTurnEnabled ? pendingTurn : null);
+                AgentReply resolutionReply = resolutionClarification(taskId, resolution, usage, thinking);
+                if (resolutionReply != null) {
+                    return resolutionReply;
+                }
+            }
+            AgentReply reviewReply = reviewFlowReply(taskId, nextIntent, request, context, recorder,
+                    slots, usage, thinking, session, effectiveInput, correction);
+            if (reviewReply != null) {
+                publishState(exchange, slots, nextIntent, null);
+                return reviewReply;
             }
         }
 
+        ToolRunRecorder.Run lastRun = recorder.last().orElse(null);
+        // 仅审批/驳回编排中的预检查询不得作为最终答复；普通查询轮仍按查询结果收口
+        boolean suppressQueryConclusion = wantsReview && lastRun != null && isPrecheckQuery(recorder, lastRun);
+        if (lastRun != null && lastRun.ok() && !suppressQueryConclusion) {
+            publishState(exchange, slots, nextIntent, null);
+            return executed(taskId, lastRun, usage, slots, thinking);
+        }
+
         // 缺必填字段优先于模型解释：把「还差什么」结构化地告诉用户，而不是让模型自由发挥
-        List<String> pending = pendingFields(slots, recorder);
+        List<String> pending = pendingFields(slots, recorder, nextIntent);
         if (!pending.isEmpty()) {
-            publishSlots(exchange, slots);
-            return clarified(taskId, pending, slots, usage, thinking);
+            nextIntent = nextIntent.withClarification(pending.get(0));
+            publishState(exchange, slots, nextIntent, pendingTurnEnabled ? pendingTurn : null);
+            return clarified(taskId, pending, slots, nextIntent, usage, thinking, resolved);
         }
 
         Optional<String> answer = AssistantTextResolver.lastAssistantText(
                 reply == null ? List.of() : List.of(reply));
-        publishSlots(exchange, slots);
+        publishState(exchange, slots, nextIntent, null);
         if (answer.isPresent()) {
             return new AgentReply(taskId, answer.get(), List.of(), Confidence.MEDIUM, List.of(),
                     usage, false, null, TurnStatus.COMPLETED,
@@ -266,7 +381,7 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         return ReActAgent.builder()
                 .name("echannel-dialogue")
                 .description(DialoguePersona.POSITIONING)
-                .sysPrompt(DialoguePersona.systemPrompt(String.join(", ", DIALOGUE_TOOLS)))
+                .sysPrompt(DialoguePersona.systemPrompt(CapabilityCatalog.toolHint(toolRegistry)))
                 .model(adapter)
                 .toolkit(toolkit)
                 .maxIters(maxIters)
@@ -275,8 +390,8 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
                 .build();
     }
 
-    /** 会话历史折成 AgentScope 消息；末尾若还没有本轮输入则补上。 */
-    private List<Msg> toMessages(SessionData session, AgentRequest request) {
+    /** 会话历史折成 AgentScope 消息；末尾若还没有本轮输入则补上（续跑时用重放后的输入）。 */
+    private List<Msg> toMessages(SessionData session, AgentRequest request, String effectiveInput) {
         List<Msg> messages = new ArrayList<>();
         if (session != null) {
             int keep = Math.max(2, properties.dialogue().historyRounds() * 2);
@@ -288,10 +403,338 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
                 messages.add(toMsg(message));
             }
         }
-        if (messages.isEmpty() || !isSameInput(messages.get(messages.size() - 1), request.input())) {
-            messages.add(Msg.builderForRole(MsgRole.USER).textContent(request.input()).build());
+        if (messages.isEmpty() || !isSameInput(messages.get(messages.size() - 1), effectiveInput)) {
+            messages.add(Msg.builderForRole(MsgRole.USER).textContent(effectiveInput).build());
         }
         return messages;
+    }
+
+    /** 近 N 轮用户消息（含本轮），供自由文本依据校验与实体解析。 */
+    private List<String> recentUserMessages(SessionData session, String currentInput) {
+        List<String> out = new ArrayList<>();
+        if (session != null) {
+            int keep = Math.max(2, properties.dialogue().historyRounds());
+            List<SessionMessage> history = session.messages();
+            List<SessionMessage> tail = history.size() > keep
+                    ? history.subList(history.size() - keep, history.size())
+                    : history;
+            for (SessionMessage message : tail) {
+                if ("user".equalsIgnoreCase(message.role())) {
+                    out.add(message.content() == null ? "" : message.content());
+                }
+            }
+        }
+        if (currentInput != null && (out.isEmpty() || !out.get(out.size() - 1).trim().equals(currentInput.trim()))) {
+            out.add(currentInput);
+        }
+        return out;
+    }
+
+    /**
+     * 槽位吸收（v2）：工具入参只进 lastCall 快照；
+     * 用户原话抽取值（user 来源）与实体解析结果（resolved 来源）才写入对应工具域；
+     * 模型自由文本无依据不落槽，内部参数由 DialogueSlots 白名单拦截。
+     */
+    private static DialogueSlots absorbSlots(DialogueSlots slots, ToolRunRecorder recorder,
+                                              AgentRequest request, ResolvedReference resolved,
+                                              Map<String, String> userFacts,
+                                              List<String> recentUserMessages) {
+        DialogueSlots next = slots;
+        for (ToolRunRecorder.Run run : recorder.runs()) {
+            next = next.withLastCall(run.tool(), run.arguments());
+            // 模型给的业务字段：有原话依据才以 user 落槽，否则不落（不标 inferred 的自由文本直接丢）
+            for (Map.Entry<String, Object> arg : run.arguments().entrySet()) {
+                if (arg.getValue() == null || "id".equals(arg.getKey()) || "version".equals(arg.getKey())) {
+                    continue;
+                }
+                String value = String.valueOf(arg.getValue());
+                if (!value.isBlank() && UserInputFacts.hasTextualBasis(value, request.input(), recentUserMessages)) {
+                    next = next.withField(run.tool(), arg.getKey(), value, DialogueSlots.SOURCE_USER);
+                }
+            }
+        }
+        // 用户原话事实：按本轮意图分域落槽
+        String intentTool = intentToolOf(request);
+        for (Map.Entry<String, String> fact : userFacts.entrySet()) {
+            String tool = factToolOwner(fact.getKey(), intentTool);
+            if (tool != null) {
+                next = next.withField(tool, fact.getKey(), fact.getValue(), DialogueSlots.SOURCE_USER);
+            }
+        }
+        // 解析结果：审批/驳回域登记目标实体
+        if (resolved != null) {
+            for (String tool : List.of("rdmp_requirement_approve", "rdmp_requirement_reject")) {
+                next = next.withField(tool, "reqCode", resolved.reqCode(), DialogueSlots.SOURCE_RESOLVED);
+            }
+        }
+        return next;
+    }
+
+    /** 意图 → 工具域映射：事实字段归属。 */
+    private static String factToolOwner(String field, String intentTool) {
+        if (intentTool == null) {
+            return "rdmp_requirement_query";
+        }
+        if ("remark".equals(field) || "id".equals(field) || "reqCode".equals(field)) {
+            return intentTool;
+        }
+        if (List.of("title", "description", "type", "priority", "owner", "reviewer", "expectDate").contains(field)) {
+            return "rdmp_requirement_create";
+        }
+        return intentTool;
+    }
+
+    private static String intentToolOf(AgentRequest request) {
+        String intent = UserInputFacts.detectIntent(request.input());
+        return switch (intent) {
+            case DialogueIntent.APPROVE -> "rdmp_requirement_approve";
+            case DialogueIntent.REJECT -> "rdmp_requirement_reject";
+            case DialogueIntent.CREATE -> "rdmp_requirement_create";
+            case DialogueIntent.QUERY -> "rdmp_requirement_query";
+            default -> null;
+        };
+    }
+
+    /** 解析本轮目标：输入与历史中的编码/数字标识 → ResolvedReference；查不到返回 null。 */
+    private static ResolvedReference resolveTarget(String input, List<String> recentUserMessages,
+                                                   ToolRunRecorder recorder, RdmpClient client) {
+        RequirementReferenceResolver.Result result = resolveResult(input, recentUserMessages, recorder, client);
+        if (result instanceof RequirementReferenceResolver.Resolved resolved) {
+            return resolved.reference();
+        }
+        return null;
+    }
+
+    /** 实体解析完整结果：供 NotFound/Ambiguous/Conflict 分支生成核对文案。 */
+    private static RequirementReferenceResolver.Result resolveResult(String input, List<String> recentUserMessages,
+                                                                     ToolRunRecorder recorder, RdmpClient client) {
+        if (client == null) {
+            return new RequirementReferenceResolver.NoTarget();
+        }
+        List<String> toolTexts = recorder.resultData().stream()
+                .map(data -> String.valueOf(data.getOrDefault("reqCode", "")))
+                .filter(s -> !s.isBlank())
+                .toList();
+        return new RequirementReferenceResolver(client).resolve(input, recentUserMessages, toolTexts);
+    }
+
+    /**
+     * 解析不唯一/不存在/冲突时的用户可读核对回复：只列候选与可操作指引，不执行任何写操作。
+     * 候选最多 5 条（解析器已截断）。
+     */
+    private AgentReply resolutionClarification(String taskId, RequirementReferenceResolver.Result result,
+                                               Usage usage, ThinkingRecorder thinking) {
+        String text;
+        String prompt;
+        List<String> labels = List.of("需求编号");
+        switch (result) {
+            case RequirementReferenceResolver.NotFound nf -> {
+                text = "结论：需求平台没有查到编号 " + nf.reqCode() + "，我不会凭编号猜测或自造需求。\n"
+                        + "下一步：请核对编号是否输入有误（格式 REQ-YYYYMMDD-NNNN），或直接回复需求标题关键词，我帮你查询候选。\n"
+                        + "本次未执行任何写入。";
+                prompt = "请核对需求编号，或回复标题关键词查询候选。";
+            }
+            case RequirementReferenceResolver.Ambiguous amb -> {
+                StringBuilder sb = new StringBuilder();
+                sb.append("结论：编号匹配到 ").append(amb.candidates().size()).append(" 条候选，请确认要操作哪一条：\n");
+                int i = 1;
+                for (var v : amb.candidates()) {
+                    sb.append(i++).append(". ").append(v.reqCode())
+                            .append("｜").append(v.title() == null ? "(无标题)" : v.title())
+                            .append("｜状态：").append(UserFacingText.statusLabel(v.status())).append('\n');
+                }
+                sb.append("下一步：直接回复候选前的序号，或回复完整需求编号。本次未执行任何写入。");
+                text = sb.toString();
+                prompt = "请回复候选序号或完整需求编号。";
+            }
+            case RequirementReferenceResolver.Conflict conflict -> {
+                text = "结论：你同时给出了需求编码 " + conflict.reqCode() + " 和数字标识 " + conflict.id()
+                        + "，两者在需求平台指向不同需求，为避免误操作我先停下核对。\n"
+                        + "下一步：请确认以编码 " + conflict.reqCode() + " 还是数字标识 " + conflict.id() + " 为准。\n"
+                        + "本次未执行任何写入。";
+                prompt = "编码与数字标识冲突，请确认以哪个为准。";
+            }
+            default -> {
+                return null;
+            }
+        }
+        Clarification clarification = new Clarification(labels, prompt);
+        return new AgentReply(taskId, text, List.of(), Confidence.LOW, List.of(), usage, false, null,
+                TurnStatus.NEEDS_CLARIFICATION, thinking.finish("核对需求编号"), clarification);
+    }
+
+    /** 纠正/写前核对：用 U07 详情刷新目标的 status/version；上游不可用时返回 null 沿用旧值。 */
+    private static ResolvedReference refreshTargetStatus(ResolvedReference target, RdmpClient client) {
+        if (target == null || target.id() == null || client == null) {
+            return null;
+        }
+        try {
+            RdmpDtos.RequirementDetail detail = client.detail(target.id());
+            if (detail != null && detail.requirement() != null) {
+                RdmpDtos.RequirementView v = detail.requirement();
+                return new ResolvedReference(v.id(), v.reqCode(), v.status(), v.version(), "resolved");
+            }
+        } catch (RuntimeException ignored) {
+            // 只读核对失败时沿用解析值，不阻断答复
+        }
+        return null;
+    }
+
+    /**
+     * 审批/驳回编排（resolve → precheck → execute → report）。
+     * 目标已解析且状态满足（REVIEWING）时由运行时代替模型补一次写调用；
+     * 预检不满足或未授权时返回可读答复。返回 null 表示本轮无审批/驳回意图，走默认链路。
+     */
+    private AgentReply reviewFlowReply(String taskId, DialogueIntent intent, AgentRequest request,
+                                        ToolContext context, ToolRunRecorder recorder, DialogueSlots slots,
+                                        Usage usage, ThinkingRecorder thinking, SessionData session,
+                                        String effectiveInput, boolean correction) {
+        String writeTool = DialogueIntent.REJECT.equals(intent.kind())
+                ? "rdmp_requirement_reject" : "rdmp_requirement_approve";
+        // 目标实体：解析结果优先，其次历史工具结果
+        ResolvedReference target = resolveTarget(effectiveInput,
+                recentUserMessages(session, effectiveInput), recorder, rdmpClient());
+        if (target == null && intent.targetId() != null) {
+            target = new ResolvedReference(intent.targetId(), intent.reqCode(), intent.status(), intent.version(), "resolved");
+        }
+        // 无目标：交给缺参链路去追问（带追问抑制）
+        if (target == null) {
+            return null;
+        }
+        // 未授权：明确说明需要授权，不执行
+        if (!request.allowedTools().contains(writeTool)) {
+            return degradeWithUserText(taskId, "ToolNotAllowed / 授权", usage, thinking);
+        }
+        // 意见校验：驳回必须带意见
+        String remark = intent.field("remark");
+        if (DialogueIntent.REJECT.equals(intent.kind()) && (remark == null || remark.isBlank())) {
+            List<String> pending = List.of("remark");
+            DialogueIntent nextIntent = intent.withClarification("remark");
+            publishState(exchangeOf(request), slots, nextIntent, null);
+            return clarifiedWithRemark(taskId, pending, slots, nextIntent, usage, thinking, target);
+        }
+        // 纠正话术优先：「上一步已经提交过了」先只读核对后据实答复（多数是已流转），再谈状态预检
+        if (correction) {
+            ResolvedReference fresh = refreshTargetStatus(target, rdmpClient());
+            if (fresh != null) {
+                target = fresh;
+            }
+            publishState(exchangeOf(request), slots, intent.withTarget(target), null);
+            return correctionReply(taskId, target, usage, thinking);
+        }
+        // 状态预检：非 REVIEWING 不执行，说明现状与可行动作
+        if (target.status() != null && !"REVIEWING".equals(target.status())) {
+            publishState(exchangeOf(request), slots, intent, null);
+            return precheckFailedReply(taskId, target, usage, thinking);
+        }
+        // 幂等：本轮已执行过同一写操作则直接汇报
+        Optional<ToolRunRecorder.Run> written = recorder.lastWrite();
+        if (written.isPresent() && written.get().ok()
+                && String.valueOf(target.id()).equals(String.valueOf(written.get().arguments().get("id")))) {
+            publishState(exchangeOf(request), slots, intent, null);
+            return executed(taskId, written.get(), usage, slots, thinking);
+        }
+        // 执行流转（D4 编排组件：状态/版本预检 + 一次写入）
+        RequirementReviewFlow flow = new RequirementReviewFlow(rdmpClient(), toolRegistry);
+        RequirementReviewFlow.Outcome outcome = flow.execute(
+                !DialogueIntent.REJECT.equals(intent.kind()), target, remark, context);
+        if (outcome.executed()) {
+            Map<String, Object> args = new LinkedHashMap<>();
+            args.put("id", target.id());
+            if (remark != null && !remark.isBlank()) {
+                args.put("remark", remark);
+            }
+            if (target.version() != null) {
+                args.put("version", target.version());
+            }
+            ToolRunRecorder.Run run = new ToolRunRecorder.Run(writeTool, args, true, outcome.summary());
+            recorder.recordOk(writeTool, args, outcome.summary());
+            if (!outcome.data().isEmpty()) {
+                recorder.recordData(outcome.data());
+            }
+            publishState(exchangeOf(request), slots, intent.withTarget(outcome.target()), null);
+            return executed(taskId, run, usage, slots, thinking);
+        }
+        // 版本过期：重新取版本/状态并请用户确认后再试，本轮不自动重试写入
+        if (outcome.status() == RequirementReviewFlow.Status.VERSION_CONFLICT) {
+            ResolvedReference fresh = outcome.target();
+            DialogueIntent refreshed = intent.withTarget(fresh);
+            publishState(exchangeOf(request), slots, refreshed, null);
+            return versionConflictReply(taskId, fresh, usage, thinking);
+        }
+        if (outcome.status() == RequirementReviewFlow.Status.NOT_REVIEWING) {
+            publishState(exchangeOf(request), slots, intent.withTarget(outcome.target()), null);
+            return precheckFailedReply(taskId, outcome.target(), usage, thinking);
+        }
+        log.warn("审批编排执行失败 taskId={} tool={} id={} reason={}", taskId, writeTool, target.id(), outcome.error());
+        publishState(exchangeOf(request), slots, intent, null);
+        return degradeWithUserText(taskId, outcome.error(), usage, thinking);
+    }
+
+    /** 版本过期：说明已刷新到的最新状态/版本，请用户确认后重试。 */
+    private static AgentReply versionConflictReply(String taskId, ResolvedReference target, Usage usage,
+                                                   ThinkingRecorder thinking) {
+        String code = target == null || target.reqCode() == null ? "该需求" : target.reqCode();
+        String status = target == null ? "未知" : UserFacingText.statusLabel(target.status());
+        String version = target == null || target.version() == null ? "未知" : String.valueOf(target.version());
+        String text = "结论：" + code + " 刚刚被别人更新过，我已重新读取最新版本（状态：" + status
+                + "，版本号：" + version + "），为避免覆盖他人修改，本轮没有执行流转。\n"
+                + "下一步：请确认是否按最新版本继续；回复「确认继续」我再执行一次，或先核对需求内容。\n"
+                + "本次未执行任何写入。";
+        Clarification clarification = new Clarification(List.of("版本确认"), "请确认是否按最新版本继续。");
+        return new AgentReply(taskId, text, List.of(), Confidence.MEDIUM, List.of(), usage, false, null,
+                TurnStatus.NEEDS_CLARIFICATION, thinking.finish("版本已更新，等待确认"), clarification);
+    }
+
+    /** 预检查询不作为最终答复：ReAct 循环里只跑了查询且没有写动作时视为预检，不按查询口径收口。 */
+    private static boolean isPrecheckQuery(ToolRunRecorder recorder, ToolRunRecorder.Run lastRun) {
+        return "rdmp_requirement_query".equals(lastRun.tool())
+                && recorder.runs().size() == 1
+                && recorder.lastWrite().isEmpty();
+    }
+
+    private static AgentReply precheckFailedReply(String taskId, ResolvedReference target, Usage usage,
+                                                  ThinkingRecorder thinking) {
+        String text = "结论：该需求当前状态是「" + UserFacingText.statusLabel(target.status())
+                + "」，不在评审中，不能执行审批或驳回。\n"
+                + "依据：已按需求编码 " + target.reqCode() + " 在需求平台核对过当前状态。\n"
+                + "下一步：如需变更，请先让需求回到评审中，或告诉我你想执行的其他操作。\n"
+                + "本次未执行任何写入。\n"
+                + "置信度：高（状态以需求平台实时数据为准）。";
+        return new AgentReply(taskId, text, List.of(), Confidence.HIGH, List.of(), usage, false, null,
+                TurnStatus.COMPLETED, thinking.finish("已核对当前状态"), null);
+    }
+
+    /** 纠正话术命中：先只读核对，据实说明现状，不重复上一轮追问。 */
+    private static AgentReply correctionReply(String taskId, ResolvedReference target, Usage usage,
+                                              ThinkingRecorder thinking) {
+        String text = "结论：已按需求平台当前数据核对，" + target.reqCode()
+                + " 的状态是「" + UserFacingText.statusLabel(target.status()) + "」"
+                + ("SCHEDULED".equals(target.status())
+                ? "，说明上一步的审批已经生效，不需要重复提交。"
+                : ("REJECTED".equals(target.status())
+                ? "，这条需求已被驳回，如需再次提交评审请先修改需求说明。"
+                : "，本次没有再执行任何写入。"))
+                + "\n依据：以需求平台实时状态为准。\n"
+                + "下一步：如需其他操作，直接告诉我。\n"
+                + "置信度：高（状态以需求平台实时数据为准）。";
+        return new AgentReply(taskId, text, List.of(), Confidence.HIGH, List.of(), usage, false, null,
+                TurnStatus.COMPLETED, thinking.finish("已核对当前状态"), null);
+    }
+
+    /** 驳回缺意见：追问一次，附目标实体，不执行任何写入。 */
+    private static AgentReply clarifiedWithRemark(String taskId, List<String> pending, DialogueSlots slots,
+                                                  DialogueIntent intent, Usage usage, ThinkingRecorder thinking,
+                                                  ResolvedReference target) {
+        String text = "结论：要驳回 " + target.reqCode() + "，需要你写明驳回原因。\n"
+                + "依据：驳回必须附评审意见，这是需求平台的要求。\n"
+                + "下一步：请回复「驳回意见：<原因>」，例如「驳回意见：需求描述不完整，缺少验收标准」。\n"
+                + "本次未执行任何写入。\n"
+                + "置信度：高（目标需求已确认，仅缺驳回意见）。";
+        Clarification clarification = new Clarification(List.of("驳回意见"),
+                "请补充驳回意见，我再继续。");
+        return new AgentReply(taskId, text, List.of(), Confidence.HIGH, List.of(), usage, false, null,
+                TurnStatus.NEEDS_CLARIFICATION, thinking.finish("需要确认驳回意见"), clarification);
     }
 
     private static Msg toMsg(SessionMessage message) {
@@ -305,36 +748,37 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
                 && message.getTextContent().trim().equals(input.trim());
     }
 
-    /** 把工具实际用过的入参记进槽位：跨轮继承「刚才的标题」靠它。 */
-    private static DialogueSlots absorbArguments(DialogueSlots slots, ToolRunRecorder recorder) {
-        DialogueSlots next = slots;
-        for (ToolRunRecorder.Run run : recorder.runs()) {
-            next = next.withTool(run.tool());
-            for (Map.Entry<String, Object> arg : run.arguments().entrySet()) {
-                if (arg.getValue() == null) {
-                    continue;
-                }
-                String value = String.valueOf(arg.getValue());
-                if (value.isBlank()) {
-                    continue;
-                }
-                next = next.withField(arg.getKey(), value, DialogueSlots.SOURCE_USER);
-            }
-        }
-        List<String> missing = next.tool() == null ? List.of() : ToolFieldPolicy.missingUserFields(next.tool(), next);
-        return next.withMissingFields(missing);
-    }
-
-    private static List<String> pendingFields(DialogueSlots slots, ToolRunRecorder recorder) {
+    private static List<String> pendingFields(DialogueSlots slots, ToolRunRecorder recorder,
+                                              DialogueIntent intent) {
         Set<String> pending = new LinkedHashSet<>();
-        String tool = slots.tool();
+        String tool = intentToolOf(intent);
+        if (tool == null) {
+            tool = slots.activeTool();
+        }
         if (tool == null) {
             tool = recorder.last().map(ToolRunRecorder.Run::tool).orElse(null);
         }
         if (tool != null) {
             pending.addAll(ToolFieldPolicy.missingUserFields(tool, slots));
+            // 意图已解析到目标实体时，不再追问 id
+            if (intent != null && (intent.targetId() != null || intent.reqCode() != null)) {
+                pending.remove("id");
+            }
         }
         return List.copyOf(pending);
+    }
+
+    private static String intentToolOf(DialogueIntent intent) {
+        if (intent == null || intent.kind() == null) {
+            return null;
+        }
+        return switch (intent.kind()) {
+            case DialogueIntent.APPROVE -> "rdmp_requirement_approve";
+            case DialogueIntent.REJECT -> "rdmp_requirement_reject";
+            case DialogueIntent.CREATE -> "rdmp_requirement_create";
+            case DialogueIntent.QUERY -> "rdmp_requirement_query";
+            default -> null;
+        };
     }
 
     private static AgentReply executed(String taskId, ToolRunRecorder.Run run,
@@ -344,7 +788,7 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         text.append("结论：").append(run.summary()).append('\n');
         text.append("依据：本次通过「").append(action).append("」完成操作，结果以需求平台当前数据为准。\n");
         text.append("下一步：").append(nextStepOf(run.tool())).append('\n');
-        String facts = factsOf(slots);
+        String facts = factsOf(slots, run.tool());
         if (!facts.isBlank()) {
             text.append("已记下的信息：").append(facts).append("。\n");
         }
@@ -363,11 +807,33 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
     }
 
     private static AgentReply clarified(String taskId, List<String> pending, DialogueSlots slots,
-                                        Usage usage, ThinkingRecorder thinking) {
+                                        DialogueIntent intent, Usage usage, ThinkingRecorder thinking,
+                                        ResolvedReference resolved) {
         String pendingText = UserFacingText.pending(pending);
+        int askedBefore = intent == null ? 0 : intent.clarificationCount();
+        String missing = pending.isEmpty() ? null : pending.get(0);
         StringBuilder text = new StringBuilder();
-        text.append("还需要你确认：").append(pendingText).append("。补充后我就能继续。\n");
-        String facts = factsOf(slots);
+        // 重复追问抑制：同一字段第二次追问必须换策略（候选/示例/只读定位），不得重复同一句
+        if (askedBefore >= 2 && missing != null) {
+            text.append("结论：还是要确认「").append(UserFacingText.fieldLabel(missing))
+                    .append("」。我换个方式帮你定位，不再重复追问。\n");
+            if ("id".equals(missing) || "reqCode".equals(missing) || "需求编号".equals(missing)) {
+                text.append("可直接复制的格式示例：REQ-20261226-0006（或直接回复「帮我查这条需求的状态」自动定位）。\n");
+            } else {
+                text.append("可直接复制的格式示例：").append(UserFacingText.fieldLabel(missing))
+                        .append("：<内容>。\n");
+            }
+            text.append("本次未执行任何写入。\n");
+            text.append("置信度：低（还缺少必要信息，暂时无法判断与执行）。");
+            List<String> labels = pending.stream().map(UserFacingText::fieldLabel).toList();
+            Clarification clarification = new Clarification(labels,
+                    "请补充" + pendingText + "，也可以直接回复示例内容。");
+            return new AgentReply(taskId, text.toString(), List.of(), Confidence.LOW, List.of(), usage, false, null,
+                    TurnStatus.NEEDS_CLARIFICATION,
+                    thinking.finish("换个方式确认" + pendingText), clarification);
+        }
+        text.append("结论：还需要你确认：").append(pendingText).append("。补充后我就能继续。\n");
+        String facts = factsOf(slots, intentToolOf(intent));
         if (!facts.isBlank()) {
             text.append("已记下的信息：").append(facts).append("。\n");
         }
@@ -388,15 +854,28 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
                 TurnStatus.DEGRADED, thinking.finish("未能完成，已给出可操作提示"), null);
     }
 
-    /** 输出不完整（截断/空内容）：用户看到可操作原因，内部原因写日志，用量不能因为失败就丢。 */
-    private static AgentReply degradeIncomplete(String taskId, ModelOutputIncompleteException e, Usage usage,
-                                                ThinkingRecorder thinking) {
-        log.warn("对话降级 taskId={} reason={} stopReason={} blocks={} in={} out={}",
-                taskId, e.getReason(), e.getStopReason(), String.join("+", e.getBlockTypes()),
-                e.getInputTokens(), e.getOutputTokens());
-        Usage spent = new Usage(usage.promptTokens() + e.getInputTokens(),
+    /** 降级轮统一出口：记录 pendingTurn（开关开启时），意图保留待续跑。 */
+    private static AgentReply degradeTurn(String taskId, String reason, Usage usage, String input,
+                                          DialogueIntent intent, ToolRunRecorder recorder,
+                                          ThinkingRecorder thinking, DialogueExchange exchange,
+                                          boolean pendingTurnEnabled) {
+        log.warn("对话降级 taskId={} reason={}", taskId, reason);
+        if (pendingTurnEnabled && exchange != null) {
+            exchange.updatePendingTurn(PendingTurn.of(input, intent, recorder.anyWriteAttempted()));
+        }
+        if (exchange != null) {
+            exchange.updateIntent(intent);
+        }
+        return new AgentReply(taskId, UserFacingText.reason(reason, TraceContext.traceIdOr("-")),
+                List.of(), Confidence.LOW, List.of(), usage, true, UserFacingText.category(reason),
+                TurnStatus.DEGRADED, thinking.finish("未能完成，已给出可操作提示"), null);
+    }
+
+    /** 截断降级：把中断轮已消耗的 token 并入用量。 */
+    private static Usage spentUsage(AgentScopeModelAdapter adapter, ModelOutputIncompleteException e) {
+        Usage usage = usageOf(adapter);
+        return new Usage(usage.promptTokens() + e.getInputTokens(),
                 usage.completionTokens() + e.getOutputTokens(), usage.latencyMs(), usage.model());
-        return degradeWithUserText(taskId, "输出截断 / ModelOutputIncomplete", spent, thinking);
     }
 
     private static <T extends Throwable> T causeOf(Throwable error, Class<T> type) {
@@ -423,9 +902,13 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         return raw instanceof DialogueExchange exchange ? exchange : null;
     }
 
-    private static void publishSlots(DialogueExchange exchange, DialogueSlots slots) {
+    /** 状态回写入口：槽位/意图/待续跑轮次经 exchange 由控制器统一持久化。 */
+    private static void publishState(DialogueExchange exchange, DialogueSlots slots,
+                                     DialogueIntent intent, PendingTurn pendingTurn) {
         if (exchange != null) {
             exchange.updateSlots(slots);
+            exchange.updateIntent(intent);
+            exchange.updatePendingTurn(pendingTurn);
         }
     }
 
@@ -441,18 +924,22 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         };
     }
 
-    /** 已收集信息的用户可读摘要，最多 4 项。 */
-    private static String factsOf(DialogueSlots slots) {
-        if (slots == null || slots.fields().isEmpty()) {
+    /** 已收集信息的用户可读摘要：只输出该工具域的业务字段（内部参数已在槽位层拦截），最多 4 项。 */
+    private static String factsOf(DialogueSlots slots, String tool) {
+        if (slots == null || tool == null) {
             return "";
         }
-        List<String> parts = new ArrayList<>();
-        Map<String, String> ordered = new LinkedHashMap<>(slots.fields());
-        ordered.forEach((field, value) -> {
-            if (parts.size() < 4) {
-                parts.add(UserFacingText.fieldLabel(field) + "=" + value);
-            }
-        });
+        List<String> parts = slots.factTexts(tool).stream()
+                .map(raw -> {
+                    int eq = raw.indexOf('=');
+                    String field = eq > 0 ? raw.substring(0, eq) : raw;
+                    String rest = eq > 0 ? raw.substring(eq + 1) : "";
+                    boolean inferred = rest.endsWith("（我理解的，如需修改请直接说）");
+                    String value = inferred ? rest.substring(0, rest.length() - "（我理解的，如需修改请直接说）".length()) : rest;
+                    String label = UserFacingText.fieldLabel(field);
+                    return inferred ? label + "=我理解为「" + value + "」" : label + "=" + value;
+                })
+                .toList();
         return String.join("、", parts);
     }
 

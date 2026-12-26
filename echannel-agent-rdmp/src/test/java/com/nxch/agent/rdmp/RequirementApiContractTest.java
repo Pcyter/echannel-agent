@@ -107,7 +107,8 @@ class RequirementApiContractTest {
         when(page.getPageNumber()).thenReturn(1L);
         when(page.getPageSize()).thenReturn(20L);
         when(page.getRecords()).thenReturn(List.of(draft()));
-        when(requirementService.page(any(), any(), any(), any(), anyInt(), anyInt())).thenReturn(page);
+        // U06：controller 透传 reqCode（未提供为 null，行为与历史一致），stub 与 7 参重载对齐
+        when(requirementService.page(any(), any(), any(), any(), any(), anyInt(), anyInt())).thenReturn(page);
 
         mvc.perform(get("/api/v1/requirements").param("page", "1").param("size", "20"))
                 .andExpect(status().isOk())

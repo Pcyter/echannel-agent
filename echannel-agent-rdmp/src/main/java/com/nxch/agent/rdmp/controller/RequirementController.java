@@ -52,8 +52,8 @@ public class RequirementController {
     }
 
     /**
-     * U06 GET {@code /api/v1/requirements}：按状态、优先级、类型与关键字分页过滤（{@code size≤100}，id 倒序）。
-     * 只读，无前置条件；返回 {@code code=0} 与总数、页码、页大小及需求视图列表。
+     * U06 GET {@code /api/v1/requirements}：按状态、优先级、类型、关键字与需求编码分页过滤（{@code size≤100}，id 倒序）。
+     * {@code reqCode} 为精确匹配（与其它条件为「与」关系），未提供时行为与历史版本一致。只读。
      */
     @GetMapping
     public ApiResponse<PageResult<RequirementView>> page(
@@ -61,9 +61,10 @@ public class RequirementController {
             @RequestParam(required = false) String priority,
             @RequestParam(required = false) String type,
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String reqCode,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
-        Page<ReqRequirement> p = requirementService.page(status, priority, type, keyword, page, size);
+        Page<ReqRequirement> p = requirementService.page(status, priority, type, keyword, reqCode, page, size);
         return ApiResponse.ok(new PageResult<>(p.getTotalRow(), (int) p.getPageNumber(), (int) p.getPageSize(),
                 p.getRecords().stream().map(RequirementView::from).toList()));
     }

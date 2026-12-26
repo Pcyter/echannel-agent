@@ -63,7 +63,8 @@ const loadingSummary = ref('')
 const activeStream = ref<StreamHandle | null>(null)
 const writeTools = [
   { value: 'rdmp_requirement_create', label: '新增需求' },
-  { value: 'rdmp_requirement_approve', label: '审批需求' }
+  { value: 'rdmp_requirement_approve', label: '审批需求' },
+  { value: 'rdmp_requirement_reject', label: '驳回需求' }
 ]
 const examples = ['你能做什么？', '帮我查一下最近的需求', '帮我建一条需求']
 const listRef = ref<HTMLElement | null>(null)
@@ -448,7 +449,7 @@ onMounted(async () => {
           <div v-if="items.length === 0" class="empty muted">
             <p class="empty__lead">
               我是「电子渠道 Agent 能力底座演示助手」：可以介绍平台能做什么、查询需求，
-              勾选下方授权项后还能帮你新增或审批需求。
+              勾选下方授权项后还能帮你新增、审批或驳回需求。
             </p>
             <div class="empty__examples">
               <button v-for="example in examples" :key="example" class="ghost" type="button" @click="useExample(example)">

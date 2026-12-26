@@ -26,6 +26,11 @@ public class RequirementQueryTool implements AgentTool<RequirementQueryTool.Inpu
         this.rdmpClient = rdmpClient;
     }
 
+    /** 供运行时取需求平台访问入口（实体解析、只读核对）。 */
+    public RdmpClient rdmpClient() {
+        return rdmpClient;
+    }
+
     public record Input(String status, String priority, String type, String keyword,
                         int page, int size) {
     }

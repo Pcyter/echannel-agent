@@ -39,6 +39,16 @@ public record SessionData(
         return new SessionData(sessionId, messages, next, createdAt, Instant.now());
     }
 
+    /** 删除一个会话属性（用于清除已完成的 pendingTurn）。 */
+    public SessionData withoutAttribute(String key) {
+        if (!attributes.containsKey(key)) {
+            return this;
+        }
+        Map<String, String> next = new LinkedHashMap<>(attributes);
+        next.remove(key);
+        return new SessionData(sessionId, messages, next, createdAt, Instant.now());
+    }
+
     /** 只保留最近 N 条，用于控制单会话体积 */
     public SessionData keepLast(int n) {
         if (messages.size() <= n) {

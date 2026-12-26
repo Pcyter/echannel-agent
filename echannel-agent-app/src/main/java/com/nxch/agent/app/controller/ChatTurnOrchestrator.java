@@ -2,7 +2,9 @@ package com.nxch.agent.app.controller;
 
 import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.runtime.rdmp.DialogueExchange;
+import com.nxch.agent.runtime.rdmp.DialogueIntent;
 import com.nxch.agent.runtime.rdmp.DialogueSlots;
+import com.nxch.agent.runtime.rdmp.PendingTurn;
 import com.nxch.agent.core.conversation.AssistantSnapshot;
 import com.nxch.agent.core.conversation.ConversationHistoryStore;
 import com.nxch.agent.core.conversation.ConversationTurn;
@@ -92,7 +94,9 @@ public class ChatTurnOrchestrator {
                 ? AgentRequest.DEFAULT_MAX_ROUNDS
                 : request.maxRounds();
         DialogueExchange exchange = new DialogueExchange(
-                DialogueSlots.fromJson(session.attributes().get(DialogueSlots.SESSION_ATTRIBUTE)));
+                DialogueSlots.fromJson(session.attributes().get(DialogueSlots.SESSION_ATTRIBUTE)),
+                DialogueIntent.fromJson(session.attributes().get(DialogueIntent.SESSION_ATTRIBUTE)),
+                PendingTurn.fromJson(session.attributes().get(PendingTurn.SESSION_ATTRIBUTE)));
         AgentRequest agentRequest = new AgentRequest(
                 request.sessionId(), request.input(), request.allowedTools(),
                 Map.of(DialogueExchange.VARIABLE_KEY, exchange), maxRounds);
@@ -135,9 +139,16 @@ public class ChatTurnOrchestrator {
     }
 
     public ChatResponse finish(PreparedTurn turn, AgentReply reply) {
-        SessionData session = turn.session().withAttribute(DialogueSlots.SESSION_ATTRIBUTE,
-                        turn.exchange().slots().toJson())
-                .append(SessionMessage.of("assistant", reply.text()));
+        SessionData session = turn.session()
+                .withAttribute(DialogueSlots.SESSION_ATTRIBUTE, turn.exchange().slots().toJson())
+                .withAttribute(DialogueIntent.SESSION_ATTRIBUTE, turn.exchange().intent().toJson());
+        if (turn.exchange().pendingTurn() != null) {
+            session = session.withAttribute(PendingTurn.SESSION_ATTRIBUTE,
+                    turn.exchange().pendingTurn().toJson());
+        } else {
+            session = session.withoutAttribute(PendingTurn.SESSION_ATTRIBUTE);
+        }
+        session = session.append(SessionMessage.of("assistant", reply.text()));
         sessionStore.save(session);
 
         rememberTurn(turn, reply, session);

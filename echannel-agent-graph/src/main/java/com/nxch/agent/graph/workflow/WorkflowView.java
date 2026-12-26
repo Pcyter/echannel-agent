@@ -23,15 +23,29 @@ public record WorkflowView(
         String approvalOpinion,
         String requirementId,
         String failure,
-        String traceId) {
+        String traceId,
+        String reviewMode,
+        String targetRequirementId,
+        String targetReqCode) {
 
     public WorkflowView {
         missingFields = missingFields == null ? List.of() : List.copyOf(missingFields);
+        reviewMode = reviewMode == null || reviewMode.isBlank() ? "NEW" : reviewMode;
+        targetRequirementId = targetRequirementId == null ? "" : targetRequirementId;
+        targetReqCode = targetReqCode == null ? "" : targetReqCode;
+    }
+
+    /** 兼容旧调用方：不区分入口模式时使用。 */
+    public WorkflowView(
+            String workflowId, String status, List<String> missingFields, String analysis,
+            String approvalOpinion, String requirementId, String failure, String traceId) {
+        this(workflowId, status, missingFields, analysis, approvalOpinion, requirementId,
+                failure, traceId, null, null, null);
     }
 
     /** 复制一份并覆盖失败原因，用于恢复失败时的可读提示。 */
     public WorkflowView withFailure(String message) {
         return new WorkflowView(workflowId, status, missingFields, analysis, approvalOpinion,
-                requirementId, message, traceId);
+                requirementId, message, traceId, reviewMode, targetRequirementId, targetReqCode);
     }
 }

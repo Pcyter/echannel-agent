@@ -19,11 +19,17 @@ public final class ToolRunRecorder {
         public Run {
             arguments = arguments == null ? Map.of() : Map.copyOf(arguments);
         }
+
+        /** 工具返回的业务数据键（如 reqCodes/id），供实体解析与槽位回填使用。 */
+        public boolean mentions(String text) {
+            return summary != null && text != null && summary.contains(text);
+        }
     }
 
     private final List<Run> runs = new ArrayList<>();
     private final List<String> denied = new ArrayList<>();
     private final Map<String, Run> executed = new LinkedHashMap<>();
+    private final List<Map<String, Object>> resultData = new ArrayList<>();
 
     /** 成功执行：同一次请求内相同入参只真正执行一次，后续命中返回首次结果。 */
     public Optional<Run> previous(String tool, Map<String, Object> arguments) {
@@ -34,6 +40,35 @@ public final class ToolRunRecorder {
         Run run = new Run(tool, arguments, true, summary);
         runs.add(run);
         executed.putIfAbsent(key(tool, arguments), run);
+    }
+
+    /** 记录成功执行的业务数据（供实体解析从工具结果中取标识）。 */
+    public void recordData(Map<String, Object> data) {
+        if (data != null) {
+            resultData.add(data);
+        }
+    }
+
+    /** 本请求内全部工具返回的业务数据。 */
+    public List<Map<String, Object>> resultData() {
+        return List.copyOf(resultData);
+    }
+
+    /** 最近一次成功写操作（approve/reject/create）；无则 empty。 */
+    public Optional<Run> lastWrite() {
+        return runs.stream()
+                .filter(r -> r.ok() && isWriteTool(r.tool()))
+                .reduce((a, b) -> b);
+    }
+
+    /** 本轮是否尝试过写操作（含被授权拒绝或执行失败）：降级重放前据此决定是否先只读核对。 */
+    public boolean anyWriteAttempted() {
+        return runs.stream().anyMatch(r -> isWriteTool(r.tool()))
+                || denied.stream().anyMatch(ToolRunRecorder::isWriteTool);
+    }
+
+    private static boolean isWriteTool(String tool) {
+        return tool != null && (tool.endsWith("_approve") || tool.endsWith("_reject") || tool.endsWith("_create"));
     }
 
     public void recordError(String tool, Map<String, Object> arguments, String summary) {

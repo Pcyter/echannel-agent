@@ -29,6 +29,7 @@ public class RdmpClient {
     static final String TOOL_CREATE = "rdmp_requirement_create";
     static final String TOOL_APPROVE = "rdmp_requirement_approve";
     static final String TOOL_QUERY = "rdmp_requirement_query";
+    static final String TOOL_REJECT = "rdmp_requirement_reject";
 
     private static final ParameterizedTypeReference<ApiResponse<RequirementView>> VIEW_TYPE =
             new ParameterizedTypeReference<>() {
@@ -123,9 +124,10 @@ public class RdmpClient {
                 .body(VIEW_TYPE));
     }
 
-    /** U09 审批流转（action 由调用方给定，本期固定 approve）。 */
+    /** U09 审批流转：approve 固定走审批工具别名，reject 走驳回工具别名。 */
     public RequirementView transition(long id, TransitionRequest body, String userId) {
-        return call(TOOL_APPROVE, () -> rest.post()
+        String tool = "reject".equals(body == null ? null : body.action()) ? TOOL_REJECT : TOOL_APPROVE;
+        return call(tool, () -> rest.post()
                 .uri("/api/v1/requirements/{id}/transitions", id)
                 .header("Content-Type", "application/json")
                 .header("X-User-Id", userId)
@@ -147,17 +149,26 @@ public class RdmpClient {
     /** U06 分页查询。 */
     public PageResult<RequirementView> page(String status, String priority, String type,
                                             String keyword, int page, int size) {
+        return page(status, priority, type, keyword, null, page, size);
+    }
+
+    /** U06 分页查询 + 可选需求编码精确过滤（reqCode eq 条件，不退化为标题模糊匹配）。 */
+    public PageResult<RequirementView> page(String status, String priority, String type,
+                                            String keyword, String reqCode, int page, int size) {
         int p = Math.max(page, 1);
         int s = size <= 0 ? 20 : Math.min(size, 100);
         return call(TOOL_QUERY, () -> rest.get()
-                .uri(uri -> uri.path("/api/v1/requirements")
-                        .queryParamIfPresent("status", java.util.Optional.ofNullable(status))
-                        .queryParamIfPresent("priority", java.util.Optional.ofNullable(priority))
-                        .queryParamIfPresent("type", java.util.Optional.ofNullable(type))
-                        .queryParamIfPresent("keyword", java.util.Optional.ofNullable(keyword))
-                        .queryParam("page", p)
-                        .queryParam("size", s)
-                        .build())
+                .uri(uri -> {
+                    uri.path("/api/v1/requirements")
+                            .queryParamIfPresent("status", java.util.Optional.ofNullable(status))
+                            .queryParamIfPresent("priority", java.util.Optional.ofNullable(priority))
+                            .queryParamIfPresent("type", java.util.Optional.ofNullable(type))
+                            .queryParamIfPresent("keyword", java.util.Optional.ofNullable(keyword))
+                            .queryParamIfPresent("reqCode", java.util.Optional.ofNullable(reqCode));
+                    return uri.queryParam("page", p)
+                            .queryParam("size", s)
+                            .build();
+                })
                 .header("X-User-Id", "agent-reader")
                 .retrieve()
                 .body(PAGE_TYPE));

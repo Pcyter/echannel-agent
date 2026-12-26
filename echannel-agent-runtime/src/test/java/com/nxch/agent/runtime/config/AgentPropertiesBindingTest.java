@@ -53,8 +53,19 @@ class AgentPropertiesBindingTest {
 
     @Test
     void dialogueTimeoutIsClampedToSafeRange() {
-        assertThat(new AgentProperties.Dialogue(10, 5).effectiveTimeoutSeconds()).isEqualTo(30);
-        assertThat(new AgentProperties.Dialogue(10, 9999).effectiveTimeoutSeconds()).isEqualTo(600);
-        assertThat(new AgentProperties.Dialogue(10, 180).effectiveTimeoutSeconds()).isEqualTo(180);
+        assertThat(new AgentProperties.Dialogue(10, 5, null, null).effectiveTimeoutSeconds()).isEqualTo(30);
+        assertThat(new AgentProperties.Dialogue(10, 9999, null, null).effectiveTimeoutSeconds()).isEqualTo(600);
+        assertThat(new AgentProperties.Dialogue(10, 180, null, null).effectiveTimeoutSeconds()).isEqualTo(180);
+    }
+
+    @Test
+    void entityResolutionAndPendingTurnDefaultOnAndCanBeDisabled() {
+        // 默认开启（null 归一为 true）
+        assertThat(AgentProperties.defaults().dialogue().isEntityResolutionEnabled()).isTrue();
+        assertThat(AgentProperties.defaults().dialogue().isPendingTurnEnabled()).isTrue();
+        // 显式关闭后行为回落
+        AgentProperties.Dialogue off = new AgentProperties.Dialogue(10, 180, false, false);
+        assertThat(off.isEntityResolutionEnabled()).isFalse();
+        assertThat(off.isPendingTurnEnabled()).isFalse();
     }
 }

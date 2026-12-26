@@ -195,9 +195,30 @@ flowchart TB
 
 依赖方向：`app → runtime → {model, tools} → core`，`graph → core`；`runtime` 的启动类由 `app` 显式排除（`AgentApplication` 用 `@SpringBootConfiguration + @EnableAutoConfiguration + @AutoConfigurationPackage + @ComponentScan(excludeFilters=RuntimeApplication.class)`）。`runtime` 可执行包加 `<classifier>exec</classifier>`，避免 `repackage` 覆盖被 `app` 依赖的主 artifact。
 
+#### 9.1.1 对话能力与工具目录（`improve-dialogue-graph-approval-flow` 后口径）
+
+对话运行时（`AgentScopeDialogueRuntime`）面向用户的业务能力固定为四件套，全部经 RDMP REST 工具面落地；能力清单由 `CapabilityCatalog` 从 `ToolRegistry` 生成，systemPrompt 不再拼原始工具名：
+
+| 工具名（内部） | 用户能力 | 权限 | 意见/必填 |
+| --- | --- | --- | --- |
+| `rdmp_requirement_query` | 查询需求（状态/优先级/类型/关键词，分页） | 只读，默认放行 | 无 |
+| `rdmp_requirement_create` | 新增需求 | 写，需前端勾选授权 | title 必填 |
+| `rdmp_requirement_approve` | 审批通过（REVIEWING→SCHEDULED） | 写，需单独授权 | 无（remark 可选） |
+| `rdmp_requirement_reject` | 驳回（REVIEWING→REJECTED） | 写，**独立授权项**，与审批互不替代 | **remark 必填**（驳回原因） |
+
+行为要点（均为本轮变更落地的回归口径）：
+
+- **审批/驳回编排**：resolve → precheck → execute → report（`RequirementReviewFlow`）。编码 `REQ-YYYYMMDD-NNNN` 与裸数字 id 都可定位；解析不到唯一目标时给出核对/候选文案，不机械追问「需求编号」；同一字段第二次追问必须换策略（给可复制的格式示例）。
+- **预检查询不得当结论**：审批/驳回轮里的只读定位查询不作为最终答复；查询轮按查询结果正常收口（0 条如实报 0 条，不编造）。
+- **纠正话术**（「上一步已经提交过了」等）触发只读核对，据实说明当前状态，不重复写、不重复追问。
+- **版本冲突**（上游 1005）：只读刷新后请用户确认是否按最新版本继续，不自动重试写入。
+- **降级续跑**：模型通道失败轮记录 `PendingTurn`，用户回复「继续/重试/再来一次」等续跑词时重放原输入；无待续操作时直接说明；中断前可能已写入的（`mayHaveWritten`）先只读核对再决定是否重放写操作。
+- **槽位来源**：只有用户原话抽取值（user）与实体解析结果（resolved）落槽；模型自造参数无原话依据不落槽；`page/size/version` 等内部参数经白名单拦截，不进入「已记下的信息」。
+
 ### 9.2 Graph 工作流与 MCP
 
-- 四节点 `StateGraph`：`submit → analyze → approval_opinion → [interruptBefore("persist")] → persist`，共享 `OverAllState` 13 个键（`ReplaceStrategy`）。
+- `StateGraph` 两条链路共用一张图：新建链路 `submit → analyze → approval_opinion → [interruptBefore("persist")] → persist`；既有需求评审链路（`ApprovalWorkflowService.submit` 带 `ReviewTarget` 时）`submit(EXISTING) → review_precheck → approval_opinion → [interruptBefore("review_persist")] → review_persist`。`interruptBefore` 为覆盖式赋值，两个中断节点必须一次 varargs 传入。共享 `OverAllState` 键含 `REVIEW_MODE/TARGET_*`（`ReplaceStrategy`）。
+- 驳回决策空意见直接返回可读失败且不 `updateState`，流程停留中断点；`persist` 的 REJECT 分支写意见与 `STATUS_REJECTED`，需求不落库；既有评审经 `transitionExisting` 流转（REJECT 必填意见）。
 - HITL 中断态判据为检查点快照 `StateSnapshot.next()` 指向非 `__END__`/`__START__` 的待执行节点（`getPendingInterruption` 对编译期 `interruptBefore` 返回空）；恢复走 `updateState` + `invoke(Map.of(), updated.withResume())`，批准/修改/驳回三路径幂等，驳回不落库。
 - 检查点：`FileSystemSaver`（`graph.checkpoint.type=file`，默认 `./data/graph-checkpoints`），可选 `MemorySaver`；`workflowId` 即 checkpoint `threadId` 与落库幂等键。
 - rdmp MCP 工具面：`rdmp_requirement_search`（只读）、`rdmp_requirement_write_opinion`（写）、`rdmp_requirement_persist`（写，事务+幂等）。`McpToolAuthorization` 校验 `X-User-Id`/`X-Trace-Id` 必填与写工具 `X-Allowed-Tools` 显式授权；Graph 侧 `NodeToolPermissions` 最小化绑定，双侧默认拒绝。
@@ -211,7 +232,7 @@ flowchart TB
 
 ### 9.4 模式开关与验证
 
-- `agent.runtime.mode=embedded|a2a`（默认 `embedded`）：`a2a` 时 app 侧内嵌 `AgentScopeDialogueRuntime` 与三个 rdmp 工具退场，`A2aAgentRuntime` 生效；`scripts/demo-up.ps1 -Embedded` 回退三进程。
+- `agent.runtime.mode=embedded|a2a`（默认 `embedded`）：`a2a` 时 app 侧内嵌 `AgentScopeDialogueRuntime` 与四个 rdmp 工具（query/create/approve/reject）退场，`A2aAgentRuntime` 生效；`scripts/demo-up.ps1 -Embedded` 回退三进程。
 - 启动脚本：`scripts/demo-up.ps1` 默认五进程（8080/8081/8082/8084/8085），覆盖端口占用检查、健康等待、`-Stop` 清理、`-WithWeb -Agui` 前端切换。
 - 验证口径：`mvn clean test` 全绿；`demo-up.ps1 -SkipBuild` 五进程 `/actuator/health` 均 200，双端 AgentCard 200 且 `protocolVersion=1.0`，经网关 AG-UI SSE 收到完整帧序列，`-Stop` 全部退出。
 
