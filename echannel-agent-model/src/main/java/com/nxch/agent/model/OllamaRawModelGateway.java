@@ -27,8 +27,10 @@ public class OllamaRawModelGateway implements RawModelGateway {
 
     public OllamaRawModelGateway(
             @Value("${agent.model.ollama.base-url:http://localhost:11434}") String baseUrl,
-            @Value("${agent.model.ollama.model:qwen2.5:7b}") String model) {
-        this.client = RestClient.builder().baseUrl(baseUrl).build();
+            @Value("${agent.model.ollama.model:qwen2.5:7b}") String model,
+            @Value("${agent.model.ollama.timeout-ms:3000}") long timeoutMs,
+            @Value("${agent.model.ollama.read-timeout-ms:60000}") long readTimeoutMs) {
+        this.client = ModelHttpClientPolicy.restClient(baseUrl, timeoutMs, readTimeoutMs);
         this.model = model;
     }
 

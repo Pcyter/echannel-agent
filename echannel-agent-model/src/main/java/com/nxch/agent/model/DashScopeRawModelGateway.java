@@ -30,8 +30,10 @@ public class DashScopeRawModelGateway implements RawModelGateway {
     public DashScopeRawModelGateway(
             @Value("${agent.model.dashscope.base-url:https://dashscope.aliyuncs.com/compatible-mode/v1}") String baseUrl,
             @Value("${agent.model.dashscope.api-key:}") String apiKey,
-            @Value("${agent.model.dashscope.model:qwen-plus}") String model) {
-        this.client = RestClient.builder().baseUrl(baseUrl).build();
+            @Value("${agent.model.dashscope.model:qwen-plus}") String model,
+            @Value("${agent.model.dashscope.timeout-ms:3000}") long timeoutMs,
+            @Value("${agent.model.dashscope.read-timeout-ms:60000}") long readTimeoutMs) {
+        this.client = ModelHttpClientPolicy.restClient(baseUrl, timeoutMs, readTimeoutMs);
         this.apiKey = apiKey;
         this.model = model;
     }

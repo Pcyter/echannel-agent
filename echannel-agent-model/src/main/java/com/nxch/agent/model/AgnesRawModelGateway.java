@@ -4,7 +4,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestClient;
 
 /**
  * agnes 通道（Anthropic Messages 协议兼容）。
@@ -22,8 +21,10 @@ public class AgnesRawModelGateway extends AnthropicMessagesGateway {
             @Value("${agent.model.agnes.base-url:https://api.agnes-ai.cn/v1}") String baseUrl,
             @Value("${agent.model.agnes.api-key:}") String apiKey,
             @Value("${agent.model.agnes.model:agnes-3.0-flash}") String model,
-            @Value("${agent.model.agnes.anthropic-version:2023-06-01}") String anthropicVersion) {
-        super(RestClient.builder().baseUrl(baseUrl).build(), model, anthropicVersion);
+            @Value("${agent.model.agnes.anthropic-version:2023-06-01}") String anthropicVersion,
+            @Value("${agent.model.agnes.timeout-ms:3000}") long timeoutMs,
+            @Value("${agent.model.agnes.read-timeout-ms:60000}") long readTimeoutMs) {
+        super(ModelHttpClientPolicy.restClient(baseUrl, timeoutMs, readTimeoutMs), model, anthropicVersion);
         this.apiKey = apiKey;
     }
 

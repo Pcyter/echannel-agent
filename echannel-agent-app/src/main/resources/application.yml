@@ -39,14 +39,26 @@ agent:
       base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
       api-key: ${DASHSCOPE_API_KEY:}
       model: qwen-plus
+      # 连接超时（毫秒，缺省 3000）：建连阶段的上限，防上游不可达时无限重试
+      timeout-ms: ${DASHSCOPE_TIMEOUT_MS:3000}
+      # 读取超时（毫秒，缺省 60000）：等待响应的上限，须小于对话整轮超时
+      read-timeout-ms: ${DASHSCOPE_READ_TIMEOUT_MS:60000}
     ollama:
       base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
       model: qwen2.5:7b
+      # 连接超时（毫秒，缺省 3000）
+      timeout-ms: ${OLLAMA_TIMEOUT_MS:3000}
+      # 读取超时（毫秒，缺省 60000）：本地模型冷启动较慢时可按需调大
+      read-timeout-ms: ${OLLAMA_READ_TIMEOUT_MS:60000}
     agnes:
       base-url: ${AGNES_BASE_URL:https://api.agnes-ai.cn/v1}
       api-key: ${AGNES_API_KEY:}
       model: ${AGNES_MODEL:agnes-3.0-flash}
       anthropic-version: 2023-06-01
+      # 连接超时（毫秒，缺省 3000）
+      timeout-ms: ${AGNES_TIMEOUT_MS:3000}
+      # 读取超时（毫秒，缺省 60000）
+      read-timeout-ms: ${AGNES_READ_TIMEOUT_MS:60000}
     newland:
       base-url: ${NEWLAND_BASE_URL:http://172.32.150.226:4000}
       auth-token: ${NEWLAND_AUTH_TOKEN:}

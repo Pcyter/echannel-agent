@@ -67,7 +67,7 @@ class AgnesRawModelGatewayTest {
                 """, path, headers, body);
 
         AgnesRawModelGateway gateway = new AgnesRawModelGateway(
-                base, "test-key", "agnes-3.0-flash", "2023-06-01");
+                base, "test-key", "agnes-3.0-flash", "2023-06-01", 3000L, 60000L);
 
         ModelResponse response = gateway.chat(
                 List.of(ModelMessage.system("能力底座助手"), ModelMessage.user("登录失败原因")),
@@ -91,7 +91,7 @@ class AgnesRawModelGatewayTest {
     @Test
     void blankApiKeyShouldFailFast() throws IOException {
         AgnesRawModelGateway gateway = new AgnesRawModelGateway(
-                "http://127.0.0.1:1", " ", "agnes-3.0-flash", "2023-06-01");
+                "http://127.0.0.1:1", " ", "agnes-3.0-flash", "2023-06-01", 3000L, 60000L);
 
         assertThatThrownBy(() -> gateway.chat(
                 List.of(ModelMessage.user("hi")), ModelOptions.defaults()))
@@ -109,7 +109,7 @@ class AgnesRawModelGatewayTest {
         String base = startServer(500, "{\"error\":\"boom\"}", path, headers, body);
 
         AgnesRawModelGateway gateway = new AgnesRawModelGateway(
-                base, "test-key", "agnes-3.0-flash", "2023-06-01");
+                base, "test-key", "agnes-3.0-flash", "2023-06-01", 3000L, 60000L);
 
         assertThatThrownBy(() -> gateway.chat(
                 List.of(ModelMessage.user("hi")), ModelOptions.defaults()))

@@ -3,12 +3,7 @@ package com.nxch.agent.model;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestClient;
-
-import java.net.http.HttpClient;
-import java.time.Duration;
 
 /**
  * 内部模型通道（Anthropic Messages 协议代理，LiteLLM 风格）。
@@ -39,19 +34,10 @@ public class NewlandRawModelGateway extends AnthropicMessagesGateway {
             @Value("${agent.model.newland.timeout-ms:3000000}") long timeoutMs,
             @Value("${agent.model.newland.retry-max-tokens:8192}") int retryMaxTokens,
             @Value("${agent.model.newland.retry-budget-ms:90000}") long retryBudgetMs) {
-        super(client(baseUrl, timeoutMs), model, anthropicVersion);
+        super(ModelHttpClientPolicy.restClient(baseUrl, CONNECT_TIMEOUT_MS, timeoutMs), model, anthropicVersion);
         this.authToken = authToken;
         this.configuredRetryMaxTokens = retryMaxTokens > 0 ? retryMaxTokens : 8192;
         this.configuredRetryBudgetMs = retryBudgetMs > 0 ? retryBudgetMs : 90_000L;
-    }
-
-    private static RestClient client(String baseUrl, long timeoutMs) {
-        HttpClient httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofMillis(CONNECT_TIMEOUT_MS))
-                .build();
-        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(Duration.ofMillis(timeoutMs));
-        return RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory).build();
     }
 
     @Override
