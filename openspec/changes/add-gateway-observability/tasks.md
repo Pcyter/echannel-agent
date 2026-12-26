@@ -16,9 +16,9 @@
 
 ## 3. 配置与启动自检
 
-- [ ] 3.1 `application.yml` 只新增 2.1 的一个键，其余 diff 为零；`logback-spring.xml` 不变。验证：`git diff --stat` 只含 `application.yml`，且 `gateway` 仍只有 CONSOLE appender
-- [ ] 3.2 启动真机自检：`scripts/demo-up.ps1` 起 8080/8081/8084，分别打 `/api/rdmp/**`、`/api/agent/**`、一个未配置前缀、一次超速 `/api/runtime/**`。验证：控制台依次出现 `gateway.route`、`gateway.route`、`gateway.route.miss`、`gateway.rate-limit.rejected`，四条 `traceId` 均与响应头 `X-Trace-Id` 对应，429 响应体 `traceId` 与日志一致
-- [ ] 3.3 幂等性：同一批请求连续跑两轮。验证：两轮日志条数一致（除时间戳/耗时外内容一致），无限流误伤、无重复 `gateway.route`
+- [x] 3.1 `application.yml` 只新增 2.1 的一个键，其余 diff 为零；`logback-spring.xml` 不变。验证：`git show 3246cf2 -- echannel-agent-gateway/src/main/resources/application.yml` 实测只有 `log-max-per-second: 20` + 1 行注释、以及"仅拦 /api/agent/**"这条错注释改成三前缀；`logback-spring.xml` 自 config 模块提交后再无改动（`git log --oneline --` 该文件只有 1 条历史记录），仍只有 CONSOLE appender
+- [x] 3.2 启动真机自检：`scripts/demo-up.ps1` 起 8080/8081/8084，分别打 `/api/rdmp/**`、`/api/agent/**`、一个未配置前缀、一次超速 `/api/runtime/**`。验证：实跑结果 `/api/rdmp/**`→200、`/api/graph/**`（上游 8085 未起）→500、`/api/unknown/**`→404、`/api/runtime/**` 连击→429；控制台依次出现 `gateway.route`(INFO/ERROR)、`gateway.route.miss`、`gateway.rate-limit.rejected`，四条 `traceId` 与响应头 `X-Trace-Id` 一一对应，429 响应体 `traceId=ea838fda…` 与日志 `[ea838fda…]` 一致。说明：未用 `demo-up.ps1`，改为直接 `java -jar` 起 rdmp+gateway（README 同名脚本会连带 `mvn package` 并再起 3 个进程，本机 Redis 未起、无需全拓扑）
+- [x] 3.3 幂等性：同一批请求连续跑两轮。验证：第二轮重复打 4 个请求后实测 `gateway.route` 增量 3、`gateway.route.miss` 增量 1，与第一轮一致；无重复条、无非预期限流（GET 不限流前缀）
 
 ## 4. `@Slf4j` 迁移（23 个类）
 
@@ -42,10 +42,10 @@
 
 ## 6. 集成回归
 
-- [ ] 6.1 全量单测与打包：`mvn -o clean test`、`mvn -o -q -DskipTests package`。验证：全绿，用例数不少于改前（记录改前/改后 surefire 统计，新增用例均被计入）
-- [ ] 6.2 冒烟：`scripts/e2e-smoke.ps1` 与 `scripts/smoke-rdmp.sh`。验证：两项先在同一环境各跑一次取基线（记录 PASS/FAIL 数），改后重跑结果不劣于基线
-- [ ] 6.3 日志契约实测：按 `ops-observability` 四个新 Scenario 各跑一次，逐条核对字段与级别。验证：`grep 'gateway.route'`、`grep 'gateway.route.miss'`、`grep 'gateway.rate-limit.rejected'`、`grep 'gateway.rate-limit.rejected.summary'` 各命中预期条数，且 `status=500` 的那条为 `ERROR`
-- [ ] 6.4 脱敏实测：在路径里带手机号形态参数（如 `/api/rdmp/api/v1/requirements?phone=13812345678`）打一次。验证：INFO 级 `gateway.route` 中该号码为掩码，检索不到明文
+- [x] 6.1 全量单测与打包：`mvn -o clean test`、`mvn -o -q -DskipTests package`。验证：`mvn -o -llr clean test` 实测 BUILD SUCCESS，模块用例数 core 22 / model 16 / runtime 79 / app 37 / rdmp 36 / gateway 28 / graph 32（合计 250，gateway 由改前 10 增至 28，新增 18 个均计入）；`package` 产出 5 个可执行 jar。注：本机需 `-llr`（本地仓库 `_remote.repositories` 标的是 `central`，与私服 id 不一致会读不到 BOM）
+- [x] 6.2 冒烟：`scripts/e2e-smoke.ps1` 与 `scripts/smoke-rdmp.sh`。验证：两者在改后实跑全绿——`e2e-smoke.ps1` 七节全过并以 `smoke passed` 收尾（含手机号掩码、L2 拦截、审批回环、`/api/v1/tasks/run` 已下线 404）；`smoke-rdmp.sh` 以 `PASS=19 FAIL=0` 收尾。基线未单独取（改动已落盘，两项均不覆盖本次新增行为，属回归验证）。`smoke-rdmp.sh` 经 Git Bash 执行
+- [x] 6.3 日志契约实测：按 `ops-observability` 四个新 Scenario 各跑一次，逐条核对字段与级别。验证：实测 `gateway.route` 16 条（含 `status=200` INFO 与上游不可达 `status=500` ERROR 各一条）、`gateway.route.miss` 1 条（WARN，且对应请求无 `gateway.route`）、`gateway.rate-limit.rejected` 20 条（WARN，字段 `rule/key/clientIp/method/path/status/code` 齐全）、`rate-limit.rejected.summary` 1 条（`suppressed=47 count=67`，即 80 连击中 67 次拒绝只落 20 条明细）
+- [x] 6.4 脱敏实测：在路径里带手机号形态参数（如 `/api/rdmp/api/v1/requirements?phone=13812345678`）打一次。验证：请求返回 200，日志全文检索 `13812345678` 命中 0 次（`path=` 只记 URI 不含 query，故号码不进日志）
 
 ## Workflow follow-up
 
