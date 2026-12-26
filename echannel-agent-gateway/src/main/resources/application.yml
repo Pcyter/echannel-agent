@@ -14,9 +14,11 @@ spring:
       server:
         webmvc:
           # G01：路由表。D3 已定 yml 起步，预置路由只读（G02 管理页只读展示）
+          # 上游地址一律走占位符（P6-2）：默认值仅覆盖本地单机演示，部署时用环境变量覆盖，
+          # 避免"打进产物就是 localhost"导致上线后全部 502。
           routes:
             - id: rdmp
-              uri: http://localhost:8084
+              uri: ${GATEWAY_ROUTE_RDMP_URI:http://localhost:8084}
               predicates:
                 - Path=/api/rdmp/**
               filters:
@@ -26,7 +28,7 @@ spring:
                 - RemoveResponseHeader=Access-Control-Allow-Origin
                 - RemoveResponseHeader=Access-Control-Allow-Credentials                
             - id: agent
-              uri: http://localhost:8081
+              uri: ${GATEWAY_ROUTE_AGENT_URI:http://localhost:8081}
               predicates:
                 - Path=/api/agent/**
               filters:
@@ -35,7 +37,7 @@ spring:
                 - RemoveResponseHeader=Access-Control-Allow-Credentials
             # 双运行时拓扑：Graph 工作流服务（:8085）
             - id: graph
-              uri: http://localhost:8085
+              uri: ${GATEWAY_ROUTE_GRAPH_URI:http://localhost:8085}
               predicates:
                 - Path=/api/graph/**
               filters:
@@ -44,7 +46,7 @@ spring:
                 - RemoveResponseHeader=Access-Control-Allow-Credentials
             # 独立 AgentScope 问答运行时（:8082，A2A / AG-UI 入口）
             - id: runtime
-              uri: http://localhost:8082
+              uri: ${GATEWAY_ROUTE_RUNTIME_URI:http://localhost:8082}
               predicates:
                 - Path=/api/runtime/**
               filters:
