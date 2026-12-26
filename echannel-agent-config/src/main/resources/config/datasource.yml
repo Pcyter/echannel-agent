@@ -5,17 +5,13 @@
 #     config:
 #       import: classpath:config/datasource.yml
 #
-# 安全口径（P6-1/P6-2）：口令一律环境变量注入，本文件不写默认值。实测口径（2026-12-26）：
-# 不设 RDMP_DB_PASSWORD 时应用仍能启动，但占位符按字面量当口令去连库，首次取连接即
-# "Access denied ... (using password: YES)" —— 不会静默用某个默认口令连上，这正是要的效果。
-# 本地演示由 scripts/demo-up.ps1 / demo-up.sh 在启动前注入缺省值。
+# 安全口径：密码仅本地开发默认值，生产/联调一律走 RDMP_DB_PASSWORD 环境变量（技术设计 §7）。
 # 本文件优先级高于服务自身 application.yml，rdmp 文件里不再重复声明 spring.datasource。
 # =============================================================================
 spring:
   datasource:
     url: ${RDMP_DB_URL:jdbc:mysql://localhost:3306/rdmpdb?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
     username: ${RDMP_DB_USER:root}
-    # 无默认值（P6-1）：不设时占位符不被解析，连接必然认证失败，而不是回落到内置口令
     password: ${RDMP_DB_PASSWORD:123456}
     hikari:
       # MySQL 不可用时应用不崩，连接首次使用时才建立

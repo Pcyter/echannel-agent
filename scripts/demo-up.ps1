@@ -1,4 +1,4 @@
-# 内网演示一键启停（Windows PowerShell 5.1+）
+﻿# 内网演示一键启停（Windows PowerShell 5.1+）
 #
 # 用法：
 #   powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1                  # 五进程：网关 8080 + app 8081 + runtime 8082 + rdmp 8084 + graph 8085
@@ -171,13 +171,6 @@ if ($loadedKeys.Count -gt 0) {
     Write-Step ('已加载 .env.local：' + ($loadedKeys -join ', '))
 } else {
     Write-Host "[demo] 未找到 .env.local，REDIS_PASSWORD / NEWLAND_BASE_URL 等将为空" -ForegroundColor Yellow
-}
-
-# P6-2：config/datasource.yml 已不再带口令默认值（缺失时连库必失败），改由启动器为本地演示兜底。
-# 只作用于本脚本拉起的进程，不会随配置产物进入联调/生产；真实口令请写进 .env.local（已 gitignore）。
-if (-not $env:RDMP_DB_PASSWORD) {
-    $env:RDMP_DB_PASSWORD = '123456'
-    Write-Host "[demo] 未配置 RDMP_DB_PASSWORD，本次用本地开发缺省值；联调/生产请在 .env.local 显式设置" -ForegroundColor Yellow
 }
 
 # java 解析：优先 PATH，其次 JAVA_HOME（本机 PATH 常缺 java，只有 JAVA_HOME）

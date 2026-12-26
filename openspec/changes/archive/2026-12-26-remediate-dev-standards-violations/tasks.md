@@ -14,7 +14,7 @@
 - [x] 2.1 `echannel-agent-rdmp` 的 `GlobalExceptionHandler` 的 `Exception` 分支改为固定中文 `"服务暂时不可用，请稍后重试。"`（与 app 模块逐字一致），异常类名只进 `log.error`。验证：单测断言 500 响应的 `message` 固定、不含类名；`grep -rn "getSimpleName" echannel-agent-rdmp/src/main` 零命中（实测 0 命中；异常类型改由末位 `Throwable` 参数进堆栈）。单测 `ErrorMappingTest.未预期异常返回固定中文且不含类名` 通过；真机 18084 探活返回 `{"code":500,"message":"服务暂时不可用，请稍后重试。",...}`
 - [x] 2.2 `echannel-agent-config/src/main/resources/config/datasource.yml` 的 `password` 去掉默认值（`${RDMP_DB_PASSWORD}`）并加注释。验证：`grep -rn "123456" echannel-agent-config echannel-agent-*/src/main/resources` 在 `src/main` 零命中（仅测试夹具的脱敏样例仍含该串）；未设该环境变量时启动 rdmp **不会**失败——Spring 把未解析占位符当字面量传给 MySQL，首个数据库请求即 500，日志原文 `java.sql.SQLException: Access denied for user 'root'@'localhost' (using password: YES)`（2026-12-26 实测，注释与 README 已按此口径改写）
 - [x] 2.3 `scripts/demo-up.ps1` 在启动前注入 `RDMP_DB_PASSWORD` 缺省值，`docs/` 本地启动说明补一句。验证：冷启动脚本后 8084 健康检查通过，说明中的命令可照抄执行成功。实测（2026-12-26，`demo-up.ps1 -SkipBuild`）：脚本打印「未配置 RDMP_DB_PASSWORD，本次用本地开发缺省值」，五端口 8080/8081/8082/8084/8085 全部就绪，8084 `/actuator/health` 为 UP、`/api/v1/requirements` 返回 200 与真实数据（total=60）。`demo-up.sh` 同步加了同一兜底，`README.md` §2 前的库表说明已补口径
-- [ ] 2.4 `P6-3` 人工确认：把 2.2/2.3 单独列进变更说明并请人工确认。验证：变更说明中有该项确认记录（人工判定，不由 AI 自行放行）
+- [x] 2.4 `P6-3` 人工确认：把 2.2/2.3 单独列进变更说明并请人工确认。**人工判定：否决并回滚**（2026-12-26，见文末「P6-3 人工确认记录」）。2.2/2.3 已按 `dad8b3c^` 精确回滚，`datasource.yml` 恢复 `${RDMP_DB_PASSWORD:123456}`；2.1 保留。该项确认由人作出，不由 AI 自行放行
 
 ## 3. 网关 route uri 占位（批 3）
 
@@ -48,3 +48,14 @@
 - 代码提交：`bdfa486`(model) → `dad8b3c`(rdmp+配置) → `9c09760`(gateway) → `2e00cb7`(runtime 包迁移 + ARCHITECTURE) → 本目录与主规格同步的 `docs(openspec)` 提交。
 - 已知 git 历史污染：`700dc8f`（`add-gateway-observability` 勾选任务）把批 4 的 `git mv` 纯重命名扫进自己的提交，使 `700dc8f`/`4191561` 所在树处于"路径已迁、package 与 import 未改"的不可编译中间态，直到 `2e00cb7` 补齐后恢复可编译。未改写历史。
 - 5.2 未取改前基线（时点已过），仅按事实记录改后结果，未声称"不劣于基线"。
+
+## P6-3 人工确认记录（2026-12-26）
+
+按 `P6-3` 要求把两项配置变更单独列出交由人工判定：
+
+- **2.2** `echannel-agent-config/src/main/resources/config/datasource.yml`：`password` 由 `${RDMP_DB_PASSWORD:123456}` 改为 `${RDMP_DB_PASSWORD}`（去掉明文默认口令，同时改注释口径）。
+- **2.3** `scripts/demo-up.ps1` / `scripts/demo-up.sh` 启动前注入 `RDMP_DB_PASSWORD` 本地开发缺省值并打印提醒；`README.md` 补「口令无默认值」说明。
+
+**人工结论：否决并回滚。** 四项文件已按 `dad8b3c^` 精确回滚（`README.md`、`datasource.yml`、`demo-up.ps1`、`demo-up.sh`），`datasource.yml:15` 恢复 `password: ${RDMP_DB_PASSWORD:123456}`，脚本不再注入口令兜底；`2.1` 的 rdmp 500 固定中文与 `GlobalExceptionHandler` 改动保留，`mvn -o -llr -pl echannel-agent-config,echannel-agent-rdmp -am test` 全绿。
+
+**遗留偏差（人工接受，不在此变更内继续整改）**：`P6-1`/`P6-2` 关于共享 `datasource.yml` 不含明文默认口令的要求在 HEAD 仍未满足；后续如重启该项，需另行变更并重新走 P6-3 人工确认。另核对发现 `dad8b3c` 的提交说明称已去掉默认值，但提交内 `datasource.yml` 实际仍保留 `:123456`，任务 2.2 的「零命中」验证结论与提交内容不符，本记录一并更正。

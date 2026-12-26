@@ -35,9 +35,7 @@ mysql -h127.0.0.1 -uroot -p rdmpdb < scripts/mysql/04_requirement_project_id_nul
 
 脚本序列固定为 `01 → 02 → 03 → 04`：01 建表（`project_id` 已为可空）、02 初始化三类需求字典、03 补字典项版本列、04 对旧库把 `project_id` 改可空并清理 `PROJECT_STATUS` 字典（幂等，新库执行只输出跳过提示）。
 
-默认库名 `rdmpdb`、账号 `root`；用 `RDMP_DB_URL` / `RDMP_DB_USER` / `RDMP_DB_PASSWORD` 覆盖（`echannel-agent-config/src/main/resources/config/datasource.yml:15-19`）。
-
-口令无默认值（P6-1/P6-2）：不设 `RDMP_DB_PASSWORD` 时 rdmp 仍能启动，但占位符按字面量当口令去连库，首个数据库请求即 500 且日志为 `Access denied ... (using password: YES)`（2026-12-26 实测），不会静默用内置口令连上。本地演示由 `scripts/demo-up.ps1` / `scripts/demo-up.sh` 在启动前兜底注入开发口令并打印黄色提醒；联调/生产必须在 `.env.local`（已 gitignore）或部署环境变量里显式设置。
+默认库名 `rdmpdb`、账号 `root`；联调环境用 `RDMP_DB_URL` / `RDMP_DB_USER` / `RDMP_DB_PASSWORD` 覆盖（`echannel-agent-rdmp/src/main/resources/application.yml:10-14`）。
 
 ### 2. 一键启动五进程（+ 可选前端）
 
