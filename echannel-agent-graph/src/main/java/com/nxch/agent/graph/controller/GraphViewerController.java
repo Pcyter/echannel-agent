@@ -34,7 +34,11 @@ public class GraphViewerController {
         this.query = query;
     }
 
-    /** 流程结构图：{@code type=mermaid}（默认）或 {@code type=plantuml}。 */
+    /**
+     * GET {@code /api/v1/workflows/debug/diagram}：生成流程结构图。
+     * 前置条件：{@code type} 为 {@code mermaid}（缺省）或 {@code plantuml}；{@code X-Trace-Id} 可空，缺省回落 {@code "-"}。
+     * 只读，返回 {@code code=0} 与图文本；生成失败返回 {@code code=1011} 与可读中文，不暴露异常类名或内部标识。
+     */
     @GetMapping("/diagram")
     public ApiResponse<GraphViewQuery.GraphDiagram> diagram(
             @RequestParam(value = "type", required = false) String type,
@@ -47,7 +51,11 @@ public class GraphViewerController {
         }
     }
 
-    /** 流程实例的执行轨迹；未知实例返回空数组。 */
+    /**
+     * GET {@code /api/v1/workflows/debug/trace/{workflowId}}：查询流程实例的执行轨迹。
+     * 只读，未知实例返回 {@code code=0} 与空数组，不推进流程；读取失败返回 {@code code=1012} 与可读中文，
+     * 异常类名仅留在服务端 WARN 日志中。
+     */
     @GetMapping("/trace/{workflowId}")
     public ApiResponse<List<GraphViewQuery.GraphTraceStep>> trace(
             @PathVariable String workflowId,

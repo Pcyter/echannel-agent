@@ -1,5 +1,9 @@
 package com.nxch.agent.graph.controller;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.nxch.agent.graph.workflow.ApprovalDecision;
 import com.nxch.agent.graph.workflow.ApprovalWorkflowService;
 import com.nxch.agent.graph.workflow.RequirementApprovalGraph;
@@ -8,6 +12,7 @@ import com.nxch.agent.graph.workflow.RequirementWorkflowTools;
 import com.nxch.agent.graph.workflow.WorkflowView;
 import com.alibaba.cloud.ai.graph.checkpoint.savers.MemorySaver;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
@@ -76,14 +81,32 @@ class RequirementWorkflowControllerTest {
         RequirementWorkflowController controller = controller(tools);
         controller.submit(new RequirementWorkflowController.SubmitRequest("wf-http-3", "标题", "描述", "P1"), null);
 
-        ResponseEntity<WorkflowView> response = controller.decide("wf-http-3",
-                new RequirementWorkflowController.DecisionRequest("MAYBE", ""), null);
+        // 例外说明（add-gateway-observability）：断言日志内容需 logback 具体 Logger 挂 ListAppender
+        Logger controllerLogger = (Logger) LoggerFactory.getLogger(RequirementWorkflowController.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        controllerLogger.addAppender(appender);
+        ResponseEntity<WorkflowView> response;
+        try {
+            response = controller.decide("wf-http-3",
+                    new RequirementWorkflowController.DecisionRequest("MAYBE", ""), "trace-invalid");
+        } finally {
+            controllerLogger.detachAppender(appender);
+            appender.stop();
+        }
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().status()).isEqualTo("INVALID_DECISION");
         assertThat(response.getBody().failure()).contains("APPROVE");
         assertThat(tools.persistCount).isZero();
+        List<ILoggingEvent> hits = appender.list.stream()
+                .filter(e -> e.getLevel() == Level.WARN && e.getFormattedMessage().startsWith("workflow.decision.invalid"))
+                .toList();
+        assertThat(hits).hasSize(1);
+        assertThat(hits.get(0).getFormattedMessage())
+                .contains("traceId=trace-invalid", "workflowId=wf-http-3", "decision=UNKNOWN")
+                .doesNotContain("MAYBE");
     }
 
     @Test
