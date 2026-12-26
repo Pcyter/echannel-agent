@@ -3,16 +3,18 @@ name: dev-standards
 description: echannel-agent 团队开发规约 v1.0。以《阿里巴巴 Java 开发手册》为基线，叠加本项目 AI 工程铁律（模块依赖、守门、工具授权、traceId、信封、数据层、配置、前端与验收）。写代码、改代码、代码评审、code review、CR、生成 tasks 时读取。适用模块：echannel-agent-core/model/tools/app/runtime/graph/rdmp/gateway/config 与 echannel-agent-web。
 license: MIT
 metadata:
-  version: "1.0.5"
+  version: "1.0.6"
   effective: "2026-12-26"
   owner: "架构组"
 ---
 
-# echannel-agent 开发规约 v1.0.5
+# echannel-agent 开发规约 v1.0.6
 
-**版本**：v1.0.5 | **生效日期**：2026-12-26 | **维护人**：架构组
+**版本**：v1.0.6 | **生效日期**：2026-12-26 | **维护人**：架构组
 
 **变更日志**
+
+- v1.0.6 (2026-12-26)：Lombok 口径由"分场景允许"改为**全项目全注解启用**（A2-1 改写：注解不限使用场景、依赖由父 pom 统一提供；`record` 仍为不可变契约首选），A2-2 三条硬约束（继承类禁 `@Data`、`callSuper=true`、可序列化类显式 `serialVersionUID`）全部保留；`P8` 中与 A2-2① ②、B6 逐字重复的 3 条强制删除，只留 `P8-1` 日期 ISO-8601（节标题相应改为"序列化与日期规范"）；`A6-4` 由"存量不单开迁移"改为**存量清零**——26 处已于本次一次迁完 23 处，例外收窄为 `Slf4jAuditLogger`（命名 logger `AUDIT`）与需 logback 具体类型的测试。触发原因：用户要求 Lombok 在整个项目中全部启用，旧口径"按场景允许 + 存量改动到再迁移"与之一致性不足，评审无法判定新代码是否必须用 Lombok、旧日志是否算欠账。来源变更：`openspec/changes/add-gateway-observability`。附：lombok 由父 pom 供 9 个模块继承（1.18.46/provided），`echannel-agent-rdmp/pom.xml` 另有等价重复声明，本次未改任何 `pom.xml`。
 
 - v1.0.5 (2026-12-26)：条款编号体系补齐三支——`## 怎么用` 的编号说明由"`A` 阿里基线 + `P` 项目铁律"补为 `A`/`P`/`B`（`B<序>` 为技术选型边界）。触发原因：v1.0.4 新增 B1–B8 后编号说明没跟上，主规格 `openspec/specs/dev-standards/spec.md` 也沿用旧说法，评审按编号检索时找不到 B 段的依据。来源变更：`openspec/changes/align-dev-standards-spec`。
 
@@ -65,8 +67,8 @@ metadata:
 
 ### A2 POJO 与取值
 
-- 【强制】A2-1 不可变契约用 `record`（字段即契约，如 `controller/ApiResponse`、`*Dtos`）；需要 setter 的可变 POJO（`entity/*`、配置载体）可用普通类或 Lombok `@Getter`/`@Setter`/`@Builder`。两者不互相替代：`record` 不因 Lombok 可用而弃用。
-- 【强制】A2-2 使用 Lombok 时必须守三条：① 继承类禁 `@Data`（其 `equals`/`hashCode` 不含父类字段），改用 `@Getter`+`@Setter`；② 继承场景 `@EqualsAndHashCode(callSuper = true)`；③ 走 RPC/Redis JSON 的可序列化类显式 `serialVersionUID`。`@Builder` 与 `@NoArgsConstructor`/`@AllArgsConstructor` 混用时注意字段默认值被置空。依赖由父 pom 统一提供（1.18.46、provided），模块内不要再写版本；`spring-boot-maven-plugin` 已配 `excludes`，可执行 jar 不含 lombok。
+- 【强制】A2-1 Lombok 注解全项目可用、不限使用场景（`@Getter`/`@Setter`/`@Builder`/`@Slf4j`/`@RequiredArgsConstructor` 等）；依赖由父 pom 统一提供（1.18.46、provided），模块内不写版本。不可变契约仍优先 `record`（字段即契约，如 `controller/ApiResponse`、`*Dtos`），`record` 不因 Lombok 可用而弃用。
+- 【强制】A2-2 Lombok 全量启用下仍必须守三条：① 继承类禁 `@Data`（其 `equals`/`hashCode` 不含父类字段），改用 `@Getter`+`@Setter`；② 继承场景 `@EqualsAndHashCode(callSuper = true)`；③ 走 RPC/Redis JSON 的可序列化类显式 `serialVersionUID`。`@Builder` 与 `@NoArgsConstructor`/`@AllArgsConstructor` 混用时注意字段默认值被置空。依赖由父 pom 统一提供（1.18.46、provided），模块内不要再写版本；`spring-boot-maven-plugin` 已配 `excludes`，可执行 jar 不含 lombok。
 - 【强制】A2-3 `BigDecimal` 必须用 `BigDecimal(String)` 构造，禁 `new BigDecimal(double)`；金额、费率、比例禁 `double`/`float` 比较，用 `compareTo`。
 - 【强制】A2-4 可空数值/布尔字段用包装类型（`Integer`/`Long`/`Boolean`），`null` 与 `0` 语义不同；包装类比较一律 `equals`/`Objects.equals`，禁 `==`。
 - 【强制】A2-5 `Map`/`Set` 的 key 为自定义对象时必须重写 `hashCode`/`equals`（用 `record` 自动满足，用普通类手写）。
@@ -97,7 +99,7 @@ metadata:
 - 【强制】A6-1 禁吞异常：`catch` 块必须处理、转换抛出（保留 cause）或降级并注释说明；禁空 catch。禁用异常做流程控制（不得以 throw 代替条件判断与返回值）。
 - 【强制】A6-2 业务失败抛 `BizException(code, msg)`，由各服务 `GlobalExceptionHandler` 转 `ApiResponse`；Controller 禁 try-catch 后自拼错误响应。出处：`rdmp/service/BizException`、`rdmp/controller/GlobalExceptionHandler`。
 - 【强制】A6-3 日志用占位符 `{}`，禁字符串拼接；`log.error` 必须把异常对象作为最后一个参数。
-- 【强制】A6-4 日志声明统一 `@Slf4j`（Lombok 已由父 pom 提供，1.18.46 / provided），禁 `LoggerFactory.getLogger(X.class)` 手写声明；存量 26 处不单开改写任务，**改动该文件时一并迁移**。禁 `System.out`、`printStackTrace`；统一 SLF4J + `config/logback-common.xml`。
+- 【强制】A6-4 日志声明统一 `@Slf4j`（Lombok 已由父 pom 提供，1.18.46 / provided），禁 `LoggerFactory.getLogger(X.class)` 手写声明；存量 26 处已在 `add-gateway-observability` 一次性清零（其中 23 处改为 `@Slf4j`），例外仅两类：`Slf4jAuditLogger`（审计需按 logger 名 `AUDIT` 路由到独立 appender，`@Slf4j` 无法表达命名 logger）与需要 `ch.qos.logback.classic.Logger` 具体类型的测试（挂 `ListAppender`/调级别）。禁 `System.out`、`printStackTrace`；统一 SLF4J + `config/logback-common.xml`。
 - 【强制】A6-5 日志与审计禁出现：提示词全文、请求/响应正文、密钥/令牌、手机号等个人信息原文；脱敏走 `%mask`（`MaskingMessageConverter`），需要定位字段只记字段名、长度、哈希。
 - 【强制】A6-6 `try-with-resources` 或 `finally` 关闭资源；禁在 `finally` 中 return 或再抛异常覆盖原异常。
 - 【推荐】A6-7 级别口径：预期内失败（参数校验、鉴权拒绝、降级）用 `WARN`，系统故障用 `ERROR`，明细用 `DEBUG`（生产默认不输出）。
@@ -169,12 +171,9 @@ metadata:
 - 【推荐】P7-6 OpenSpec 变更按 `explore → propose → apply → archive → sync-specs` 推进；归档前先把增量规格同步进主规格，再移动目录。
 
 
-### P8 Lombok 与序列化规范
+### P8 序列化与日期规范
 
-- 【强制】`@EqualsAndHashCode` 在继承场景下必须显式设置 `callSuper = true`，否则子类比较将忽略父类字段。
-- 【强制】禁止在继承类上使用 `@Data`（`@Data` 生成的 `equals`/`hashCode` 不包含父类字段），改用 `@Getter` + `@Setter` + 自定义 `equals`/`hashCode`。
-- 【强制】项目统一使用 **Jackson** 作为 JSON 序列化库，**禁止**引入 Fastjson / Gson（存量迁移除外）。
-- 【强制】日期字段统一序列化格式为 **ISO-8601**：`yyyy-MM-dd'T'HH:mm:ss.SSSZ`（通过 `@JsonFormat` 或全局配置）。
+- 【强制】P8-1 日期字段统一序列化格式为 **ISO-8601**：`yyyy-MM-dd'T'HH:mm:ss.SSSZ`（通过 `@JsonFormat` 或全局配置）。Lombok 三条硬约束见 A2-2，JSON 库选型见 B6。
 
 ## 技术选型边界（本项目不做的事）
 
@@ -185,7 +184,7 @@ metadata:
 - 【强制】B3 不做分布式事务，不引入 TCC/Saga 框架：跨服务一致性靠状态机 + 幂等键（P5-5），失败可见、可重放。
 - 【强制】B4 单库单表：只有 `echannel-agent-rdmp` 连一套 MySQL（库名 `rdmpdb`，MyBatis-Flex），不做分库分表与读写分离；分页、索引与 SQL 约束见 P5。
 - 【强制】B5 定时任务用进程内调度（`ScheduledExecutorService` 或 Spring 调度，现有实例见 `ChatStreamController`），不引入分布式调度平台；多实例部署时任务必须可重复执行或自行加锁去重。
-- 【强制】B6 JSON 只用 Jackson（2.21.8，与 Boot BOM 对齐）：不新增 Fastjson、Gson 等第二个 JSON 库（与 P8 一致）。
+- 【强制】B6 JSON 只用 Jackson（2.21.8，与 Boot BOM 对齐）：不新增 Fastjson、Gson 等第二个 JSON 库。
 - 【强制】B7 不对所有 DTO 强制 `serialVersionUID`：不可变契约用 `record`，本就没有该字段；只有走 RPC/Redis JSON 的 Lombok 可序列化类必须显式声明（A2-2③）。
 - 【推荐】B8 缓存只用 Redis（会话、历史、去重计数），不引入本地缓存框架；key 命名与 TTL 由各能力规格定义，禁永久 key。
 
