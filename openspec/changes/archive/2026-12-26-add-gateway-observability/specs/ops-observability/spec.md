@@ -46,7 +46,7 @@
 
 ### Requirement: 限流拒绝日志须有每秒闸门
 
-同一自然秒内的 `gateway.rate-limit.rejected` 记录数 SHALL 不超过配置上限 `gateway.rate-limit.log.max-per-second`（缺省 20，`0` 表示不限制）；超出上限的拒绝 MUST 仅计数，并在该秒结束后补一条 `gateway.rate-limit.rejected.summary`，含该秒被抑制的条数与累计拒绝数。
+同一自然秒内的 `gateway.rate-limit.rejected` 记录数 SHALL 不超过配置上限 `gateway.rate-limit.log-max-per-second`（缺省 20，`0` 表示不限制）；超出上限的拒绝 MUST 仅计数，并在该秒结束后补一条 `gateway.rate-limit.rejected.summary`，含该秒被抑制的条数与累计拒绝数。
 
 #### Scenario: 超限部分合并为汇总行
 
