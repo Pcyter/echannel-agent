@@ -54,10 +54,12 @@ spring:
 
 # 网关配置
 gateway:
-  # Agent 路由全局限流（仅拦 /api/agent/**；单机令牌桶，ADR-20261220-03）
+  # 对话类路由全局限流（拦 /api/agent|graph|runtime/**，共用同一令牌桶；ADR-20261220-03）
   rate-limit:
     capacity: 10
     refill-per-second: 5
+    # 限流拒绝日志每秒上限：缺省 20；写 0 表示不限制（每条都落）。超出部分合并为一条 summary
+    log-max-per-second: 20
 
 management:
   endpoints:

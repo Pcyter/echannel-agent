@@ -36,7 +36,8 @@ class RateLimitFilterTest {
 
     private RateLimitFilter filter(int capacity, double refillPerSecond) {
         GatewayProps props = new GatewayProps(new GatewayProps.RateLimit(capacity, refillPerSecond));
-        RateLimitFilter filter = new RateLimitFilter(props);
+        // 关掉后台汇总线程：本用例只验限流行为，日志闸门由 RateLimitLogTest 覆盖
+        RateLimitFilter filter = new RateLimitFilter(props, () -> System.currentTimeMillis() / 1000L, false);
         filter.initBucket();
         return filter;
     }
