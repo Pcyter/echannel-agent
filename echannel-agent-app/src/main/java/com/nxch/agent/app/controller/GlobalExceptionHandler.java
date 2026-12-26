@@ -4,8 +4,7 @@ import com.nxch.agent.app.dialogue.UserFacingText;
 import com.nxch.agent.core.conversation.ConversationNotFoundException;
 import com.nxch.agent.core.guard.TraceContext;
 import com.nxch.agent.core.tool.ToolNotAllowedException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,9 +21,8 @@ import java.util.stream.Collectors;
  * 追踪号由 {@link ApiResponse#traceId()} 提供，便于用户报障时对齐日志。
  */
 @RestControllerAdvice
+@Slf4j
 public class GlobalExceptionHandler {
-
-    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     /** 请求字段 -> 用户可读名称。 */
     private static final Map<String, String> FIELD_LABELS = Map.of(

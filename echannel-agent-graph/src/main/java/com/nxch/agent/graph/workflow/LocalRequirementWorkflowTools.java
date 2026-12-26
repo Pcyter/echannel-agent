@@ -1,7 +1,6 @@
 package com.nxch.agent.graph.workflow;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -17,9 +16,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * 不可依赖 {@code @ConditionalOnMissingBean}，否则组件扫描顺序会导致默认实现未注册。</p>
  */
 @Component
+@Slf4j
 public class LocalRequirementWorkflowTools implements RequirementWorkflowTools {
-
-    private static final Logger log = LoggerFactory.getLogger(LocalRequirementWorkflowTools.class);
 
     private final Map<String, PersistedRequirement> persisted = new ConcurrentHashMap<>();
 

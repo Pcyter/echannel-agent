@@ -5,8 +5,7 @@ import com.nxch.agent.rdmp.entity.SysDictItem;
 import com.nxch.agent.rdmp.entity.SysDictType;
 import com.nxch.agent.rdmp.mapper.SysDictItemMapper;
 import com.nxch.agent.rdmp.mapper.SysDictTypeMapper;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -23,9 +22,8 @@ import static com.nxch.agent.rdmp.service.Services.operator;
  * / H05 删除（引用扫描 1009，ADR-20261213-11）。
  */
 @Service
+@Slf4j
 public class DictService {
-
-    private static final Logger log = LoggerFactory.getLogger(DictService.class);
 
     /** dictType → 引用扫描映射（新增消费字段须同步维护）。 */
     private static final Map<String, String[][]> REFERENCE_SCANS = Map.of(

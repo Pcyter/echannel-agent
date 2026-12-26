@@ -1,8 +1,7 @@
 package com.nxch.agent.graph.controller;
 
 import com.nxch.agent.graph.workflow.GraphViewQuery;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -21,14 +20,13 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/api/v1/workflows/debug")
+@Slf4j
 public class GraphViewerController {
 
     /** 结构图生成失败。 */
     public static final int CODE_DIAGRAM_UNAVAILABLE = 1011;
     /** 轨迹读取失败。 */
     public static final int CODE_TRACE_UNAVAILABLE = 1012;
-
-    private static final Logger log = LoggerFactory.getLogger(GraphViewerController.class);
 
     private final GraphViewQuery query;
 

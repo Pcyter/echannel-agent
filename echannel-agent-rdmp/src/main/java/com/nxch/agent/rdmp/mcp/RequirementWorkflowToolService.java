@@ -6,8 +6,7 @@ import com.nxch.agent.rdmp.mapper.ReqCommentMapper;
 import com.nxch.agent.rdmp.mapper.ReqRequirementMapper;
 import com.nxch.agent.rdmp.service.CodeSeqGenerator;
 import com.nxch.agent.rdmp.service.RequirementService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,9 +23,8 @@ import java.util.Set;
  * 重复调用只写一条需求与一条审批记录；③ 失败路径不产生半条记录——需求与审批意见在同一事务内写入。</p>
  */
 @Service
+@Slf4j
 public class RequirementWorkflowToolService {
-
-    private static final Logger log = LoggerFactory.getLogger(RequirementWorkflowToolService.class);
 
     /** 查询工具名。 */
     public static final String TOOL_QUERY = "rdmp_requirement_search";

@@ -6,8 +6,7 @@ import com.alibaba.cloud.ai.graph.checkpoint.savers.file.FileSystemSaver;
 import com.alibaba.cloud.ai.graph.exception.GraphStateException;
 import com.nxch.agent.graph.workflow.RequirementApprovalGraph;
 import com.nxch.agent.graph.workflow.RequirementWorkflowTools;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -18,9 +17,8 @@ import java.nio.file.Path;
  * 工作流运行时装配：检查点存储与状态图 Bean。
  */
 @Configuration
+@Slf4j
 public class GraphWorkflowConfig {
-
-    private static final Logger log = LoggerFactory.getLogger(GraphWorkflowConfig.class);
 
     /**
      * 检查点存储：默认落文件目录，使流程在服务重启后仍可从中断点恢复。

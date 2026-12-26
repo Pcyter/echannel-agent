@@ -38,8 +38,7 @@ import io.agentscope.core.event.ToolResultStartEvent;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.tool.Toolkit;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
@@ -69,9 +68,8 @@ import java.util.function.Consumer;
 @Component
 @Primary
 @ConditionalOnProperty(name = "agent.runtime.mode", havingValue = "embedded", matchIfMissing = true)
+@Slf4j
 public class AgentScopeDialogueRuntime implements AgentRuntime {
-
-    private static final Logger log = LoggerFactory.getLogger(AgentScopeDialogueRuntime.class);
 
     /** 对话运行时只挂这三件事，目录白名单在注册阶段就固定。 */
     static final List<String> DIALOGUE_TOOLS = List.of(

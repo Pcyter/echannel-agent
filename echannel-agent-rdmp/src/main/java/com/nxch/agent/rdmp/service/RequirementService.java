@@ -9,8 +9,7 @@ import com.nxch.agent.rdmp.mapper.ReqHistoryMapper;
 import com.nxch.agent.rdmp.mapper.ReqRequirementMapper;
 import com.nxch.agent.rdmp.mapper.SysDictItemMapper;
 import lombok.RequiredArgsConstructor;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,9 +32,8 @@ import static com.nxch.agent.rdmp.service.Services.operator;
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class RequirementService {
-
-    private static final Logger log = LoggerFactory.getLogger(RequirementService.class);
 
     /** 终态：禁编辑（1007）与流转（1002）。 */
     private static final List<String> TERMINAL_STATUSES = List.of("CLOSED", "CANCELLED");

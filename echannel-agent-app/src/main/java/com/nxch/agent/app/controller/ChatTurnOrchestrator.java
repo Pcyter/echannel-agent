@@ -15,8 +15,7 @@ import com.nxch.agent.core.session.SessionData;
 import com.nxch.agent.core.session.SessionMessage;
 import com.nxch.agent.core.session.SessionStore;
 import com.nxch.agent.core.tool.ToolContext;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -30,9 +29,8 @@ import java.util.function.Consumer;
  * 槽位交换、会话/历史写入、响应组装与任务级幂等，避免两套链路行为漂移。
  */
 @Component
+@Slf4j
 public class ChatTurnOrchestrator {
-
-    private static final Logger log = LoggerFactory.getLogger(ChatTurnOrchestrator.class);
 
     private final AgentRuntime agentRuntime;
     private final SessionStore sessionStore;

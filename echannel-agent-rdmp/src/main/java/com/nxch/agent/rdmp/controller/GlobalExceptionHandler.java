@@ -3,8 +3,7 @@ package com.nxch.agent.rdmp.controller;
 import com.nxch.agent.rdmp.service.BizException;
 import com.nxch.agent.rdmp.trace.TraceContext;
 import jakarta.servlet.http.HttpServletRequest;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -21,9 +20,11 @@ import java.util.stream.Collectors;
  * "是谁在什么路径上被哪条规则拦下"；未预期异常打 ERROR 并带堆栈。响应体始终不暴露异常类型、SQL 或内网地址。</p>
  */
 @RestControllerAdvice
+@Slf4j
 public class GlobalExceptionHandler {
 
-    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+    /** 未预期异常的统一文案：与 app 模块 {@code GlobalExceptionHandler} 逐字一致，禁回传异常类名（P4-3）。 */
+    static final String UNEXPECTED_MESSAGE = "服务暂时不可用，请稍后重试。";
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponse<Void>> handleValidation(MethodArgumentNotValidException e,
@@ -67,6 +68,6 @@ public class GlobalExceptionHandler {
                 request.getMethod(), request.getRequestURI(),
                 TraceContext.userIdOr("anonymous"), e.getClass().getSimpleName(), e);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(ApiResponse.fail(500, "服务内部错误: " + e.getClass().getSimpleName()));
+                .body(ApiResponse.fail(500, UNEXPECTED_MESSAGE));
     }
 }

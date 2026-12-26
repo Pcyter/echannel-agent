@@ -1,7 +1,6 @@
 package com.nxch.agent.app.config;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.event.EventListener;
@@ -12,9 +11,8 @@ import org.springframework.stereotype.Component;
  * 端口取自运行中的 WebServer，而非配置值，--server.port 覆盖或冲突漂移时同样准确。
  */
 @Component
+@Slf4j
 public class StartupInfoPrinter {
-
-    private static final Logger log = LoggerFactory.getLogger(StartupInfoPrinter.class);
 
     private static final String BANNER = """
 

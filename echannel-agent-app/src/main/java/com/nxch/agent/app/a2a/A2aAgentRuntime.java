@@ -11,8 +11,7 @@ import com.nxch.agent.core.runtime.Confidence;
 import com.nxch.agent.core.runtime.TurnStatus;
 import com.nxch.agent.core.runtime.Usage;
 import com.nxch.agent.core.tool.ToolContext;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
@@ -32,9 +31,8 @@ import java.util.UUID;
 @Component
 @Primary
 @ConditionalOnProperty(name = "agent.runtime.mode", havingValue = "a2a")
+@Slf4j
 public class A2aAgentRuntime implements AgentRuntime {
-
-    private static final Logger log = LoggerFactory.getLogger(A2aAgentRuntime.class);
 
     private final A2aClient client;
 

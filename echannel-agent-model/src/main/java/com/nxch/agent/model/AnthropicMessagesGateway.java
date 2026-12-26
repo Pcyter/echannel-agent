@@ -1,8 +1,7 @@
 package com.nxch.agent.model;
 
 import com.nxch.agent.core.guard.TraceContext;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -20,9 +19,8 @@ import java.util.stream.Collectors;
  * <p>输出完整性策略由 {@link #strictOutput()} 决定：严格通道（内部思维链模型）在截断或空内容时
  * 抛 {@link ModelOutputIncompleteException}，并可用更大上限有界重试一次；宽松通道按原样返回。</p>
  */
+@Slf4j
 abstract class AnthropicMessagesGateway implements RawModelGateway {
-
-    private static final Logger log = LoggerFactory.getLogger(AnthropicMessagesGateway.class);
 
     private static final ParameterizedTypeReference<Map<String, Object>> MAP_TYPE =
             new ParameterizedTypeReference<>() {

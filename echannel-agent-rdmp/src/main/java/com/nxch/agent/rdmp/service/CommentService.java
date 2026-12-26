@@ -7,8 +7,7 @@ import com.nxch.agent.rdmp.entity.ReqRequirement;
 import com.nxch.agent.rdmp.mapper.ReqCommentMapper;
 import com.nxch.agent.rdmp.mapper.ReqHistoryMapper;
 import com.nxch.agent.rdmp.mapper.ReqRequirementMapper;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,9 +21,8 @@ import static com.nxch.agent.rdmp.service.Services.operator;
  * 口径（ADR-20261213-08）：只校验需求存在；终态需求亦可评论；内容原样存储（BR-10）。
  */
 @Service
+@Slf4j
 public class CommentService {
-
-    private static final Logger log = LoggerFactory.getLogger(CommentService.class);
 
     private final ReqCommentMapper commentMapper;
     private final ReqRequirementMapper requirementMapper;

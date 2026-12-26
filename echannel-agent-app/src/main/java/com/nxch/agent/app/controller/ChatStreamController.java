@@ -7,8 +7,7 @@ import com.nxch.agent.app.dialogue.UserFacingText;
 import com.nxch.agent.core.guard.TraceContext;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -35,9 +34,9 @@ import java.util.function.Function;
  */
 @RestController
 @RequestMapping("/api/v1")
+@Slf4j
 public class ChatStreamController {
 
-    private static final Logger log = LoggerFactory.getLogger(ChatStreamController.class);
     private static final long HEARTBEAT_SECONDS = 15L;
     private static final ScheduledExecutorService HEARTBEAT =
             Executors.newSingleThreadScheduledExecutor(r -> {

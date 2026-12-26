@@ -65,6 +65,8 @@ class ErrorMappingTest {
 
     @Test
     void 业务异常被拒时留下含码值与路径的WARN() throws Exception {
+        // 例外说明（add-gateway-observability）：测试需要 ch.qos.logback.classic.Logger 具体类型才能挂
+        // ListAppender，@Slf4j 生成的 SLF4J 门面引用无法 addAppender，故此处保留 LoggerFactory。
         ch.qos.logback.classic.Logger handlerLogger =
                 (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(GlobalExceptionHandler.class);
         ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
@@ -89,6 +91,21 @@ class ErrorMappingTest {
             appender.stop();
             com.nxch.agent.rdmp.trace.TraceContext.clear();
         }
+    }
+
+    @Test
+    void 未预期异常返回固定中文且不含类名() {
+        // 对应 rdmp-requirement-management「未预期异常的响应文案固定」与 P4-3
+        var resp = new GlobalExceptionHandler()
+                .handleUnexpected(new IllegalStateException("db down"),
+                        new org.springframework.mock.web.MockHttpServletRequest());
+
+        assertThat(resp.getStatusCode().value()).isEqualTo(500);
+        assertThat(resp.getBody().code()).isEqualTo(500);
+        assertThat(resp.getBody().message())
+                .isEqualTo("服务暂时不可用，请稍后重试。")
+                .doesNotContain("IllegalStateException")
+                .doesNotContain("db down");
     }
 
 }

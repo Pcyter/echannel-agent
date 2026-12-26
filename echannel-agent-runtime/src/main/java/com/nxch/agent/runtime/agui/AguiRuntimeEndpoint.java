@@ -11,8 +11,7 @@ import com.nxch.agent.core.runtime.ThinkingEvent;
 import com.nxch.agent.core.runtime.TurnStatus;
 import com.nxch.agent.core.tool.ToolContext;
 import jakarta.servlet.http.HttpServletResponse;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -39,9 +38,9 @@ import java.util.UUID;
  */
 @RestController
 @RequestMapping
+@Slf4j
 public class AguiRuntimeEndpoint {
 
-    private static final Logger log = LoggerFactory.getLogger(AguiRuntimeEndpoint.class);
     private static final long TIMEOUT_MS = 210_000L;
     private static final List<String> WRITE_TOOLS = List.of(
             "rdmp_requirement_create", "rdmp_requirement_approve");

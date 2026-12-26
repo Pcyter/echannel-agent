@@ -15,8 +15,6 @@ import io.agentscope.core.model.ChatResponse;
 import io.agentscope.core.model.ChatUsage;
 import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.ToolSchema;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
 
 import java.util.ArrayList;
@@ -24,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * 把 AgentScope 的模型请求桥到既有 {@link ModelGateway}。
@@ -35,10 +34,10 @@ import java.util.UUID;
  *   <li>既有模型通道输出的是「单对象 JSON」协议，本类把它解释成工具调用或文本回答。</li>
  * </ul>
  */
+@Slf4j
 public class AgentScopeModelAdapter extends ChatModelBase {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final Logger log = LoggerFactory.getLogger(AgentScopeModelAdapter.class);
 
     private final ModelGateway gateway;
     private final String modelName;

@@ -12,8 +12,6 @@ import com.alibaba.cloud.ai.graph.checkpoint.BaseCheckpointSaver;
 import com.alibaba.cloud.ai.graph.checkpoint.config.SaverConfig;
 import com.alibaba.cloud.ai.graph.exception.GraphStateException;
 import com.alibaba.cloud.ai.graph.state.strategy.ReplaceStrategy;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -38,6 +36,7 @@ import static com.nxch.agent.graph.workflow.RequirementWorkflowState.STATUS_PERS
 import static com.nxch.agent.graph.workflow.RequirementWorkflowState.STATUS_REJECTED;
 import static com.nxch.agent.graph.workflow.RequirementWorkflowState.TITLE;
 import static com.nxch.agent.graph.workflow.RequirementWorkflowState.TRACE_ID;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * 需求审批工作流的状态图：需求提交 → 需求分析 → 审批意见生成 → 落库。
@@ -45,14 +44,13 @@ import static com.nxch.agent.graph.workflow.RequirementWorkflowState.TRACE_ID;
  * <p>落库前在 {@code persist} 节点上设置人工中断点：流程生成审批意见后暂停并保存 checkpoint，
  * 审批人批准、修改或驳回后从中断点继续，已完成的提交与分析阶段不重跑。</p>
  */
+@Slf4j
 public class RequirementApprovalGraph {
 
     public static final String NODE_SUBMIT = "submit";
     public static final String NODE_ANALYZE = "analyze";
     public static final String NODE_APPROVAL_OPINION = "approval_opinion";
     public static final String NODE_PERSIST = "persist";
-
-    private static final Logger log = LoggerFactory.getLogger(RequirementApprovalGraph.class);
 
     private static final String ROUTE_CONTINUE = "continue";
     private static final String ROUTE_NEEDS_INPUT = "needs_input";

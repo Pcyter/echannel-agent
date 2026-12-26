@@ -41,6 +41,8 @@ class RequirementLogTest {
     private final RequirementService service = new RequirementService(
             requirementMapper, historyMapper, dictItemMapper, codeSeqGenerator);
 
+    // 例外说明（add-gateway-observability）：需以 ch.qos.logback.classic.Logger 具体类型挂 ListAppender
+    // 并断言日志字段，SLF4J 门面（@Slf4j 产物）不具备 addAppender 能力，故保留 LoggerFactory。
     private final Logger serviceLogger = (Logger) LoggerFactory.getLogger(RequirementService.class);
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
 

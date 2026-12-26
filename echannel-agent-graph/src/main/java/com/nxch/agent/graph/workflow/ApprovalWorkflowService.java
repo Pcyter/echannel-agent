@@ -6,8 +6,7 @@ import com.alibaba.cloud.ai.graph.RunnableConfig;
 import com.alibaba.cloud.ai.graph.StateGraph;
 import com.alibaba.cloud.ai.graph.action.InterruptionMetadata;
 import com.alibaba.cloud.ai.graph.state.StateSnapshot;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -39,9 +38,8 @@ import static com.nxch.agent.graph.workflow.RequirementWorkflowState.WORKFLOW_ID
  * 决策时直接返回既有结果，不会重复写入需求。</p>
  */
 @Service
+@Slf4j
 public class ApprovalWorkflowService {
-
-    private static final Logger log = LoggerFactory.getLogger(ApprovalWorkflowService.class);
 
     private final RequirementApprovalGraph graph;
     private final Duration runTimeout;

@@ -12,8 +12,7 @@ import com.nxch.agent.core.conversation.ConversationTitles;
 import com.nxch.agent.core.conversation.ConversationTurn;
 import com.nxch.agent.core.runtime.Evidence;
 import com.nxch.agent.core.session.SessionMessage;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -33,9 +32,8 @@ import java.util.Set;
  * 写入失败只告警，不影响对话主链路。</p>
  */
 @Component
+@Slf4j
 public class RedisConversationHistoryStore implements ConversationHistoryStore {
-
-    private static final Logger log = LoggerFactory.getLogger(RedisConversationHistoryStore.class);
 
     static final String IDX_PREFIX = "nxch:agent:conv:idx:";
     static final String META_PREFIX = "nxch:agent:conv:meta:";

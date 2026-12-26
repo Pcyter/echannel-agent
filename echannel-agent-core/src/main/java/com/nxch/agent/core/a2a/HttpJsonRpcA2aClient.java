@@ -19,8 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * 基于 JDK HttpClient 的 A2A 1.0 客户端（HTTP+JSON / JSON-RPC 绑定）。
@@ -28,9 +27,8 @@ import org.slf4j.LoggerFactory;
  * <p>长耗时任务不依赖单次 HTTP 超时：SendMessage 返回任务后由 GetTask 轮询状态，
  * 因此读取超时只影响单次往返，不丢失对端已保存的任务结果。</p>
  */
+@Slf4j
 public class HttpJsonRpcA2aClient implements A2aClient {
-
-    private static final Logger log = LoggerFactory.getLogger(HttpJsonRpcA2aClient.class);
 
     private static final ObjectMapper MAPPER = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
