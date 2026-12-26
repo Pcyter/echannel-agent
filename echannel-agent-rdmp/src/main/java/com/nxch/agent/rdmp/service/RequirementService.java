@@ -133,7 +133,8 @@ public class RequirementService {
         if (version == null || !version.equals(r.getVersion())) {
             throw new BizException(1005, "数据已被他人修改，请刷新");
         }
-        // 字典 code 校验（变更时）        if (notBlank(type) && !Objects.equals(type, r.getType())) ensureDictCode("REQ_TYPE", type);
+        // 字典 code 校验（变更时）
+        if (notBlank(type) && !Objects.equals(type, r.getType())) ensureDictCode("REQ_TYPE", type);
         if (notBlank(priority) && !Objects.equals(priority, r.getPriority())) ensureDictCode("REQ_PRIORITY", priority);
 
         // 字段级 diff 白名单（reporter/status 不可经编辑通道变更）
