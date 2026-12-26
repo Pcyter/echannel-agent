@@ -1,4 +1,4 @@
-package com.nxch.agent.app.rdmp;
+package com.nxch.agent.runtime.rdmp;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;

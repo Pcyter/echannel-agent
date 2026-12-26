@@ -1,7 +1,7 @@
 package com.nxch.agent.app.a2a;
 
-import com.nxch.agent.app.rdmp.DialogueExchange;
-import com.nxch.agent.app.rdmp.DialogueSlots;
+import com.nxch.agent.runtime.rdmp.DialogueExchange;
+import com.nxch.agent.runtime.rdmp.DialogueSlots;
 import com.nxch.agent.core.a2a.HttpJsonRpcA2aClient;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;

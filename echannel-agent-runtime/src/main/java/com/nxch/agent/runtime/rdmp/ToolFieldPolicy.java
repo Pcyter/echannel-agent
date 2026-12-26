@@ -1,4 +1,4 @@
-package com.nxch.agent.app.rdmp;
+package com.nxch.agent.runtime.rdmp;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;

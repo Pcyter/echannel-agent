@@ -1,6 +1,6 @@
 package com.nxch.agent.app.controller;
 
-import com.nxch.agent.app.config.AgentProperties;
+import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.core.approval.ApprovalRequest;
 import com.nxch.agent.core.approval.ApprovalService;
 import com.nxch.agent.core.approval.ApprovalState;

@@ -1,9 +1,9 @@
 package com.nxch.agent.app.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nxch.agent.app.config.AgentProperties;
-import com.nxch.agent.app.config.TraceIdFilter;
-import com.nxch.agent.app.dialogue.UserFacingText;
+import com.nxch.agent.runtime.config.AgentProperties;
+import com.nxch.agent.runtime.config.TraceIdFilter;
+import com.nxch.agent.runtime.dialogue.UserFacingText;
 import com.nxch.agent.core.guard.TraceContext;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;

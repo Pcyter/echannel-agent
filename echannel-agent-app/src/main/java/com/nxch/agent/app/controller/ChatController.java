@@ -1,7 +1,7 @@
 package com.nxch.agent.app.controller;
 
-import com.nxch.agent.app.config.AgentProperties;
-import com.nxch.agent.app.config.TraceIdFilter;
+import com.nxch.agent.runtime.config.AgentProperties;
+import com.nxch.agent.runtime.config.TraceIdFilter;
 import com.nxch.agent.core.conversation.ConversationHistoryStore;
 import com.nxch.agent.core.runtime.AgentRuntime;
 import com.nxch.agent.core.session.SessionStore;

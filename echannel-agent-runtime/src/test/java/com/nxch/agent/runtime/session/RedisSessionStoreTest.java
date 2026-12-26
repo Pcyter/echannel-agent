@@ -1,4 +1,4 @@
-package com.nxch.agent.app.session;
+package com.nxch.agent.runtime.session;
 
 import com.nxch.agent.core.session.SessionData;
 import com.nxch.agent.core.session.SessionMessage;

@@ -1,4 +1,4 @@
-package com.nxch.agent.app.config;
+package com.nxch.agent.runtime.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 

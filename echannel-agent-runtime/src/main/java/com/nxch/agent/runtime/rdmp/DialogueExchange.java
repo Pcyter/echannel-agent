@@ -1,4 +1,4 @@
-package com.nxch.agent.app.rdmp;
+package com.nxch.agent.runtime.rdmp;
 
 /**
  * 单次对话请求的槽位交换通道。

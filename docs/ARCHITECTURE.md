@@ -51,6 +51,8 @@ flowchart TB
 | `echannel-agent-app` | 启动与接入。HTTP Controller、配置属性、Redis 会话、`TraceIdFilter` | `app.web`、`app.config`、`app.session` |
 | `echannel-agent-web` | Vue 3 + Vite + TS 控制台，独立构建，Vite 代理 `/api` 到 `:8081` | `web/src/` |
 
+> 包边界（B1）：每个服务的类只落在自己的根包下——`runtime` 的对话运行时、rdmp 工具、会话/历史存储、配置属性统一在 `com.nxch.agent.runtime.{config,conversation,dialogue,rdmp,session}`，A2A/AG-UI 端点在 `com.nxch.agent.runtime.{a2a,agui}`；`app` 的类只在 `com.nxch.agent.app.*`。两模块不再共用包名（2026-12-26 由 `remediate-dev-standards-violations` 批量迁移，`git mv` 保留历史）。
+
 ---
 
 ## 3. 核心链路
@@ -93,7 +95,7 @@ POST /api/v1/chat
 
 1. **审批身份可伪造**：`TraceIdFilter.java:32` 信任客户端 `X-User-Id` 头；`AdminController.java:99-104` 审批人取 body `decidedBy`。无认证层，任意调用者可伪装审批人。
 2. **审批状态竞态**：`ApprovalRequest.java:39-49` check-then-set 非原子；`ApprovalService.decide()` 并发可双批准。`ConcurrentHashMap` 只保证 map 操作原子，不保证 value 内状态变更原子。
-3. **模型客户端无超时**：`DashScopeRawModelGateway.java:34`、`OllamaRawModelGateway.java:31` 裸 `RestClient.builder().build()`，外部挂起会耗尽线程。
+3. ~~**模型客户端无超时**~~ —— **已修复**（`openspec/changes/remediate-dev-standards-violations`）：原 `DashScopeRawModelGateway.java:34`、`OllamaRawModelGateway.java:31` 为裸 `RestClient.builder().build()`。现四个通道统一经 `ModelHttpClientPolicy` 装配，连接/读取超时由 `agent.model.<channel>.timeout-ms`、`read-timeout-ms` 配置（缺省 3000 / 60000 ms），超时按通道失败上报，不再挂住请求。
 
 ---
 
@@ -136,7 +138,7 @@ bash scripts/e2e-smoke.sh          # 8 段：health / summary / tools / ping / �
 
 | 级别 | 项 | 说明 |
 | --- | --- | --- |
-| P0 | 审批身份伪造、状态竞态、模型客户端无超时 | 见 §4 三条；上生产前必须处理 |
+| P0 | 审批身份伪造、状态竞态 | 见 §4 第 1、2 条；上生产前必须处理（第 3 条"模型客户端无超时"已在 `remediate-dev-standards-violations` 修复） |
 | P1 | 工具白名单校验空转 | `require(name, allowedTools, permissions)` 无生产调用方 |
 | P1 | 运行时占位 | `DefaultAgentRuntime` 单轮，未接真实 ReAct 循环 |
 | P2 | 审计未落库、审批内存态、脱敏无映射表 | README"尚未实现"清单已声明 |

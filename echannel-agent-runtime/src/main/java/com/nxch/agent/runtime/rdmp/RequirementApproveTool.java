@@ -1,8 +1,8 @@
-package com.nxch.agent.app.rdmp;
+package com.nxch.agent.runtime.rdmp;
 
-import com.nxch.agent.app.rdmp.RdmpDtos.RequirementDetail;
-import com.nxch.agent.app.rdmp.RdmpDtos.RequirementView;
-import com.nxch.agent.app.rdmp.RdmpDtos.TransitionRequest;
+import com.nxch.agent.runtime.rdmp.RdmpDtos.RequirementDetail;
+import com.nxch.agent.runtime.rdmp.RdmpDtos.RequirementView;
+import com.nxch.agent.runtime.rdmp.RdmpDtos.TransitionRequest;
 import com.nxch.agent.core.tool.AgentTool;
 import com.nxch.agent.core.tool.Permission;
 import com.nxch.agent.core.tool.ToolContext;

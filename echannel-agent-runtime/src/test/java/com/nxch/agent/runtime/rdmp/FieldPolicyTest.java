@@ -1,4 +1,4 @@
-package com.nxch.agent.app.rdmp;
+package com.nxch.agent.runtime.rdmp;
 
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolException;

@@ -1,4 +1,4 @@
-package com.nxch.agent.app.dialogue;
+package com.nxch.agent.runtime.dialogue;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

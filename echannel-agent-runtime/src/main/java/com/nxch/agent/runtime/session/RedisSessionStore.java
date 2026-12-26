@@ -1,4 +1,4 @@
-package com.nxch.agent.app.session;
+package com.nxch.agent.runtime.session;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;

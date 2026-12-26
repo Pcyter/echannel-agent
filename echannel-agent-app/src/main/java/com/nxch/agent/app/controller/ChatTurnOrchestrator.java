@@ -1,8 +1,8 @@
 package com.nxch.agent.app.controller;
 
-import com.nxch.agent.app.config.AgentProperties;
-import com.nxch.agent.app.rdmp.DialogueExchange;
-import com.nxch.agent.app.rdmp.DialogueSlots;
+import com.nxch.agent.runtime.config.AgentProperties;
+import com.nxch.agent.runtime.rdmp.DialogueExchange;
+import com.nxch.agent.runtime.rdmp.DialogueSlots;
 import com.nxch.agent.core.conversation.AssistantSnapshot;
 import com.nxch.agent.core.conversation.ConversationHistoryStore;
 import com.nxch.agent.core.conversation.ConversationTurn;

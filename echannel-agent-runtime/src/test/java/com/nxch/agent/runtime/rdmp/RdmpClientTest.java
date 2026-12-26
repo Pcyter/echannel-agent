@@ -1,10 +1,10 @@
-package com.nxch.agent.app.rdmp;
+package com.nxch.agent.runtime.rdmp;
 
-import com.nxch.agent.app.config.RdmpProperties;
-import com.nxch.agent.app.rdmp.RdmpDtos.CreateRequirementRequest;
-import com.nxch.agent.app.rdmp.RdmpDtos.PageResult;
-import com.nxch.agent.app.rdmp.RdmpDtos.RequirementDetail;
-import com.nxch.agent.app.rdmp.RdmpDtos.RequirementView;
+import com.nxch.agent.runtime.config.RdmpProperties;
+import com.nxch.agent.runtime.rdmp.RdmpDtos.CreateRequirementRequest;
+import com.nxch.agent.runtime.rdmp.RdmpDtos.PageResult;
+import com.nxch.agent.runtime.rdmp.RdmpDtos.RequirementDetail;
+import com.nxch.agent.runtime.rdmp.RdmpDtos.RequirementView;
 import com.nxch.agent.core.tool.ToolException;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;

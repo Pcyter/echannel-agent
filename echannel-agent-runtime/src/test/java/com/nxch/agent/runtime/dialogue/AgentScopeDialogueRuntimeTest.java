@@ -1,13 +1,13 @@
-package com.nxch.agent.app.dialogue;
+package com.nxch.agent.runtime.dialogue;
 
-import com.nxch.agent.app.config.AgentProperties;
-import com.nxch.agent.app.rdmp.DialogueExchange;
-import com.nxch.agent.app.rdmp.DialogueSlots;
-import com.nxch.agent.app.rdmp.RdmpClient;
-import com.nxch.agent.app.rdmp.RdmpDtos;
-import com.nxch.agent.app.rdmp.RequirementApproveTool;
-import com.nxch.agent.app.rdmp.RequirementCreateTool;
-import com.nxch.agent.app.rdmp.RequirementQueryTool;
+import com.nxch.agent.runtime.config.AgentProperties;
+import com.nxch.agent.runtime.rdmp.DialogueExchange;
+import com.nxch.agent.runtime.rdmp.DialogueSlots;
+import com.nxch.agent.runtime.rdmp.RdmpClient;
+import com.nxch.agent.runtime.rdmp.RdmpDtos;
+import com.nxch.agent.runtime.rdmp.RequirementApproveTool;
+import com.nxch.agent.runtime.rdmp.RequirementCreateTool;
+import com.nxch.agent.runtime.rdmp.RequirementQueryTool;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
 import com.nxch.agent.core.runtime.DialoguePersona;

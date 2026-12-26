@@ -1,8 +1,8 @@
-package com.nxch.agent.app.conversation;
+package com.nxch.agent.runtime.conversation;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nxch.agent.app.config.ConversationProperties;
+import com.nxch.agent.runtime.config.ConversationProperties;
 import com.nxch.agent.core.conversation.AssistantSnapshot;
 import com.nxch.agent.core.conversation.ConversationHistoryStore;
 import com.nxch.agent.core.conversation.ConversationNotFoundException;

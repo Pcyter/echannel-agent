@@ -1,6 +1,6 @@
 package com.nxch.agent.app.controller;
 
-import com.nxch.agent.app.config.AgentProperties;
+import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.core.conversation.ConversationHistoryStore;
 import com.nxch.agent.core.conversation.ConversationTurn;
 import com.nxch.agent.core.guard.TraceContext;

@@ -1,4 +1,4 @@
-package com.nxch.agent.app.dialogue;
+package com.nxch.agent.runtime.dialogue;
 
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;

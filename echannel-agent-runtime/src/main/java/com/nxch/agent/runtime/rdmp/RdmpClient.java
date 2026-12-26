@@ -1,16 +1,16 @@
-package com.nxch.agent.app.rdmp;
+package com.nxch.agent.runtime.rdmp;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nxch.agent.app.config.RdmpProperties;
+import com.nxch.agent.runtime.config.RdmpProperties;
 import com.nxch.agent.core.guard.TraceContext;
 import com.nxch.agent.core.tool.ToolException;
-import com.nxch.agent.app.rdmp.RdmpDtos.ApiResponse;
-import com.nxch.agent.app.rdmp.RdmpDtos.CreateRequirementRequest;
-import com.nxch.agent.app.rdmp.RdmpDtos.PageResult;
-import com.nxch.agent.app.rdmp.RdmpDtos.RequirementDetail;
-import com.nxch.agent.app.rdmp.RdmpDtos.RequirementView;
-import com.nxch.agent.app.rdmp.RdmpDtos.TransitionRequest;
+import com.nxch.agent.runtime.rdmp.RdmpDtos.ApiResponse;
+import com.nxch.agent.runtime.rdmp.RdmpDtos.CreateRequirementRequest;
+import com.nxch.agent.runtime.rdmp.RdmpDtos.PageResult;
+import com.nxch.agent.runtime.rdmp.RdmpDtos.RequirementDetail;
+import com.nxch.agent.runtime.rdmp.RdmpDtos.RequirementView;
+import com.nxch.agent.runtime.rdmp.RdmpDtos.TransitionRequest;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;

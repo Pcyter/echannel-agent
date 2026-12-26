@@ -1,4 +1,4 @@
-package com.nxch.agent.app.config;
+package com.nxch.agent.runtime.config;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Bindable;

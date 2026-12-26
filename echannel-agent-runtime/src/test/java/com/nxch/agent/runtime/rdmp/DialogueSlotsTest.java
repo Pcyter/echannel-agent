@@ -1,4 +1,4 @@
-package com.nxch.agent.app.rdmp;
+package com.nxch.agent.runtime.rdmp;
 
 import org.junit.jupiter.api.Test;
 

@@ -1,4 +1,4 @@
-package com.nxch.agent.app.dialogue;
+package com.nxch.agent.runtime.dialogue;
 
 import com.nxch.agent.core.runtime.DialoguePersona;
 import org.junit.jupiter.api.Test;

@@ -1,6 +1,6 @@
-package com.nxch.agent.app.rdmp;
+package com.nxch.agent.runtime.rdmp;
 
-import com.nxch.agent.app.rdmp.RequirementIntent.Kind;
+import com.nxch.agent.runtime.rdmp.RequirementIntent.Kind;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;

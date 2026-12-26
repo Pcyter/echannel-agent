@@ -1,4 +1,4 @@
-package com.nxch.agent.app.config;
+package com.nxch.agent.runtime.config;
 
 import com.nxch.agent.core.guard.TraceContext;
 import jakarta.servlet.FilterChain;

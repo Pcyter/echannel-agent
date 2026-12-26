@@ -1,4 +1,4 @@
-package com.nxch.agent.app.dialogue;
+package com.nxch.agent.runtime.dialogue;
 
 import com.nxch.agent.core.tool.AgentTool;
 import com.nxch.agent.core.tool.Permission;
