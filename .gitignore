@@ -30,3 +30,5 @@ Thumbs.db
 .playwright-mcp/
 /data/
 /docs
+# 智能体评测运行产物留本地（轨迹/中间结果）；reports/ 下的评测报告作为文档入库
+agent-eval-runs/

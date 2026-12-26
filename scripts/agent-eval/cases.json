@@ -2435,7 +2435,12 @@
             {
               "op": "json_eq",
               "path": "$.code",
-              "value": 1006
+              "value": 400
+            },
+            {
+              "op": "json_contains",
+              "path": "$.message",
+              "value": "不得超过"
             }
           ]
         }
@@ -4696,9 +4701,12 @@
               "value": "result"
             },
             {
-              "op": "json_eq",
-              "path": "$.result.data.code",
-              "value": 0
+              "op": "sse_text_contains",
+              "value": "\"sessionId\""
+            },
+            {
+              "op": "sse_text_contains",
+              "value": "\"status\":\"COMPLETED\""
             }
           ]
         }
