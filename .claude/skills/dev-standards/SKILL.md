@@ -3,17 +3,18 @@ name: dev-standards
 description: echannel-agent 团队开发规约 v1.0。以《阿里巴巴 Java 开发手册》为基线，叠加本项目 AI 工程铁律（模块依赖、守门、工具授权、traceId、信封、数据层、配置、前端与验收）。写代码、改代码、代码评审、code review、CR、生成 tasks 时读取。适用模块：echannel-agent-core/model/tools/app/runtime/graph/rdmp/gateway/config 与 echannel-agent-web。
 license: MIT
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
   effective: "2026-12-26"
   owner: "架构组"
 ---
 
-# echannel-agent 开发规约 v1.0.1
+# echannel-agent 开发规约 v1.0.2
 
-**版本**：v1.0.1 | **生效日期**：2026-12-26 | **维护人**：架构组
+**版本**：v1.0.2 | **生效日期**：2026-12-26 | **维护人**：架构组
 
 **变更日志**
 
+- v1.0.2 (2026-12-26)：Lombok 依赖落到父 pom（`lombok.version=1.18.46`、`dependencyManagement` 声明 version+provided、`<dependencies>` 全模块继承，`spring-boot-maven-plugin` 配 `excludes` 防止 repackage 打进 `BOOT-INF/lib`）；差异说明里"本项目未引入该依赖"的表述改为"依赖已统一声明"。来源变更：`openspec/changes/add-lombok-dependency`。
 - v1.0.1 (2026-12-26)：按团队决定保留 Lombok——A2-1/A2-2 改为"`record` 与 Lombok 分工"，Lombok 由禁用改为允许并加三条硬约束；A6 日志声明改为新代码优先 `@Slf4j`、存量不强制改造；差异说明中 Lombok 由"删除"移入"保留"。触发原因：Lombok 属团队熟悉写法，禁用的依据只是"当前 0 处引用"这一现状，不是技术结论。
 - v1.0.0 (2026-12-26)：首版。A 段取《阿里巴巴 Java 开发手册》适用项；P 段为本项目铁律（依赖方向、模型守门、工具授权、链路与信封、rdmp 数据层、配置密钥、前端与验收）。来源变更：`openspec/changes/add-dev-standards`。
 
@@ -61,7 +62,7 @@ metadata:
 ### A2 POJO 与取值
 
 - 【强制】A2-1 不可变契约用 `record`（字段即契约，如 `controller/ApiResponse`、`*Dtos`）；需要 setter 的可变 POJO（`entity/*`、配置载体）可用普通类或 Lombok `@Getter`/`@Setter`/`@Builder`。两者不互相替代：`record` 不因 Lombok 可用而弃用。
-- 【强制】A2-2 使用 Lombok 时必须守三条：① 继承类禁 `@Data`（其 `equals`/`hashCode` 不含父类字段），改用 `@Getter`+`@Setter`；② 继承场景 `@EqualsAndHashCode(callSuper = true)`；③ 走 RPC/Redis JSON 的可序列化类显式 `serialVersionUID`。`@Builder` 与 `@NoArgsConstructor`/`@AllArgsConstructor` 混用时注意字段默认值被置空。
+- 【强制】A2-2 使用 Lombok 时必须守三条：① 继承类禁 `@Data`（其 `equals`/`hashCode` 不含父类字段），改用 `@Getter`+`@Setter`；② 继承场景 `@EqualsAndHashCode(callSuper = true)`；③ 走 RPC/Redis JSON 的可序列化类显式 `serialVersionUID`。`@Builder` 与 `@NoArgsConstructor`/`@AllArgsConstructor` 混用时注意字段默认值被置空。依赖由父 pom 统一提供（1.18.46、provided），模块内不要再写版本；`spring-boot-maven-plugin` 已配 `excludes`，可执行 jar 不含 lombok。
 - 【强制】A2-3 `BigDecimal` 必须用 `BigDecimal(String)` 构造，禁 `new BigDecimal(double)`；金额、费率、比例禁 `double`/`float` 比较，用 `compareTo`。
 - 【强制】A2-4 可空数值/布尔字段用包装类型（`Integer`/`Long`/`Boolean`），`null` 与 `0` 语义不同；包装类比较一律 `equals`/`Objects.equals`，禁 `==`。
 - 【强制】A2-5 `Map`/`Set` 的 key 为自定义对象时必须重写 `hashCode`/`equals`（用 `record` 自动满足，用普通类手写）。
@@ -159,7 +160,7 @@ metadata:
 
 迁移自同集团 `echannel-cloud` 的 dev-standards v2.0，按技术栈体检后取舍：
 
-- **保留**：命名、禁魔法值、`BigDecimal(String)`、包装类 `equals`、集合视图与遍历、`StringBuilder`、日志占位符与传异常对象、NPE 防御、`switch` `default`、卫语句、**Lombok**（继承类禁 `@Data`、`@EqualsAndHashCode(callSuper = true)`、`@Slf4j`；见 A2-2。本项目当前未引入该依赖，用则按约束，不主动给全仓加）。
+- **保留**：命名、禁魔法值、`BigDecimal(String)`、包装类 `equals`、集合视图与遍历、`StringBuilder`、日志占位符与传异常对象、NPE 防御、`switch` `default`、卫语句、**Lombok**（继承类禁 `@Data`、`@EqualsAndHashCode(callSuper = true)`、`@Slf4j`；见 A2-2。依赖已在父 pom 统一声明 1.18.46、scope=provided，可直接使用；不主动给全仓存量类批量加注解）。
 - **改写**：`R<T>`/`PageResult` → `ApiResponse` record 与 0/1001–1012；`@Slf4j` → 新代码优先、存量 `LoggerFactory` 不迁移；缓存条款 → 会话/历史 Redis key 与 TTL；MQ 幂等 → 写工具与 A2A 重试幂等。
 - **删除（本项目无对应物，勿补回）**：`serialVersionUID` 作为所有 DTO 的强制项（不可变契约用 `record`，无此字段；仅 Lombok 可序列化类适用）、Feign 契约与版本管理（服务间走 A2A）、Nacos 配置优先级（配置在 `echannel-agent-config`）、XXL-JOB 调度、Seata TCC/Saga、500 万分库分表、Fastjson/Gson 禁令（本项目统一 Jackson 2.21.8，不新增 JSON 库）。
 

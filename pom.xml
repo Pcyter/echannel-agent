@@ -44,6 +44,8 @@
              注意：私服 echannel_virtual 是否代理该坐标尚未确认，构建前置见
              openspec/changes/agentscope-qa-runtime/design.md 的 D1 与 Risks#1。 -->
         <agentscope.version>2.0.5</agentscope.version>
+        <!-- 编译期注解处理：全模块统一版本，按需在代码里用 @Getter/@Slf4j（规约 A2-2 三条例外仍生效） -->
+        <lombok.version>1.18.46</lombok.version>
     </properties>
 
     <dependencyManagement>
@@ -150,8 +152,27 @@
                 <artifactId>jackson-databind</artifactId>
                 <version>2.21.8</version>
             </dependency>
+            <!-- 版本与作用域统一在此管理：子模块若自己再声明 lombok 且不写 scope，会继承这里的 provided
+                 （compile 作用域会把 lombok 打进可执行 jar） -->
+            <dependency>
+                <groupId>org.projectlombok</groupId>
+                <artifactId>lombok</artifactId>
+                <version>${lombok.version}</version>
+                <scope>provided</scope>
+            </dependency>
         </dependencies>
     </dependencyManagement>
+
+    <!-- 父 pom 的 <dependencies> 会被所有子模块继承：Lombok 只在编译期需要（provided）。
+         注意：Spring Boot 4.2.1 的 repackage 仍会把它收进 BOOT-INF/lib，故下方 spring-boot-maven-plugin
+         配置了显式 excludes，可执行 jar 里不含 lombok。 -->
+    <dependencies>
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
 
     <build>
         <pluginManagement>
@@ -174,6 +195,15 @@
                     <groupId>org.springframework.boot</groupId>
                     <artifactId>spring-boot-maven-plugin</artifactId>
                     <version>${spring-boot.version}</version>
+                    <configuration>
+                        <!-- 实测 provided 的 lombok 仍会被 repackage 收进 BOOT-INF/lib，这里显式排除，保证可执行 jar 不含编译期工具 -->
+                        <excludes>
+                            <exclude>
+                                <groupId>org.projectlombok</groupId>
+                                <artifactId>lombok</artifactId>
+                            </exclude>
+                        </excludes>
+                    </configuration>
                 </plugin>
             </plugins>
         </pluginManagement>
