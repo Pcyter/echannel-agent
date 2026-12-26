@@ -5,6 +5,8 @@ import com.nxch.agent.rdmp.entity.SysDictItem;
 import com.nxch.agent.rdmp.entity.SysDictType;
 import com.nxch.agent.rdmp.mapper.SysDictItemMapper;
 import com.nxch.agent.rdmp.mapper.SysDictTypeMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -22,6 +24,8 @@ import static com.nxch.agent.rdmp.service.Services.operator;
  */
 @Service
 public class DictService {
+
+    private static final Logger log = LoggerFactory.getLogger(DictService.class);
 
     /** dictType → 引用扫描映射（新增消费字段须同步维护）。 */
     private static final Map<String, String[][]> REFERENCE_SCANS = Map.of(
@@ -69,10 +73,13 @@ public class DictService {
                 .where(SYS_DICT_ITEM.DICT_TYPE.eq(dictType))
                 .and(SYS_DICT_ITEM.ITEM_CODE.eq(itemCode));
         if (itemMapper.selectCountByQuery(dup) > 0) {
+            log.warn("dict.create 编码重复 dictType={} itemCode={} operator={}", dictType, itemCode, operator());
             throw new BizException(1010, "字典编码重复");
         }
         QueryWrapper cnt = QueryWrapper.create().where(SYS_DICT_ITEM.DICT_TYPE.eq(dictType));
         if (itemMapper.selectCountByQuery(cnt) >= MAX_ITEMS_PER_TYPE) {
+            log.warn("dict.create 类型项数达上限 dictType={} limit={} operator={}",
+                    dictType, MAX_ITEMS_PER_TYPE, operator());
             throw new BizException(1006, "该类型字典项已达上限 " + MAX_ITEMS_PER_TYPE);
         }
         SysDictItem item = new SysDictItem();
@@ -87,6 +94,8 @@ public class DictService {
         item.setCreatedBy(operator());
         item.setUpdatedBy(operator());
         itemMapper.insert(item);
+        log.info("dict.create dictType={} itemCode={} id={} operator={}",
+                dictType, itemCode, item.getId(), operator());
         return itemMapper.selectOneById(item.getId());
     }
 
@@ -103,8 +112,12 @@ public class DictService {
         item.setUpdatedBy(operator());
         int rows = itemMapper.update(item); // @Column(version=true) 乐观锁
         if (rows == 0) {
+            log.warn("dict.update 乐观锁冲突 id={} dictType={} itemCode={} version={} operator={}",
+                    id, item.getDictType(), item.getItemCode(), version, operator());
             throw new BizException(1005, "数据已被他人修改，请刷新");
         }
+        log.info("dict.update id={} dictType={} itemCode={} status={} operator={}",
+                id, item.getDictType(), item.getItemCode(), item.getStatus(), operator());
         return getItem(id);
     }
 
@@ -112,9 +125,13 @@ public class DictService {
     public void deleteItem(long id) {
         SysDictItem item = getItem(id);
         if (isReferenced(item.getDictType(), item.getItemCode())) {
+            log.warn("dict.delete 被引用拒绝 id={} dictType={} itemCode={} operator={}",
+                    id, item.getDictType(), item.getItemCode(), operator());
             throw new BizException(1009, "该项已被引用，不可删除（可停用）");
         }
         itemMapper.deleteById(id);
+        log.info("dict.delete id={} dictType={} itemCode={} operator={}",
+                id, item.getDictType(), item.getItemCode(), operator());
     }
 
     private boolean isReferenced(String dictType, String code) {
@@ -149,6 +166,7 @@ public class DictService {
     private SysDictItem getItem(long id) {
         SysDictItem item = itemMapper.selectOneById(id);
         if (item == null) {
+            log.warn("dict.get 未命中 id={} operator={}", id, operator());
             throw new BizException(1001, "字典项不存在");
         }
         return item;

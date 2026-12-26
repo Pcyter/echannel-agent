@@ -7,6 +7,8 @@ import com.nxch.agent.rdmp.entity.ReqRequirement;
 import com.nxch.agent.rdmp.mapper.ReqCommentMapper;
 import com.nxch.agent.rdmp.mapper.ReqHistoryMapper;
 import com.nxch.agent.rdmp.mapper.ReqRequirementMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,6 +23,8 @@ import static com.nxch.agent.rdmp.service.Services.operator;
  */
 @Service
 public class CommentService {
+
+    private static final Logger log = LoggerFactory.getLogger(CommentService.class);
 
     private final ReqCommentMapper commentMapper;
     private final ReqRequirementMapper requirementMapper;
@@ -37,6 +41,7 @@ public class CommentService {
     public ReqComment create(long requirementId, String content) {
         ReqRequirement r = requirementMapper.selectOneById(requirementId);
         if (r == null) {
+            log.warn("comment.create 需求不存在 requirementId={} operator={}", requirementId, operator());
             throw new BizException(1001, "需求不存在");
         }
         ReqComment c = new ReqComment();
@@ -50,6 +55,9 @@ public class CommentService {
         h.setAction("COMMENT");
         h.setOperator(operator());
         historyMapper.insert(h);
+        // 评论正文属于用户内容，只记录长度，不落原文（design D5）
+        log.info("comment.create requirementId={} commentId={} operator={} contentLength={}",
+                requirementId, c.getId(), operator(), content == null ? 0 : content.length());
         return commentMapper.selectOneById(c.getId());
     }
 

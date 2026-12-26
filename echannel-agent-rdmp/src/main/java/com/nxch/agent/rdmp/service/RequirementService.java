@@ -8,12 +8,16 @@ import com.nxch.agent.rdmp.entity.SysDictItem;
 import com.nxch.agent.rdmp.mapper.ReqHistoryMapper;
 import com.nxch.agent.rdmp.mapper.ReqRequirementMapper;
 import com.nxch.agent.rdmp.mapper.SysDictItemMapper;
+import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,7 +32,10 @@ import static com.nxch.agent.rdmp.service.Services.operator;
  * 需求服务：B01 创建 / B02 编辑（diff+乐观锁）/ B03 分页 / B04 详情（字典翻译）。
  */
 @Service
+@RequiredArgsConstructor
 public class RequirementService {
+
+    private static final Logger log = LoggerFactory.getLogger(RequirementService.class);
 
     /** 终态：禁编辑（1007）与流转（1002）。 */
     private static final List<String> TERMINAL_STATUSES = List.of("CLOSED", "CANCELLED");
@@ -38,14 +45,6 @@ public class RequirementService {
     private final SysDictItemMapper dictItemMapper;
     private final CodeSeqGenerator codeSeqGenerator;
 
-    public RequirementService(ReqRequirementMapper requirementMapper,
-                              ReqHistoryMapper historyMapper, SysDictItemMapper dictItemMapper,
-                              CodeSeqGenerator codeSeqGenerator) {
-        this.requirementMapper = requirementMapper;
-        this.historyMapper = historyMapper;
-        this.dictItemMapper = dictItemMapper;
-        this.codeSeqGenerator = codeSeqGenerator;
-    }
 
     @Transactional
     public ReqRequirement create(String title, String description,
@@ -80,11 +79,15 @@ public class RequirementService {
             try {
                 requirementMapper.insert(r);
                 writeCreateHistory(r.getId());
+                log.info("requirement.create reqCode={} id={} type={} priority={} operator={} attempt={}",
+                        r.getReqCode(), r.getId(), typeCode, priorityCode, r.getReporter(), i + 1);
                 return r;
             } catch (DuplicateKeyException e) {
                 last = e;
+                log.warn("requirement.create 编号冲突重试 reqCode={} attempt={}", r.getReqCode(), i + 1);
             }
         }
+        log.error("requirement.create 编号生成冲突重试耗尽 title={} operator={}", title, operator());
         throw new IllegalStateException("编号生成冲突重试耗尽", last);
     }
 
@@ -106,6 +109,7 @@ public class RequirementService {
     public ReqRequirement get(long id) {
         ReqRequirement r = requirementMapper.selectOneById(id);
         if (r == null) {
+            log.warn("requirement.get 未命中 id={} operator={}", id, operator());
             throw new BizException(1001, "需求不存在");
         }
         return r;
@@ -128,45 +132,55 @@ public class RequirementService {
                                  LocalDate expectDate) {
         ReqRequirement r = get(id);
         if (TERMINAL_STATUSES.contains(r.getStatus())) {
+            log.warn("requirement.update 终态拒编辑 reqCode={} status={} operator={}",
+                    r.getReqCode(), r.getStatus(), operator());
             throw new BizException(1007, "终态需求禁止编辑");
         }
         if (version == null || !version.equals(r.getVersion())) {
+            log.warn("requirement.update 乐观锁冲突 reqCode={} expectedVersion={} providedVersion={} operator={}",
+                    r.getReqCode(), r.getVersion(), version, operator());
             throw new BizException(1005, "数据已被他人修改，请刷新");
         }
         // 字典 code 校验（变更时）
         if (notBlank(type) && !Objects.equals(type, r.getType())) ensureDictCode("REQ_TYPE", type);
         if (notBlank(priority) && !Objects.equals(priority, r.getPriority())) ensureDictCode("REQ_PRIORITY", priority);
 
-        // 字段级 diff 白名单（reporter/status 不可经编辑通道变更）
-        boolean changed = false;
-        changed |= diffHistory(r.getId(), "title", r.getTitle(), title == null ? r.getTitle() : title);
+        // 字段级 diff 白名单（reporter/status 不可经编辑通道变更）；changed 仅用于日志定位
+        List<String> changed = new ArrayList<>();
+        if (diffHistory(r.getId(), "title", r.getTitle(), title == null ? r.getTitle() : title)) changed.add("title");
         if (title != null) r.setTitle(title);
         String newDesc = description == null ? r.getDescription() : description;
-        changed |= diffHistory(r.getId(), "description", r.getDescription(), newDesc);
+        if (diffHistory(r.getId(), "description", r.getDescription(), newDesc)) changed.add("description");
         r.setDescription(newDesc);
         String newType = notBlank(type) ? type : r.getType();
-        changed |= diffHistory(r.getId(), "type", r.getType(), newType);
+        if (diffHistory(r.getId(), "type", r.getType(), newType)) changed.add("type");
         r.setType(newType);
         String newPriority = notBlank(priority) ? priority : r.getPriority();
-        changed |= diffHistory(r.getId(), "priority", r.getPriority(), newPriority);
+        if (diffHistory(r.getId(), "priority", r.getPriority(), newPriority)) changed.add("priority");
         r.setPriority(newPriority);
         String newOwner = owner == null ? r.getOwner() : owner;
-        changed |= diffHistory(r.getId(), "owner", r.getOwner(), newOwner);
+        if (diffHistory(r.getId(), "owner", r.getOwner(), newOwner)) changed.add("owner");
         r.setOwner(newOwner);
         String newReviewer = reviewer == null ? r.getReviewer() : reviewer;
-        changed |= diffHistory(r.getId(), "reviewer", r.getReviewer(), newReviewer);
+        if (diffHistory(r.getId(), "reviewer", r.getReviewer(), newReviewer)) changed.add("reviewer");
         r.setReviewer(newReviewer);
         LocalDate newExpect = expectDate == null ? r.getExpectDate() : expectDate;
-        changed |= diffHistory(r.getId(), "expectDate", str(r.getExpectDate()), str(newExpect));
+        if (diffHistory(r.getId(), "expectDate", str(r.getExpectDate()), str(newExpect))) changed.add("expectDate");
         r.setExpectDate(newExpect);
 
-        if (changed) {
+        if (!changed.isEmpty()) {
             r.setUpdatedBy(operator());
             int rows = requirementMapper.update(r); // @Column(version=true) 自动乐观锁
             if (rows == 0) {
+                log.warn("requirement.update 并发写冲突 reqCode={} version={} changedFields={} operator={}",
+                        r.getReqCode(), version, changed, operator());
                 throw new BizException(1005, "数据已被他人修改，请刷新");
             }
+            log.info("requirement.update reqCode={} id={} changedFields={} fields={} operator={}",
+                    r.getReqCode(), id, changed.size(), changed, operator());
+            return get(id);
         }
+        log.debug("requirement.update 无字段变化 reqCode={} id={} operator={}", r.getReqCode(), id, operator());
         return get(id);
     }
 
@@ -193,13 +207,18 @@ public class RequirementService {
     /** C01-C05 流转：校验链 1001→1002(终态)→1002(动作/起始)→1008→1005，同事务写 TRANSITION 历史。 */
     @Transactional
     public ReqRequirement transition(long id, String actionCode, String remark, Integer version) {
+        long start = System.currentTimeMillis();
         ReqRequirement r = get(id);                                            // 1001
         if (TransitionAction.TERMINAL.contains(r.getStatus())) {
+            log.warn("requirement.transition 终态拒流转 reqCode={} action={} status={} operator={}",
+                    r.getReqCode(), actionCode, r.getStatus(), operator());
             throw new BizException(1002, "终态需求不可流转");
         }
         // 编辑不改归属与编号，只更新可改字段
         TransitionAction action = TransitionAction.of(actionCode);
         if (action == null || !action.allowsFrom(r.getStatus())) {
+            log.warn("requirement.transition 非法动作 reqCode={} action={} status={} operator={}",
+                    r.getReqCode(), actionCode, r.getStatus(), operator());
             throw new BizException(1002, "非法流转动作: " + actionCode + "（当前 " + r.getStatus() + "）");
         }
         if (action.reviewerOnly()) {                                           // 1008：R-A 软约束
@@ -209,10 +228,14 @@ public class RequirementService {
                     ? reviewer.equals(operator)
                     : !operator.equals(r.getReporter());                       // 空兜底：防自审
             if (!allowed) {
+                log.warn("requirement.transition 非审批人拒绝 reqCode={} action={} reviewer={} operator={}",
+                        r.getReqCode(), actionCode, reviewer, operator);
                 throw new BizException(1008, "仅审批人可执行");
             }
         }
         if (version == null || !version.equals(r.getVersion())) {
+            log.warn("requirement.transition 乐观锁冲突 reqCode={} expectedVersion={} providedVersion={} operator={}",
+                    r.getReqCode(), r.getVersion(), version, operator());
             throw new BizException(1005, "数据已被他人修改，请刷新");            // 1005
         }
 
@@ -224,6 +247,8 @@ public class RequirementService {
         r.setUpdatedBy(operator());
         int rows = requirementMapper.update(r);                                // version 注解自动乐观锁
         if (rows == 0) {
+            log.warn("requirement.transition 并发写冲突 reqCode={} action={} version={} operator={}",
+                    r.getReqCode(), actionCode, version, operator());
             throw new BizException(1005, "数据已被他人修改，请刷新");
         }
         ReqHistory h = new ReqHistory();
@@ -236,6 +261,9 @@ public class RequirementService {
         h.setOperator(operator());
         historyMapper.insert(h);
 
+        log.info("requirement.transition reqCode={} id={} action={} from={} to={} operator={} costMs={}",
+                r.getReqCode(), id, actionCode, oldStatus, action.toStatus(), operator(),
+                System.currentTimeMillis() - start);
         return get(id);
     }
 

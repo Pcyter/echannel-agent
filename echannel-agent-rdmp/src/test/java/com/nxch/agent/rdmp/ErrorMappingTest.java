@@ -63,4 +63,32 @@ class ErrorMappingTest {
         assertThat(resp.getBody().code()).isEqualTo(1001);
     }
 
+    @Test
+    void 业务异常被拒时留下含码值与路径的WARN() throws Exception {
+        ch.qos.logback.classic.Logger handlerLogger =
+                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(GlobalExceptionHandler.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
+                new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        handlerLogger.addAppender(appender);
+        try {
+            com.nxch.agent.rdmp.trace.TraceContext.set("t-err", "rxw");
+            mvc.perform(get("/boom/1008"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value(1008));
+
+            var line = appender.list.stream()
+                    .filter(e -> e.getLevel() == ch.qos.logback.classic.Level.WARN)
+                    .map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                    .filter(m -> m.startsWith("request.rejected"))
+                    .findFirst();
+            assertThat(line).isPresent();
+            assertThat(line.get()).contains("code=1008").contains("path=/boom/1008").contains("operator=rxw");
+        } finally {
+            handlerLogger.detachAppender(appender);
+            appender.stop();
+            com.nxch.agent.rdmp.trace.TraceContext.clear();
+        }
+    }
+
 }
