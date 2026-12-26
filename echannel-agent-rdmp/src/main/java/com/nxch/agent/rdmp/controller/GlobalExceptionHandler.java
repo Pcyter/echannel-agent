@@ -64,9 +64,10 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleUnexpected(Exception e, HttpServletRequest request) {
-        log.error("request.failed code=500 method={} path={} operator={} error={}",
+        // 异常类型只出现在堆栈里（末位 Throwable 参数），不拼进日志占位符、更不进响应体（P4-3）
+        log.error("request.failed code=500 method={} path={} operator={}",
                 request.getMethod(), request.getRequestURI(),
-                TraceContext.userIdOr("anonymous"), e.getClass().getSimpleName(), e);
+                TraceContext.userIdOr("anonymous"), e);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ApiResponse.fail(500, UNEXPECTED_MESSAGE));
     }

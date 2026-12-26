@@ -45,6 +45,14 @@ else
   warn "未找到 .env.local，REDIS_PASSWORD / NEWLAND_BASE_URL 等将为空"
 fi
 
+# P6-2：config/datasource.yml 已不再带口令默认值（缺失时连库必失败），改由启动器为本地演示兜底。
+# 只作用于本脚本拉起的进程，不会随配置产物进入联调/生产；真实口令请写进 .env.local（已 gitignore）。
+if [ -z "${RDMP_DB_PASSWORD:-}" ]; then
+  RDMP_DB_PASSWORD=123456
+  export RDMP_DB_PASSWORD
+  warn "未配置 RDMP_DB_PASSWORD，本次用本地开发缺省值；联调/生产请在 .env.local 显式设置"
+fi
+
 port_open() { # $1=port
   curl -s -o /dev/null -m 1 "http://127.0.0.1:$1/actuator/health" && return 0
   # 非 2xx 也说明端口可连（例如未放行 health 时的 4xx）
