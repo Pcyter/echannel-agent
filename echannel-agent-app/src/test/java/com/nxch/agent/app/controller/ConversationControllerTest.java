@@ -1,5 +1,9 @@
 package com.nxch.agent.app.controller;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.nxch.agent.core.conversation.AssistantSnapshot;
 import com.nxch.agent.core.conversation.ConversationHistoryStore;
 import com.nxch.agent.core.conversation.ConversationNotFoundException;
@@ -18,10 +22,12 @@ import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
@@ -135,6 +141,35 @@ class ConversationControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(400))
                 .andExpect(jsonPath("$.message").value("标题不能为空"));
+    }
+
+    @Test
+    void 空标题400留下含会话标识的WARN且响应不变() throws Exception {
+        when(history.rename(eq("web-console"), eq("s1"), any()))
+                .thenThrow(new IllegalArgumentException("标题不能为空"));
+        // 例外说明（add-gateway-observability）：断言日志内容需 logback 具体 Logger 挂 ListAppender
+        Logger controllerLogger = (Logger) LoggerFactory.getLogger(ConversationController.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        controllerLogger.addAppender(appender);
+        try {
+            mockMvc.perform(patch("/api/v1/conversations/s1")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"title\":\"   \"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value(400))
+                    .andExpect(jsonPath("$.message").value("标题不能为空"));
+
+            List<ILoggingEvent> hits = appender.list.stream()
+                    .filter(e -> e.getLevel() == Level.WARN && e.getFormattedMessage().startsWith("conversation.rename.invalid"))
+                    .toList();
+            assertThat(hits).hasSize(1);
+            assertThat(hits.get(0).getFormattedMessage())
+                    .contains("traceId=trace-1", "sessionId=s1", "userId=web-console", "reason=标题不能为空");
+        } finally {
+            controllerLogger.detachAppender(appender);
+            appender.stop();
+        }
     }
 
     @Test

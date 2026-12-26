@@ -1,5 +1,9 @@
 package com.nxch.agent.app.controller;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nxch.agent.runtime.config.AgentProperties;
@@ -24,6 +28,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -233,6 +238,38 @@ class ChatStreamControllerTest {
             assertThat(second.get(0).data()).isEqualTo(first.get(first.size() - 1).data());
             Mockito.verify(gateway, Mockito.times(1)).chat(any(), any());
         } finally {
+            TraceContext.clear();
+        }
+    }
+
+    @Test
+    void 缓存命中路径留下INFO且无error帧() throws Exception {
+        ModelGateway gateway = Mockito.mock(ModelGateway.class);
+        Mockito.when(gateway.chat(any(), any()))
+                .thenReturn(ModelResponse.ok("{\"tool\":null,\"answer\":\"已记下。\"}", 10, 8, "mock"));
+        MockMvc mvc = mvc(runtime(gateway), new ChatTurnOrchestrator[1]);
+
+        // 例外说明（add-gateway-observability）：断言日志内容需 logback 具体 Logger 挂 ListAppender
+        Logger controllerLogger = (Logger) LoggerFactory.getLogger(ChatStreamController.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        controllerLogger.addAppender(appender);
+        TraceContext.set("trace-1", "task-cache", "u1");
+        try {
+            List<Frame> first = frames(stream(mvc, "你能做什么？", List.of(), "task-cache"));
+            List<Frame> second = frames(stream(mvc, "你能做什么？", List.of(), "task-cache"));
+
+            assertThat(first).extracting(Frame::event).doesNotContain("error");
+            assertThat(second).extracting(Frame::event).containsExactly("result");
+            List<ILoggingEvent> hits = appender.list.stream()
+                    .filter(e -> e.getLevel() == Level.INFO && e.getFormattedMessage().startsWith("chat.stream"))
+                    .toList();
+            assertThat(hits).hasSize(2);
+            assertThat(hits.get(0).getFormattedMessage()).contains("traceId=trace-1", "cached=false");
+            assertThat(hits.get(1).getFormattedMessage()).contains("traceId=trace-1", "cached=true");
+        } finally {
+            controllerLogger.detachAppender(appender);
+            appender.stop();
             TraceContext.clear();
         }
     }

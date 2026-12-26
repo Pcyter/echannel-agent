@@ -9,6 +9,7 @@ import com.nxch.agent.core.guard.TraceContext;
 import com.nxch.agent.core.runtime.Action;
 import com.nxch.agent.core.runtime.Clarification;
 import com.nxch.agent.core.runtime.Evidence;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,6 +29,7 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/v1")
+@Slf4j
 public class ConversationController {
 
     private final ConversationHistoryStore history;
@@ -36,6 +38,12 @@ public class ConversationController {
         this.history = history;
     }
 
+    /**
+     * GET {@code /api/v1/conversations}：按当前用户分页列出会话摘要。
+     * 前置条件：{@code limit} 为页大小，{@code before} 为上一页游标（可空）；用户标识取自
+     * {@link TraceContext}，缺失时回落 {@code "anonymous"}。只读，返回 {@code code=0} 与分页视图；
+     * 存储不可用时降级为 {@code available=false} 的空页，不报错。
+     */
     @GetMapping("/conversations")
     public ApiResponse<ConversationPageView> list(
             @RequestParam(defaultValue = "20") int limit,
@@ -47,6 +55,11 @@ public class ConversationController {
         return ApiResponse.ok(new ConversationPageView(items, page.available(), page.nextBefore()));
     }
 
+    /**
+     * GET {@code /api/v1/conversations/{sessionId}}：读取当前用户指定会话的摘要与全部轮次。
+     * 前置条件：会话属于当前用户且存在；只读，不回传槽位等内部结构。返回 {@code code=0} 与详情视图；
+     * 会话不存在抛 {@link ConversationNotFoundException}（全局映射 404），存储异常映射 503，响应不含内部类名。
+     */
     @GetMapping("/conversations/{sessionId}")
     public ApiResponse<ConversationDetailView> detail(@PathVariable String sessionId) {
         String userId = userId();
@@ -60,25 +73,42 @@ public class ConversationController {
                 summary.createdAt(), summary.updatedAt(), summary.turnCount(), turns));
     }
 
+    /**
+     * PATCH {@code /api/v1/conversations/{sessionId}}：重命名当前用户的指定会话。
+     * 前置条件：标题非空（空标题直接返回 400 且不打下游存储）；会话不存在返回 404。
+     * 写操作，返回 {@code code=0} 与更新后的摘要；标题原文不入日志，仅记录写操作结果与拒绝原因。
+     */
     @PatchMapping("/conversations/{sessionId}")
     public ResponseEntity<ApiResponse<ConversationSummaryView>> rename(
             @PathVariable String sessionId,
             @RequestBody(required = false) RenameConversationRequest request) {
         String title = request == null ? null : request.title();
+        String user = userId();
         try {
-            ConversationSummary summary = history.rename(userId(), sessionId, title);
+            ConversationSummary summary = history.rename(user, sessionId, title);
+            log.info("conversation.rename traceId={} sessionId={} userId={} result=ok",
+                    TraceContext.traceIdOr("-"), sessionId, user);
             return ResponseEntity.ok(ApiResponse.ok(ConversationSummaryView.from(summary)));
         } catch (ConversationNotFoundException e) {
             throw e;
         } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(
-                    ApiResponse.fail(400, e.getMessage() == null ? "标题不能为空" : e.getMessage()));
+            String reason = e.getMessage() == null ? "标题不能为空" : e.getMessage();
+            log.warn("conversation.rename.invalid traceId={} sessionId={} userId={} reason={}",
+                    TraceContext.traceIdOr("-"), sessionId, user, reason);
+            return ResponseEntity.badRequest().body(ApiResponse.fail(400, reason));
         }
     }
 
+    /**
+     * DELETE {@code /api/v1/conversations/{sessionId}}：删除当前用户的指定会话。
+     * 按用户隔离，删除不存在会话亦按幂等成功处理；写操作，返回 {@code code=0} 与 {@code deleted=true}。
+     */
     @DeleteMapping("/conversations/{sessionId}")
     public ApiResponse<Map<String, Boolean>> delete(@PathVariable String sessionId) {
-        history.delete(userId(), sessionId);
+        String user = userId();
+        history.delete(user, sessionId);
+        log.info("conversation.delete traceId={} sessionId={} userId={} result=ok",
+                TraceContext.traceIdOr("-"), sessionId, user);
         return ApiResponse.ok(Map.of("deleted", true));
     }
 

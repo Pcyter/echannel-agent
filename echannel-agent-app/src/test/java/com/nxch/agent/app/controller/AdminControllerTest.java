@@ -1,5 +1,9 @@
 package com.nxch.agent.app.controller;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.core.approval.ApprovalRequest;
 import com.nxch.agent.core.approval.ApprovalService;
@@ -11,8 +15,10 @@ import com.nxch.agent.core.tool.AgentTool;
 import com.nxch.agent.core.tool.Permission;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolRegistry;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -46,6 +52,9 @@ class AdminControllerTest {
     private AgentProperties properties;
     private ApprovalService approvalService;
     private ApprovalRequest pendingApproval;
+    // 例外说明（add-gateway-observability）：断言日志内容需 logback 具体 Logger 挂 ListAppender
+    private final Logger controllerLogger = (Logger) LoggerFactory.getLogger(AdminController.class);
+    private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
 
     @BeforeEach
     void setup() {
@@ -74,6 +83,14 @@ class AdminControllerTest {
         mvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
+        appender.start();
+        controllerLogger.addAppender(appender);
+    }
+
+    @AfterEach
+    void tearDown() {
+        controllerLogger.detachAppender(appender);
+        appender.stop();
     }
 
     private static AgentTool<String, String> fakeTool() {
@@ -157,6 +174,22 @@ class AdminControllerTest {
                 .andExpect(jsonPath("$.data.state").value("APPROVED"))
                 .andExpect(jsonPath("$.data.decidedBy").value("web-console"))
                 .andExpect(jsonPath("$.data.comment").value("控制台操作"));
+    }
+
+    @Test
+    void 审批决策留下含编号与状态的INFO且不打印意见正文() throws Exception {
+        mvc.perform(post("/api/v1/admin/approvals/ap-1/decide")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"state\":\"APPROVED\",\"decidedBy\":\"web-console\",\"comment\":\"控制台操作\"}"))
+                .andExpect(status().isOk());
+
+        List<ILoggingEvent> hits = appender.list.stream()
+                .filter(e -> e.getLevel() == Level.INFO && e.getFormattedMessage().startsWith("admin.approval.decide"))
+                .toList();
+        assertThat(hits).hasSize(1);
+        assertThat(hits.get(0).getFormattedMessage())
+                .contains("id=ap-1", "state=APPROVED", "decidedBy=web-console", "traceId=")
+                .doesNotContain("控制台操作");
     }
 
     /** 未匹配路由必须 404 且 code=404，不能落到兜底 500。 */

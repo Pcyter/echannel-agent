@@ -1,5 +1,9 @@
 package com.nxch.agent.app.controller;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.runtime.rdmp.DialogueExchange;
 import com.nxch.agent.runtime.rdmp.DialogueSlots;
@@ -17,9 +21,11 @@ import com.nxch.agent.core.session.SessionData;
 import com.nxch.agent.core.session.SessionMessage;
 import com.nxch.agent.core.session.SessionStore;
 import com.nxch.agent.core.tool.ToolContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Optional;
@@ -28,6 +34,45 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 
 class ChatControllerTest {
+
+    // 例外说明（add-gateway-observability）：断言日志内容需 logback 具体 Logger 挂 ListAppender
+    private final Logger controllerLogger = (Logger) LoggerFactory.getLogger(ChatController.class);
+    private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+
+    @AfterEach
+    void tearDown() {
+        controllerLogger.detachAppender(appender);
+        appender.stop();
+        TraceContext.clear();
+    }
+
+    @Test
+    void 同步入口留下含traceId与幂等标志的INFO且响应不变() {
+        appender.start();
+        controllerLogger.addAppender(appender);
+        AgentRuntime runtime = Mockito.mock(AgentRuntime.class);
+        SessionStore sessionStore = Mockito.mock(SessionStore.class);
+        Mockito.when(sessionStore.load(any())).thenReturn(Optional.empty());
+        Mockito.when(runtime.invoke(any(AgentRequest.class), any(ToolContext.class)))
+                .thenReturn(new AgentReply("t1", "已执行查询。", List.of(), Confidence.MEDIUM, List.of(),
+                        Usage.unavailable(), false, null));
+        ChatController controller = new ChatController(runtime, sessionStore, AgentProperties.defaults(),
+                Mockito.mock(ConversationHistoryStore.class));
+
+        TraceContext.set("trace-1", "task-1", "web-console");
+        ApiResponse<ChatResponse> response = controller.chat(
+                new ChatRequest("s1", "帮我查一下最近的需求", List.of(), 8), "task-1");
+
+        assertThat(response.code()).isZero();
+        assertThat(response.data().text()).isEqualTo("已执行查询。");
+        List<ILoggingEvent> hits = appender.list.stream()
+                .filter(e -> e.getLevel() == Level.INFO && e.getFormattedMessage().startsWith("chat.sync"))
+                .toList();
+        assertThat(hits).hasSize(1);
+        assertThat(hits.get(0).getFormattedMessage())
+                .contains("traceId=trace-1", "sessionId=s1", "idempotent=true", "status=COMPLETED", "costMs=")
+                .doesNotContain("帮我查一下最近的需求");
+    }
 
     @Test
     void writesSlotSnapshotBackToSessionAfterRuntimeUpdatesExchange() {

@@ -66,6 +66,13 @@ public class ChatStreamController {
         this.emitterFactory = emitterFactory;
     }
 
+    /**
+     * POST {@code /api/v1/chat/stream}：以 SSE 流式执行一轮对话。
+     * 前置条件：请求体通过 Bean 校验；可选请求头 {@code X-Task-Id} 非空时启用任务级幂等回放。
+     * 响应为 {@code text/event-stream}：阶段事件走 {@code thinking} 帧、最终结果走 {@code result} 帧
+     * （与 {@code POST /api/v1/chat} 同构），仅传输或未预期异常才发 {@code error} 帧；
+     * 业务降级仍由 {@code result} 帧承载。每 15 秒发送心跳注释，客户端断开或超时后心跳自动取消。
+     */
     @PostMapping(value = "/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@Valid @RequestBody ChatRequest request,
                              @RequestHeader(value = TraceIdFilter.TASK_HEADER, required = false) String explicitTaskId,
@@ -80,6 +87,7 @@ public class ChatStreamController {
                 explicitTaskId != null && !explicitTaskId.isBlank());
 
         ChatResponse cached = orchestrator.cached(turn);
+        log.info("chat.stream traceId={} taskId={} cached={}", turn.traceId(), turn.taskId(), cached != null);
         if (cached != null) {
             send(emitter, "result", cached);
             emitter.complete();
