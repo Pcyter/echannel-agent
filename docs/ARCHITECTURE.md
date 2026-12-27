@@ -226,7 +226,7 @@ flowchart TB
 - rdmp MCP 工具面：`rdmp_requirement_search`（只读）、`rdmp_requirement_write_opinion`（写）、`rdmp_requirement_persist`（写，事务+幂等）。`McpToolAuthorization` 校验 `X-User-Id`/`X-Trace-Id` 必填与写工具 `X-Allowed-Tools` 显式授权；Graph 侧 `NodeToolPermissions` 最小化绑定，双侧默认拒绝。
 - REST：`POST /api/v1/workflows/requirements`、`GET /api/v1/workflows/requirements/{workflowId}`、`POST /api/v1/workflows/requirements/{workflowId}/decision`（经网关加 `/api/graph` 前缀）。
 - **既有需求评审的对外入口**：同一条 REST 提交接口以 `mode=existing` + `requirementId`/`reqCode` 进入评审链路（`ReviewTarget`），标题与描述可空；未声明 `mode` 时保持新建语义、标题与描述必填（缺失返回 400，`mode=existing` 但缺目标标识同样 400）。A2A 侧在 `SendMessage` 的 `submit` 分支接受同名 `mode`/`requirementId`/`reqCode` 参数，缺目标返回 `-32602`，任务 `metadata` 回带 `reviewMode`/`targetRequirementId`/`targetReqCode`，便于调用方核对命中的是哪条既有需求。
-- **当前边界**：Graph 侧的 `RequirementWorkflowTools` 仍只有 `LocalRequirementWorkflowTools`（进程内实现，预检恒返回 `REVIEWING`、流转只在内存），因此两条链路在五进程演示中都**不会真正读写 RDMP**；真实数据面待 rdmp 受控 MCP 工具面接入后按配置替换默认 Bean（不可依赖 `@ConditionalOnMissingBean`）。
+- **当前边界与数据面切换**：`agent.workflow-tools.mode` 显式二选一——`local`（默认，`LocalRequirementWorkflowTools` 进程内实现，只跑流程、不写业务库；单测与无业务库场景用它）与 `rdmp`（`RdmpRequirementWorkflowTools` 走需求平台受控 REST：按编号/标识预检、按版本+操作人流转、创建需求并写审批意见）。两个实现都用显式 `@ConditionalOnProperty` 声明，不依赖 `@ConditionalOnMissingBean`。`application-local.yml` 已把五进程演示切到 `rdmp`，因此演示中的预检与流转会真正改动 rdmpdb；RDMP 的业务错误（如 1008「仅审批人可执行」）以响应体 `code/message` 上报，Graph 只把中文业务原因透给用户，内部细节统一降级为「请稍后重试」。注意：RDMP 侧无 `workflowId` 唯一键，新建需求的重复保护仍由图侧检查点与幂等键承担。
 
 ### 9.3 A2A 1.0 / AG-UI 协议
 
