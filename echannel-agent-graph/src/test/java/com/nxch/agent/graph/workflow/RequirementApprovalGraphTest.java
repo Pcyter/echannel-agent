@@ -28,6 +28,7 @@ class RequirementApprovalGraphTest {
         final Map<String, TransitionResult> transitions = new ConcurrentHashMap<>();
         RuntimeException readFailure;
         RuntimeException writeFailure;
+        RuntimeException transitionFailure;
         String precheckStatus = "REVIEWING";
         int precheckVersion = 1;
         private TransitionCommand lastTransition;
@@ -66,6 +67,9 @@ class RequirementApprovalGraphTest {
         public TransitionResult transitionExisting(TransitionCommand command) {
             calls.add("transition");
             lastTransition = command;
+            if (transitionFailure != null) {
+                throw transitionFailure;
+            }
             String status = "reject".equals(command.action()) ? "REJECTED" : "SCHEDULED";
             TransitionResult result = new TransitionResult(command.requirementId(), command.reqCode(),
                     status, command.expectedVersion() + 1);
@@ -364,6 +368,31 @@ class RequirementApprovalGraphTest {
         assertThat(view.status()).isEqualTo(RequirementWorkflowState.STATUS_FAILED);
         assertThat(view.failure()).contains("查询").contains("请稍后重试");
         assertThat(view.failure()).doesNotContain("IllegalStateException").doesNotContain("db://");
+    }
+
+    @Test
+    @DisplayName("既有评审流转被业务拒绝：中文原因透给用户，内部细节不透出")
+    void existingReviewTransitionFailureReasonIsReadable() throws Exception {
+        RecordingTools tools = new RecordingTools();
+        tools.transitionFailure = new IllegalStateException("仅审批人可执行");
+        ApprovalWorkflowService service = memoryService(tools);
+        service.submit(new ApprovalWorkflowService.SubmitCommand("wf-exist-reject-1", null, null, null, "t"),
+                new ApprovalWorkflowService.ReviewTarget("263", "REQ-20261227-0066"));
+
+        WorkflowView view = service.decide("wf-exist-reject-1", ApprovalDecision.APPROVE, "", "t2");
+
+        assertThat(view.status()).isEqualTo(RequirementWorkflowState.STATUS_FAILED);
+        assertThat(view.failure()).contains("需求流转未成功").contains("仅审批人可执行");
+
+        RecordingTools leaky = new RecordingTools();
+        leaky.transitionFailure = new IllegalStateException("db://internal-host:5432 unreachable");
+        ApprovalWorkflowService other = memoryService(leaky);
+        other.submit(new ApprovalWorkflowService.SubmitCommand("wf-exist-reject-2", null, null, null, "t"),
+                new ApprovalWorkflowService.ReviewTarget("263", "REQ-20261227-0066"));
+
+        WorkflowView hidden = other.decide("wf-exist-reject-2", ApprovalDecision.APPROVE, "", "t2");
+
+        assertThat(hidden.failure()).contains("请稍后重试").doesNotContain("internal-host");
     }
 
     @Test

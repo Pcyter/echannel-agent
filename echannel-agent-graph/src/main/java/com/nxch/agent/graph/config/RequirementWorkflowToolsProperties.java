@@ -1,0 +1,34 @@
+package com.nxch.agent.graph.config;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+/**
+ * Graph 侧需求工作流工具的数据面选择。
+ *
+ * <p>{@code mode=local} 使用进程内实现，只够跑通流程、不写业务库；
+ * {@code mode=rdmp} 走需求平台受控 REST 接口，预检与流转会真正改变业务库状态。</p>
+ *
+ * @param mode       数据面实现：{@code local}（默认）或 {@code rdmp}
+ * @param rdmpUrl    需求平台基地址
+ * @param timeoutMs  单次调用超时（毫秒）
+ * @param defaultUserId 调用方未提供身份时的兜底操作人
+ */
+@ConfigurationProperties(prefix = "agent.workflow-tools")
+public record RequirementWorkflowToolsProperties(
+        String mode,
+        String rdmpUrl,
+        long timeoutMs,
+        String defaultUserId) {
+
+    public RequirementWorkflowToolsProperties {
+        mode = (mode == null || mode.isBlank()) ? "local" : mode.trim().toLowerCase();
+        rdmpUrl = (rdmpUrl == null || rdmpUrl.isBlank()) ? "http://localhost:8084" : rdmpUrl.trim();
+        timeoutMs = timeoutMs <= 0 ? 5000L : timeoutMs;
+        defaultUserId = (defaultUserId == null || defaultUserId.isBlank())
+                ? "workflow-agent" : defaultUserId.trim();
+    }
+
+    public boolean rdmp() {
+        return "rdmp".equals(mode);
+    }
+}

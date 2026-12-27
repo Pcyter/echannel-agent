@@ -201,7 +201,8 @@ public class RequirementApprovalGraph {
                     new RequirementWorkflowTools.PrecheckCommand(
                             text(state, RequirementWorkflowState.TARGET_REQUIREMENT_ID),
                             text(state, RequirementWorkflowState.TARGET_REQ_CODE),
-                            text(state, TRACE_ID)));
+                            text(state, TRACE_ID),
+                            text(state, RequirementWorkflowState.USER_ID)));
             if (existing == null) {
                 return failed("没有找到这条需求，请核对需求编号后重新提交");
             }
@@ -400,7 +401,8 @@ public class RequirementApprovalGraph {
                             text(state, PRIORITY),
                             text(state, ANALYSIS),
                             opinion,
-                            text(state, TRACE_ID)));
+                            text(state, TRACE_ID),
+                            text(state, RequirementWorkflowState.USER_ID)));
             Map<String, Object> update = new LinkedHashMap<>();
             update.put(APPROVAL_OPINION, opinion);
             update.put(REQUIREMENT_ID, persisted == null ? "" : persisted.requirementId());
@@ -408,7 +410,7 @@ public class RequirementApprovalGraph {
             return update;
         } catch (RuntimeException e) {
             log.warn("需求落库失败 traceId={}", text(state, TRACE_ID), e);
-            return failed("需求落库未成功，请稍后重试");
+            return failed("需求落库未成功：" + reasonOf(e));
         }
     }
 
@@ -443,7 +445,8 @@ public class RequirementApprovalGraph {
                             action,
                             opinion,
                             versionOf(state),
-                            text(state, TRACE_ID)));
+                            text(state, TRACE_ID),
+                            text(state, RequirementWorkflowState.USER_ID)));
             Map<String, Object> update = new LinkedHashMap<>();
             update.put(APPROVAL_OPINION, opinion);
             update.put(REQUIREMENT_ID, result == null ? "" : result.requirementId());
@@ -454,8 +457,23 @@ public class RequirementApprovalGraph {
             return update;
         } catch (RuntimeException e) {
             log.warn("既有需求流转失败 traceId={}", text(state, TRACE_ID), e);
-            return failed("需求流转未成功，请稍后重试");
+            return failed("需求流转未成功：" + reasonOf(e));
         }
+    }
+
+    /** 取可给用户看的原因：仅透出中文业务提示，其余统一为稍后重试，避免泄露内部细节（主机、类名等）。 */
+    private static String reasonOf(RuntimeException e) {
+        String message = e.getMessage();
+        if (message == null || message.isBlank() || message.length() > 40) {
+            return "请稍后重试";
+        }
+        if (!message.matches("^[\\u4e00-\\u9fa5，。、：；！？（）()0-9A-Za-z\\-— ]+$")) {
+            return "请稍后重试";
+        }
+        if (message.chars().noneMatch(c -> c >= 0x4e00 && c <= 0x9fa5)) {
+            return "请稍后重试";
+        }
+        return message;
     }
 
     private static int versionOf(OverAllState state) {

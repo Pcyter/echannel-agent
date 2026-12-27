@@ -1,6 +1,7 @@
 package com.nxch.agent.graph.workflow;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -12,10 +13,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * 进程内的需求工具实现，仅用于让流程在 MCP 工具面接入前可独立跑通。
  *
  * <p>生产实现由 {@code echannel-agent-rdmp} 暴露的受控 MCP 工具面提供（按节点绑定工具集、
- * 写操作默认拒绝）；接入真实 MCP 工具适配器时须通过配置条件替换本默认 Bean，
- * 不可依赖 {@code @ConditionalOnMissingBean}，否则组件扫描顺序会导致默认实现未注册。</p>
+ * 写操作默认拒绝）；接入真实数据面时以 {@code agent.workflow-tools.mode=rdmp} 显式切换到
+ * {@code RdmpRequirementWorkflowTools}，不可依赖 {@code @ConditionalOnMissingBean}，
+ * 否则组件扫描顺序会导致默认实现未注册。</p>
  */
 @Component
+@ConditionalOnProperty(name = "agent.workflow-tools.mode", havingValue = "local", matchIfMissing = true)
 @Slf4j
 public class LocalRequirementWorkflowTools implements RequirementWorkflowTools {
 

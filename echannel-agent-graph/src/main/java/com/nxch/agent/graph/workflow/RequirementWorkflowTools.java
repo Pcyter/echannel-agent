@@ -42,8 +42,13 @@ public interface RequirementWorkflowTools {
         throw new IllegalStateException("当前需求工具不支持既有需求流转");
     }
 
-    /** 既有需求预检入参：id 与 reqCode 至少一个。 */
-    record PrecheckCommand(String requirementId, String reqCode, String traceId) {
+    /** 既有需求预检入参：id 与 reqCode 至少一个；userId 为发起人身份，供数据面校验审批人。 */
+    record PrecheckCommand(String requirementId, String reqCode, String traceId, String userId) {
+
+        /** 兼容不携带身份的三参调用。 */
+        public PrecheckCommand(String requirementId, String reqCode, String traceId) {
+            this(requirementId, reqCode, traceId, null);
+        }
     }
 
     /** 既有需求当前快照。 */
@@ -58,7 +63,14 @@ public interface RequirementWorkflowTools {
             String action,
             String opinion,
             int expectedVersion,
-            String traceId) {
+            String traceId,
+            String userId) {
+
+        /** 兼容不携带身份的七参调用。 */
+        public TransitionCommand(String workflowId, String requirementId, String reqCode, String action,
+                                 String opinion, int expectedVersion, String traceId) {
+            this(workflowId, requirementId, reqCode, action, opinion, expectedVersion, traceId, null);
+        }
     }
 
     /** 流转结果。 */
@@ -73,7 +85,14 @@ public interface RequirementWorkflowTools {
             String priority,
             String analysis,
             String approvalOpinion,
-            String traceId) {
+            String traceId,
+            String userId) {
+
+        /** 兼容不携带身份的七参调用。 */
+        public PersistCommand(String workflowId, String title, String description, String priority,
+                              String analysis, String approvalOpinion, String traceId) {
+            this(workflowId, title, description, priority, analysis, approvalOpinion, traceId, null);
+        }
     }
 
     /** 落库结果。 */
