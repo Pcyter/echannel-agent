@@ -231,7 +231,8 @@ curl -s -X DELETE -H "X-User-Id: web-console" "http://localhost:8081/api/v1/conv
 - **中断点**：`approval_opinion` 之后 `interruptBefore("persist")`，审批人可 `APPROVE` / `MODIFY` / `REJECT`；恢复仅执行中断后阶段，`REJECT` 不写业务库。
 - **检查点**：`graph.checkpoint.type=file`（默认 `./data/graph-checkpoints`），可切 `memory`；以流程实例标识 `workflowId` 作为 checkpoint `threadId` 与落库幂等键，服务重启后仍可恢复。
 - **MCP 工具面（rdmp :8084）**：`rdmp_requirement_search`（只读）、`rdmp_requirement_write_opinion`（写）、`rdmp_requirement_persist`（写，事务 + 幂等）。`McpToolAuthorization` 校验 `X-User-Id`、`X-Trace-Id` 必填，写工具须 `X-Allowed-Tools` 显式包含工具名；Graph 侧 `NodeToolPermissions` 按节点最小化绑定（分析节点只读，落库节点仅写工具），形成双侧默认拒绝。
-- **失败口径**：查询/落库失败返回可读中文与 `traceId`，不暴露异常类名或内部地址，不声称已创建需求。
+- **编排式分析委托**：`analyze` 与 `review_precheck` 节点经 A2A 1.0 按 runtime AgentCard 的 `requirement_analysis` 技能委托独立 AgentScope 问答服务产出结构化分析（`status`/`summary`/`risks`/`suggestions`/`taskId`），以 `workflowId` 派生确定性任务标识、空写授权，委托前先 `GetTask` 复用已完成结果（runtime 任务状态落 `agent.a2a.task-store-dir`，默认 `./data/a2a-tasks`），再按需轮询；委托成功后仍补一条本地历史需求参考。失败时进入可读 `FAILED` 并保留检查点与任务标识，写工具被拒返回 `auth-required` 并提示「需要写操作授权」。`agent.a2a.delegate-enabled=false` 回退本地只读查询，`agent.a2a.runtime-url`（默认 `http://localhost:8082`）与 `agent.a2a.delegate-timeout-ms`（默认 `15000`）可覆盖。
+- **失败口径**：查询/落库/委托失败返回可读中文与 `traceId`，不暴露异常类名或内部地址，不声称已创建需求。
 
 ```bash
 # A2A 提交并触发 HITL 中断
@@ -248,7 +249,7 @@ curl -s -X POST -H "Content-Type: application/json" -H "X-User-Id: reviewer" \
 
 ## A2A / AG-UI 协议分工
 
-- **服务间 A2A 1.0**：`echannel-agent-app` 通过统一 `A2aClient`（`HttpJsonRpcA2aClient`）调用独立问答运行时与 Graph 工作流，透传 `X-User-Id` / `X-Trace-Id` / `X-Task-Id` / `X-Allowed-Tools`；被调服务在自身守门链路重新校验，不因「来自内部服务」放宽写授权。实现位于 `echannel-agent-core` 的 `A2aProtocol` / `A2aClient`，无第三方 SDK 依赖，后续可只替换适配层。
+- **服务间 A2A 1.0**：`echannel-agent-app` 通过统一 `A2aClient`（`HttpJsonRpcA2aClient`）调用独立问答运行时；`echannel-agent-graph` 同样经 `A2aClient` 按对端 AgentCard 委托运行时做只读需求分析，app 不直接调用 graph。请求透传 `X-User-Id` / `X-Trace-Id` / `X-Task-Id` / `X-Allowed-Tools`；被调服务在自身守门链路重新校验，不因「来自内部服务」放宽写授权。两侧 AgentCard 仅声明已实现的 `JSONRPC` 绑定；实现位于 `echannel-agent-core` 的 `A2aProtocol` / `A2aClient`，无第三方 SDK 依赖，后续可只替换适配层。
 - **前端 AG-UI**：`POST /api/runtime/agui`（网关转发至 :8082 `/agui`）输出 SSE 帧 `RUN_*` / `REASONING_MESSAGE_*` / `TOOL_CALL_*` / `TEXT_MESSAGE_*` / `CUSTOM` / `RUN_FINISHED`，仅推送面向用户的中文摘要；写操作待确认通过 `RUN_FINISHED.outcome.interrupts[]` 呈现，前端展示批准/驳回控件并以同一 `threadId` 带 `resume[]` 恢复。
 - **开关与回滚**：前端 `VITE_AGUI_ENABLED=true` 切 AG-UI，默认保持既有 `/api/v1/chat/stream`；后端 `agent.runtime.mode=embedded` 回退到 app 内嵌运行时，配合 `scripts/demo-up.ps1 -Embedded` 回退三进程。
 

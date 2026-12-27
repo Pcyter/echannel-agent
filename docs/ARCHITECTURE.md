@@ -167,7 +167,7 @@ flowchart TB
     GW -->|/api/graph/**| GRAPH[echannel-agent-graph :8085<br/>StateGraph / HITL / A2A]
     GW -->|/api/rdmp/**| RDMP[echannel-agent-rdmp :8084<br/>需求平台 / MySQL / MCP 工具面]
     APP -->|A2A 1.0 JSON-RPC| RT
-    APP -->|A2A 1.0 JSON-RPC| GRAPH
+    GRAPH -->|A2A 1.0 只读委托分析| RT
     GRAPH -->|MCP 受控工具| RDMP
     RT -->|REST| RDMP
     subgraph Shared[共享依赖]
@@ -221,12 +221,14 @@ flowchart TB
 - 驳回决策空意见直接返回可读失败且不 `updateState`，流程停留中断点；`persist` 的 REJECT 分支写意见与 `STATUS_REJECTED`，需求不落库；既有评审经 `transitionExisting` 流转（REJECT 必填意见）。
 - HITL 中断态判据为检查点快照 `StateSnapshot.next()` 指向非 `__END__`/`__START__` 的待执行节点（`getPendingInterruption` 对编译期 `interruptBefore` 返回空）；恢复走 `updateState` + `invoke(Map.of(), updated.withResume())`，批准/修改/驳回三路径幂等，驳回不落库。
 - 检查点：`FileSystemSaver`（`graph.checkpoint.type=file`，默认 `./data/graph-checkpoints`），可选 `MemorySaver`；`workflowId` 即 checkpoint `threadId` 与落库幂等键。
+- **编排式分析委托**：`analyze` 与 `review_precheck` 两个分析节点在 `NodeToolPermissions` 校验通过后（两节点均授予 `a2a_requirement_analysis`），经 `RequirementAnalysisDelegator` / `A2aRequirementAnalysisDelegator` 按 runtime AgentCard 的 `requirement_analysis` 技能发起 A2A 只读委托（`X-Allowed-Tools` 为空，`workflowId` 派生确定性 `taskId = a2a-analyze-<workflowId>`）。委托前先按 `taskId` 调一次 `GetTask`：对端已完成则直接复用产物，不重复发起分析（runtime 侧任务状态落 `agent.a2a.task-store-dir`，默认 `./data/a2a-tasks`，重启后仍可命中）；已失败则允许重新委托，其余非终态转 `GetTask` 轮询。
+- **产物与降级**：runtime 要求模型按「摘要 / 风险点 / 建议」三行小标题输出，`RequirementAnalysisParser` 解析成 `status`/`summary`/`risks`/`suggestions`/`taskId`（结构不可识别时只给摘要，不猜风险与建议）；Graph 侧写入 `ANALYSIS`（委托结论 + 本地历史需求补充）、`ANALYSIS_SUMMARY`、`DELEGATED_TASK_ID`，`approvalOpinion` 基于中文摘要生成。不可达/版本不匹配/超时/产物非法均进入可读 `FAILED` 并保留检查点与任务标识，不生成审批意见、不写 RDMP；写工具被守门拒绝时被调侧返回 A2A `auth-required` 态与 `AUTHORIZATION_REQUIRED` 结论，调用方提示「需要写操作授权」，与「信息不足」（`input-required`）分开报。`agent.a2a.delegate-enabled=false` 回退 `LocalRequirementWorkflowTools` 本地只读查询；`agent.a2a.runtime-url` 默认 `http://localhost:8082`，`agent.a2a.delegate-timeout-ms` 默认 `15000`。
 - rdmp MCP 工具面：`rdmp_requirement_search`（只读）、`rdmp_requirement_write_opinion`（写）、`rdmp_requirement_persist`（写，事务+幂等）。`McpToolAuthorization` 校验 `X-User-Id`/`X-Trace-Id` 必填与写工具 `X-Allowed-Tools` 显式授权；Graph 侧 `NodeToolPermissions` 最小化绑定，双侧默认拒绝。
 - REST：`POST /api/v1/workflows/requirements`、`GET /api/v1/workflows/requirements/{workflowId}`、`POST /api/v1/workflows/requirements/{workflowId}/decision`（经网关加 `/api/graph` 前缀）。
 
 ### 9.3 A2A 1.0 / AG-UI 协议
 
-- A2A 零第三方依赖实现位于 `echannel-agent-core`：`A2aProtocol`（AgentCard / A2aTask / JSON-RPC 2.0，固定 `protocolVersion="1.0"`）、`A2aClient`、`HttpJsonRpcA2aClient`。runtime 与 graph 均发布 `GET /.well-known/agent-card.json` 与 `POST /a2a`（`SendMessage`/`GetTask`）；app 侧 `A2aAgentRuntime` 经 `A2aClient` 调用，透传身份/追踪/授权头，被调侧重新校验写授权。
+- A2A 零第三方依赖实现位于 `echannel-agent-core`：`A2aProtocol`（AgentCard / A2aTask / JSON-RPC 2.0，固定 `protocolVersion="1.0"`，含 `RequirementAnalysis` 结构化产物契约）、`A2aClient`、`HttpJsonRpcA2aClient`。runtime 与 graph 均发布 `GET /.well-known/agent-card.json` 与 `POST /a2a`（`SendMessage`/`GetTask`），AgentCard 仅声明已实现的 `JSONRPC` 绑定；app 侧 `A2aAgentRuntime` 经 `A2aClient` 调用 runtime，graph 侧 `A2aRequirementAnalysisDelegator` 按 runtime AgentCard 委托只读需求分析，透传身份/追踪/授权头，被调侧重新校验写授权；app 不直接调用 graph。
 - AG-UI：`AguiRuntimeEndpoint` + `AguiEventMapper` 在 `POST /agui`（网关 `/api/runtime/agui`）输出 `RUN_*`/`REASONING_MESSAGE_*`/`TOOL_CALL_*`/`TEXT_MESSAGE_*`/`CUSTOM`/`RUN_FINISHED`，只推用户可见中文摘要；`RUN_FINISHED.outcome.interrupts[]` 呈现待确认写操作，同 `threadId` 带 `resume[]` 恢复，`REJECT` 直接终止不调用运行时。
 - 前端：`echannel-agent-web/src/api/agui.ts` 解析帧，`ChatPanel.vue` 以 `VITE_AGUI_ENABLED` 切换，默认保留原 SSE `/chat/stream`。
 
