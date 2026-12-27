@@ -4,6 +4,7 @@ import com.nxch.agent.graph.workflow.ApprovalDecision;
 import com.nxch.agent.graph.workflow.ApprovalWorkflowService;
 import com.nxch.agent.graph.workflow.WorkflowView;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -26,13 +27,11 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/workflows/requirements")
 @Slf4j
+@RequiredArgsConstructor
 public class RequirementWorkflowController {
 
     private final ApprovalWorkflowService service;
 
-    public RequirementWorkflowController(ApprovalWorkflowService service) {
-        this.service = service;
-    }
 
     /**
      * POST {@code /api/v1/workflows/requirements}：提交需求并推进至人工审批中断点。
