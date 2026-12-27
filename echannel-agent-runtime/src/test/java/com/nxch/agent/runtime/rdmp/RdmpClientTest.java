@@ -147,6 +147,15 @@ class RdmpClientTest {
     }
 
     @Test
+    void upstreamUnreachableSurfacesAsPlatformUnavailable() {
+        // D-07：连接不可达不得被当成「需求不存在」——文案带「需求平台」，供 UserFacingText 分类命中
+        server.stop(0);
+        assertThatThrownBy(() -> client.detail(7L))
+                .isInstanceOf(RdmpUnavailableException.class)
+                .hasMessageContaining("需求平台暂时不可用");
+    }
+
+    @Test
     void httpErrorBodyIsConvertedToUnifiedErrorCode() {
         // RDMP 业务错误以 HTTP 400 返回，错误体仍是 {code,message,traceId}
         responseStatus = 400;

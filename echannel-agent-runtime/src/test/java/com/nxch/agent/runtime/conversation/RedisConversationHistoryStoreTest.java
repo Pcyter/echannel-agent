@@ -97,6 +97,31 @@ class RedisConversationHistoryStoreTest {
     }
 
     @Test
+    void appendTurnMasksSensitiveDataBeforePersisting() throws Exception {
+        when(lists.rightPush(eq(TURN_KEY), anyString())).thenReturn(1L);
+        when(zsets.zCard(IDX_KEY)).thenReturn(1L);
+        String phone = "13800138000";
+        String idCard = "110101199001011234";
+
+        store.appendTurn(USER, SESSION, turn(
+                "联系人 " + phone + "，身份证 " + idCard,
+                "已记录 " + phone + " 与 " + idCard));
+
+        ArgumentCaptor<String> turnJson = ArgumentCaptor.forClass(String.class);
+        verify(lists).rightPush(eq(TURN_KEY), turnJson.capture());
+        ArgumentCaptor<String> metaJson = ArgumentCaptor.forClass(String.class);
+        verify(hashes).put(eq(META_KEY), eq(SESSION), metaJson.capture());
+
+        assertThat(turnJson.getValue()).doesNotContain(phone, idCard)
+                .contains("138****8000", "110*************34");
+        assertThat(metaJson.getValue()).doesNotContain(phone, idCard).contains("138****8000");
+        RedisConversationHistoryStore.MetaJson meta =
+                MAPPER.readValue(metaJson.getValue(), RedisConversationHistoryStore.MetaJson.class);
+        assertThat(meta.title()).doesNotContain(phone, idCard).contains("138****8000");
+        assertThat(meta.lastSnippet()).doesNotContain(phone, idCard);
+    }
+
+    @Test
     void appendTurnEvictsOldestSessionWhenOverLimit() throws Exception {
         properties.setMaxSessions(2);
         when(lists.rightPush(eq(TURN_KEY), anyString())).thenReturn(1L);

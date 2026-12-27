@@ -37,7 +37,7 @@ import urllib.request
 
 DEFAULT_CASES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cases.json")
 
-PLACEHOLDER = re.compile(r"\{([A-Za-z0-9_:.\-]+)\}")
+PLACEHOLDER = re.compile(r"\{([A-Za-z0-9_:.\\-]+(?::[^{}]*)?)\}")
 WHOLE_PLACEHOLDER = re.compile(r"^\{([A-Za-z0-9_]+)\}$")
 
 
@@ -143,7 +143,14 @@ class Substituter(object):
                 return str(self.vars[key])
             return m.group(0)
 
-        return PLACEHOLDER.sub(repl, s)
+        # 迭代替换以处理嵌套占位符（如 {urlencode:标题-{runid}}）
+        out = s
+        for _ in range(3):
+            nxt = PLACEHOLDER.sub(repl, out)
+            if nxt == out:
+                break
+            out = nxt
+        return out
 
     # --- 单值替换（整串就是一个占位符时保留原始类型） ---------------------- #
     def value(self, v):
@@ -225,6 +232,17 @@ def http_request(method, url, headers, body, timeout):
     if body is not None:
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
         hdrs.setdefault("Content-Type", "application/json")
+    # 兜底：URL 中若残留非 ASCII 字符（未走 urlencode: 的中文 query），按 UTF-8 百分号编码，
+    # 否则 http.client 写请求行时抛 UnicodeEncodeError(ascii)
+    try:
+        url.encode("ascii")
+    except UnicodeEncodeError:
+        parts = urllib.parse.urlsplit(url)
+        url = urllib.parse.urlunsplit((
+            parts.scheme, parts.netloc,
+            urllib.parse.quote(parts.path, safe="/%"),
+            urllib.parse.quote(parts.query, safe="=&%"),
+            parts.fragment))
     req = urllib.request.Request(url, data=data, headers=hdrs, method=method.upper())
     start = time.time()
     try:
@@ -479,10 +497,15 @@ def run_fixture(fixture, sub, timeout):
         resp = run_step(st, local, timeout)
         if resp.error:
             raise RuntimeError("夹具 %s 执行失败：%s" % (fixture.get("name"), resp.error))
+        if resp.status >= 400:
+            raise RuntimeError("夹具 %s 步骤「%s」返回 HTTP %s：%s"
+                               % (fixture.get("name"), st.get("name", "?"), resp.status, _trim(resp.body)))
         for var, pth in (st.get("capture") or {}).items():
             found, val = resolve_path(resp.json, pth)
             if found:
                 captured[var] = val
+                # 同步到 local.vars：后续夹具步骤可引用前序步骤捕获的变量
+                local.vars[var] = val
     return captured
 
 
@@ -521,6 +544,10 @@ def run_case(case, doc, timeout, run_id, base_override):
             infra_error = True
             failures.append("步骤%d 网络/执行错误：%s" % (i, resp.error))
             break
+        for var, pth in (st.get("capture") or {}).items():
+            found, val = resolve_path(resp.json, pth)
+            if found:
+                sub.vars[var] = val
         for a in st.get("assert", []):
             ok, msg = check_assertion(a, resp, Ctx(case["id"], sub), results, i)
             if not ok:

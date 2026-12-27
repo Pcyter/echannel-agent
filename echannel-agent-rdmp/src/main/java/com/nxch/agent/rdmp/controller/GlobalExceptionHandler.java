@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.stream.Collectors;
@@ -46,6 +47,18 @@ public class GlobalExceptionHandler {
                 e.getCode(), request.getMethod(), request.getRequestURI(),
                 TraceContext.userIdOr("anonymous"), e.getMessage());
         return ResponseEntity.status(status).body(ApiResponse.fail(e.getCode(), e.getMessage()));
+    }
+
+    /** 参数类型不匹配（B-06）：400 + 统一信封，消除 500/HTML 双态与异常解析器英文报错。 */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiResponse<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException e,
+                                                                HttpServletRequest request) {
+        String field = e.getName() == null ? "请求参数" : e.getName();
+        String message = "参数格式不正确：" + field + " 应为合法值";
+        log.warn("request.invalid code=1006 method={} path={} operator={} detail={}",
+                request.getMethod(), request.getRequestURI(),
+                TraceContext.userIdOr("anonymous"), message);
+        return ResponseEntity.badRequest().body(ApiResponse.fail(1006, message));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

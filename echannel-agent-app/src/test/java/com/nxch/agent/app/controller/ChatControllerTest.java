@@ -96,7 +96,7 @@ class ChatControllerTest {
 
         assertThat(response.code()).isZero();
         ArgumentCaptor<SessionData> saved = ArgumentCaptor.forClass(SessionData.class);
-        Mockito.verify(sessionStore).save(saved.capture());
+        Mockito.verify(sessionStore).save(Mockito.anyString(), saved.capture());
         DialogueSlots slots = DialogueSlots.fromJson(saved.getValue().attributes().get(DialogueSlots.SESSION_ATTRIBUTE));
         assertThat(slots.activeTool()).isEqualTo("rdmp_requirement_create");
         assertThat(slots.value("rdmp_requirement_create", "title")).isEqualTo("登录失败重试");
@@ -229,7 +229,7 @@ class ChatControllerTest {
 
         assertThat(response.code()).isZero();
         ArgumentCaptor<SessionData> saved = ArgumentCaptor.forClass(SessionData.class);
-        Mockito.verify(sessionStore, Mockito.times(2)).save(saved.capture());
+        Mockito.verify(sessionStore, Mockito.times(2)).save(Mockito.anyString(), saved.capture());
 
         SessionData restored = saved.getAllValues().get(0);
         assertThat(restored.sessionId()).isEqualTo("s2");

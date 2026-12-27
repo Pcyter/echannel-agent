@@ -119,6 +119,9 @@ public final class UserFacingText {
         if (s.contains("模型") || s.contains("Model") || s.contains("model")) {
             return "模型服务不可用";
         }
+        if (s.contains("超限") || s.contains("上限")) {
+            return "内容超过上限";
+        }
         if (s.contains("拦截") || s.contains("守门")) {
             return "内容被安全拦截";
         }
@@ -187,6 +190,10 @@ public final class UserFacingText {
         }
         if (s.contains("模型") || s.contains("Model") || s.contains("model")) {
             return "助手暂时无法连接模型服务，请稍后重试；也可以直接回复「继续」，我会接着处理你刚才的请求。";
+        }
+        // D5：超限拦截须先于「拦截/守门」判断，避免超长输入被误报成「疑似密钥」
+        if (s.contains("超限") || s.contains("上限")) {
+            return "输入内容超过单次上限，未能完整发出。请精简或拆分为更短的内容后重试。";
         }
         if (s.contains("拦截") || s.contains("守门")) {
             return "输入中包含疑似密钥或敏感凭据，为保护数据安全已在出网前拦截。请删除相关内容后重试。";

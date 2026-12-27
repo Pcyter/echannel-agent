@@ -107,6 +107,26 @@ class UserFacingTextTest {
     }
 
     @Test
+    void oversizedDenialIsNotReportedAsSecret() {
+        // D5：超限拦截与 L2 密钥拦截必须给不同文案，超限不得误报「疑似密钥」
+        String oversized = UserFacingText.reason("出网内容超限拦截：载荷超过上限: 40000 > 32768", null);
+        assertThat(oversized).contains("超过单次上限", "精简或拆分").doesNotContain("疑似密钥");
+
+        String sensitive = UserFacingText.reason("出网内容被安全策略拦截：PEM 私钥", null);
+        assertThat(sensitive).contains("疑似密钥").doesNotContain("超过单次上限");
+
+        assertThat(UserFacingText.category("出网内容超限拦截：载荷超过上限")).isEqualTo("内容超过上限");
+        assertThat(UserFacingText.category("出网内容被安全策略拦截：PEM 私钥")).isEqualTo("内容被安全拦截");
+    }
+
+    @Test
+    void upstreamFailureIsDistinguishableFromNotFound() {
+        // D-07：上游不可达必须命中「需求平台不可用」，不得与「不存在」混淆
+        String unreachable = UserFacingText.reason("需求平台暂时不可用（rdmp_requirement_approve）：I/O error", null);
+        assertThat(unreachable).contains("需求平台暂时不可用").doesNotContain("不存在");
+    }
+
+    @Test
     void rejectRemarkLabelDiffersFromApprove() {
         assertThat(UserFacingText.fieldLabel("remark")).isEqualTo("审批意见");
         assertThat(UserFacingText.fieldLabel("rdmp_requirement_reject", "remark")).isEqualTo("驳回意见");

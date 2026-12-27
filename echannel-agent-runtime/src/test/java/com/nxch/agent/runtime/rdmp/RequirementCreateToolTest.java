@@ -1,0 +1,124 @@
+package com.nxch.agent.runtime.rdmp;
+
+import com.nxch.agent.core.tool.ToolContext;
+import com.nxch.agent.core.tool.ToolResult;
+import com.nxch.agent.runtime.rdmp.RdmpDtos.CreateRequirementRequest;
+import com.nxch.agent.runtime.rdmp.RdmpDtos.PageResult;
+import com.nxch.agent.runtime.rdmp.RdmpDtos.RequirementView;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+
+class RequirementCreateToolTest {
+
+    private final RdmpClient client = Mockito.mock(RdmpClient.class);
+    private final RequirementCreateTool tool = new RequirementCreateTool(client);
+    private final ToolContext ctx = new ToolContext("op1", "nxch", List.of("operator"),
+            "local", "s1", "t1", "trace-1");
+
+    private static RequirementView view(long id, String reqCode, String title, String status) {
+        return view(id, reqCode, title, status, "2026-01-01T00:00:00");
+    }
+
+    private static RequirementView view(long id, String reqCode, String title, String status, String createdAt) {
+        return new RequirementView(id, reqCode, title, null, null, null, status, null,
+                "op1", "op1", null, null, 1, "op1", "op1", createdAt, createdAt);
+    }
+
+    @Test
+    void duplicateTitleReturnsExistingWithoutUpstreamWrite() {
+        Mockito.when(client.page(any(), any(), any(), anyString(), any(), Mockito.anyInt(), Mockito.anyInt()))
+                .thenReturn(new PageResult<>(1L, 1, 20,
+                        List.of(view(42L, "REQ-20260101-0001", "登录失败重试", "DRAFT",
+                                java.time.LocalDateTime.now().toString()))));
+
+        ToolResult result = tool.invoke(new RequirementCreateTool.Input(
+                "登录失败重试", null, null, null, null, null, null), ctx);
+
+        Map<String, Object> data = (Map<String, Object>) result.data();
+        assertThat(data).containsEntry("duplicate", true)
+                .containsEntry("id", 42L).containsEntry("reqCode", "REQ-20260101-0001");
+        Mockito.verify(client, Mockito.never()).create(any(CreateRequirementRequest.class), anyString());
+    }
+
+    @Test
+    void normalizedTitleVariantsShareTheSameKey() {
+        assertThat(RequirementCreateTool.normalizeTitle("  登录失败重试  "))
+                .isEqualTo(RequirementCreateTool.normalizeTitle("登录失败重试。"));
+        assertThat(RequirementCreateTool.normalizeTitle("登录失败重试，"))
+                .isEqualTo(RequirementCreateTool.normalizeTitle("登录失败重试"));
+        assertThat(RequirementCreateTool.normalizeTitle("ＬＯＧＩＮ 修复"))
+                .isEqualTo(RequirementCreateTool.normalizeTitle("login 修复"));
+    }
+
+    @Test
+    void noMatchFallsThroughToCreate() {
+        Mockito.when(client.page(any(), any(), any(), anyString(), any(), Mockito.anyInt(), Mockito.anyInt()))
+                .thenReturn(new PageResult<>(0L, 1, 20, List.of()));
+        Mockito.when(client.create(any(CreateRequirementRequest.class), anyString()))
+                .thenReturn(view(43L, "REQ-20260101-0002", "全新需求标题", "DRAFT"));
+
+        ToolResult result = tool.invoke(new RequirementCreateTool.Input(
+                "全新需求标题", null, null, null, null, null, null), ctx);
+
+        Map<String, Object> data = (Map<String, Object>) result.data();
+        assertThat(data).containsEntry("reqCode", "REQ-20260101-0002").doesNotContainKey("duplicate");
+        Mockito.verify(client, Mockito.times(1)).create(any(CreateRequirementRequest.class), anyString());
+    }
+
+    @Test
+    void historicalSameTitleDoesNotBlockNewCreate() {
+        Mockito.when(client.page(any(), any(), any(), anyString(), any(), Mockito.anyInt(), Mockito.anyInt()))
+                .thenReturn(new PageResult<>(1L, 1, 20,
+                        List.of(view(42L, "REQ-20260101-0001", "登录失败重试", "DRAFT", "2026-01-01T10:00:00"))));
+        Mockito.when(client.create(any(CreateRequirementRequest.class), anyString()))
+                .thenReturn(view(43L, "REQ-20260101-0002", "登录失败重试", "DRAFT", "2026-01-01T10:05:00"));
+
+        ToolResult result = tool.invoke(new RequirementCreateTool.Input(
+                "登录失败重试", null, null, null, null, null, null), ctx);
+
+        Map<String, Object> data = (Map<String, Object>) result.data();
+        assertThat(data).containsEntry("reqCode", "REQ-20260101-0002").doesNotContainKey("duplicate");
+        Mockito.verify(client, Mockito.times(1)).create(any(CreateRequirementRequest.class), anyString());
+    }
+
+    @Test
+    void recentSameSessionTitleIsDeduplicated() {
+        String recent = java.time.LocalDateTime.now().minusMinutes(1).toString();
+        Mockito.when(client.page(any(), any(), any(), anyString(), any(), Mockito.anyInt(), Mockito.anyInt()))
+                .thenReturn(new PageResult<>(1L, 1, 20,
+                        List.of(view(42L, "REQ-20260101-0001", "登录失败重试", "DRAFT", recent))));
+
+        ToolResult result = tool.invoke(new RequirementCreateTool.Input(
+                "登录失败重试", null, null, null, null, null, null), ctx);
+
+        Map<String, Object> data = (Map<String, Object>) result.data();
+        assertThat(data).containsEntry("duplicate", true).containsEntry("id", 42L);
+        Mockito.verify(client, Mockito.never()).create(any(CreateRequirementRequest.class), anyString());
+    }
+
+    @Test
+    void secondCreateInSameSessionReusesFirstResult() {
+        String recent = java.time.LocalDateTime.now().toString();
+        Mockito.when(client.page(any(), any(), any(), anyString(), any(), Mockito.anyInt(), Mockito.anyInt()))
+                .thenReturn(new PageResult<>(0L, 1, 20, List.of()));
+        Mockito.when(client.create(any(CreateRequirementRequest.class), anyString()))
+                .thenReturn(view(43L, "REQ-20260101-0002", "全新需求标题", "DRAFT", recent));
+
+        RequirementCreateTool.Input input = new RequirementCreateTool.Input(
+                "全新需求标题", null, null, null, null, null, null);
+        tool.invoke(input, ctx);
+        ToolResult second = tool.invoke(input, ctx);
+
+        Map<String, Object> data = (Map<String, Object>) second.data();
+        assertThat(data).containsEntry("duplicate", true).containsEntry("id", 43L);
+        Mockito.verify(client, Mockito.times(1)).create(any(CreateRequirementRequest.class), anyString());
+    }
+}

@@ -69,10 +69,32 @@ class RedisSessionStoreTest {
         store.save(data);
 
         ArgumentCaptor<String> encoded = ArgumentCaptor.forClass(String.class);
-        Mockito.verify(ops).set(eq("nxch:agent:session:s3"), encoded.capture(), any(Duration.class));
+        // 单键 save 委托 "anonymous" 复合键
+        Mockito.verify(ops).set(eq("nxch:agent:session:anonymous:s3"), encoded.capture(), any(Duration.class));
         SessionData restored = RedisSessionStore.decode("s3", encoded.getValue());
         assertThat(restored.messages()).hasSize(10);
         assertThat(restored.attributes()).containsKey("dialogueSlots");
+    }
+
+    @Test
+    void compositeKeyIsolatesSessionsAcrossUsers() {
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> ops = Mockito.mock(ValueOperations.class);
+        StringRedisTemplate redis = Mockito.mock(StringRedisTemplate.class);
+        Mockito.when(redis.opsForValue()).thenReturn(ops);
+        RedisSessionStore store = new RedisSessionStore(redis, 120);
+
+        SessionData userA = new SessionData("s5",
+                List.of(SessionMessage.of("user", "用户 A 的消息")),
+                Map.of("dialogueSlots", "{}"), Instant.now(), Instant.now());
+        store.save("alice", userA);
+
+        ArgumentCaptor<String> key = ArgumentCaptor.forClass(String.class);
+        Mockito.verify(ops).set(key.capture(), any(String.class), any(Duration.class));
+        assertThat(key.getValue()).isEqualTo("nxch:agent:session:alice:s5");
+
+        assertThat(store.load("bob", "s5")).isEmpty();
+        Mockito.verify(ops).get("nxch:agent:session:bob:s5");
     }
 
     @Test

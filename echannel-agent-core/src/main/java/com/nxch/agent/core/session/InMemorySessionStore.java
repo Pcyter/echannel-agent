@@ -23,14 +23,25 @@ public class InMemorySessionStore implements SessionStore {
         this.ttlSeconds = ttlMinutes * 60;
     }
 
+    /** 复合键：userId 与 sessionId 共同决定会话归属，防止跨用户共用同一 sessionId。 */
+    private static String key(String userId, String sessionId) {
+        return (userId == null || userId.isBlank() ? "anonymous" : userId.trim()) + "\u0000" + sessionId;
+    }
+
     @Override
     public Optional<SessionData> load(String sessionId) {
-        Entry entry = store.get(sessionId);
+        return load("anonymous", sessionId);
+    }
+
+    @Override
+    public Optional<SessionData> load(String userId, String sessionId) {
+        String key = key(userId, sessionId);
+        Entry entry = store.get(key);
         if (entry == null) {
             return Optional.empty();
         }
         if (entry.expireAt.isBefore(Instant.now())) {
-            store.remove(sessionId);
+            store.remove(key);
             return Optional.empty();
         }
         return Optional.of(entry.data);
@@ -38,13 +49,23 @@ public class InMemorySessionStore implements SessionStore {
 
     @Override
     public void save(SessionData data) {
-        store.put(data.sessionId(),
+        save("anonymous", data);
+    }
+
+    @Override
+    public void save(String userId, SessionData data) {
+        store.put(key(userId, data.sessionId()),
                 new Entry(data.keepLast(20), Instant.now().plusSeconds(ttlSeconds)));
     }
 
     @Override
     public void delete(String sessionId) {
-        store.remove(sessionId);
+        delete("anonymous", sessionId);
+    }
+
+    @Override
+    public void delete(String userId, String sessionId) {
+        store.remove(key(userId, sessionId));
     }
 
     @Override

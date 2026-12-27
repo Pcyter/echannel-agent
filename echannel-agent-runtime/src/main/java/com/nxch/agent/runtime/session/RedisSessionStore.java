@@ -41,9 +41,20 @@ public class RedisSessionStore implements SessionStore {
         this.ttl = Duration.ofMinutes(ttlMinutes);
     }
 
+    /** 复合键：userId 与 sessionId 共同决定会话归属，防止跨用户共用同一 sessionId 继承槽位。 */
+    private static String key(String userId, String sessionId) {
+        return PREFIX + (userId == null || userId.isBlank() ? "anonymous" : userId.trim()) + ":"
+                + sessionId;
+    }
+
     @Override
     public Optional<SessionData> load(String sessionId) {
-        String raw = redis.opsForValue().get(PREFIX + sessionId);
+        return load("anonymous", sessionId);
+    }
+
+    @Override
+    public Optional<SessionData> load(String userId, String sessionId) {
+        String raw = redis.opsForValue().get(key(userId, sessionId));
         if (raw == null || raw.isBlank()) {
             return Optional.empty();
         }
@@ -52,18 +63,28 @@ public class RedisSessionStore implements SessionStore {
 
     @Override
     public void save(SessionData data) {
+        save("anonymous", data);
+    }
+
+    @Override
+    public void save(String userId, SessionData data) {
         SessionData next = data.keepLast(20);
         String encoded = encode(next);
         if (encoded.getBytes(StandardCharsets.UTF_8).length > MAX_VALUE_BYTES) {
             next = next.keepLast(TRIM_TO);
             encoded = encode(next);
         }
-        redis.opsForValue().set(PREFIX + next.sessionId(), encoded, ttl);
+        redis.opsForValue().set(key(userId, next.sessionId()), encoded, ttl);
     }
 
     @Override
     public void delete(String sessionId) {
-        redis.delete(PREFIX + sessionId);
+        delete("anonymous", sessionId);
+    }
+
+    @Override
+    public void delete(String userId, String sessionId) {
+        redis.delete(key(userId, sessionId));
     }
 
     @Override

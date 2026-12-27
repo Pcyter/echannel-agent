@@ -94,6 +94,17 @@ class ErrorMappingTest {
     }
 
     @Test
+    void 参数类型不匹配返回400统一信封且稳定() throws Exception {
+        // B-06：非数字路径参数不得落到 500/HTML 双态
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(get("/boom/not-a-number"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value(1006))
+                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("参数格式不正确")));
+        }
+    }
+
+    @Test
     void 未预期异常返回固定中文且不含类名() {
         // 对应 rdmp-requirement-management「未预期异常的响应文案固定」与 P4-3
         var resp = new GlobalExceptionHandler()

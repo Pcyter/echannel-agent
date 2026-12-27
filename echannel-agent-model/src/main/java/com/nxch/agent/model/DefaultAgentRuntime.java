@@ -49,9 +49,19 @@ public class DefaultAgentRuntime implements AgentRuntime {
             return new AgentReply(taskId, response.content(), List.of(), Confidence.MEDIUM,
                     List.of(), usage, response.degraded(), response.degradeReason());
         } catch (ModelAccessDeniedException e) {
-            return AgentReply.degraded(taskId,
-                    "输入中包含疑似密钥或敏感凭据，为保护数据安全已在出网前拦截。请删除相关内容后重试。",
-                    "出网内容被安全策略拦截：" + e.getMessage());
+            com.nxch.agent.core.guard.DenialReason kind =
+                    com.nxch.agent.core.guard.DenialReason.of(e.getMessage());
+            String userText = switch (kind) {
+                case OVERSIZED -> "输入内容超过单次上限，未能完整发出。请精简或拆分为更短的内容后重试。";
+                case SENSITIVE -> "输入中包含疑似密钥或敏感凭据，为保护数据安全已在出网前拦截。请删除相关内容后重试。";
+                default -> "输入内容被安全策略拦截，请核对后重试。";
+            };
+            // 内部标记用类别前缀（D5）：UserFacingText.classify 据此区分超限与密钥，避免超限误报「疑似密钥」
+            String internalReason = switch (kind) {
+                case OVERSIZED -> "出网内容超限拦截：" + e.getMessage();
+                default -> "出网内容被安全策略拦截：" + e.getMessage();
+            };
+            return AgentReply.degraded(taskId, userText, internalReason);
         } catch (RuntimeException e) {
             return AgentReply.degraded(taskId,
                     "助手暂时无法连接模型服务，请稍后重试。",

@@ -106,6 +106,9 @@ public class RequirementReferenceResolver {
                 RdmpDtos.RequirementView view = detail.requirement();
                 return new Resolved(new ResolvedReference(view.id(), view.reqCode(), view.status(), view.version(), "resolved"));
             }
+        } catch (RdmpUnavailableException e) {
+            // 上游故障不得被当成「需求不存在」（D-07）
+            throw e;
         } catch (RuntimeException ignored) {
             // 详情查不到（1001 等）按未命中处理
         }
@@ -126,6 +129,9 @@ public class RequirementReferenceResolver {
                 }
             }
             return out;
+        } catch (RdmpUnavailableException e) {
+            // 上游故障不得被当成「需求不存在」（D-07）
+            throw e;
         } catch (RuntimeException e) {
             return List.of();
         }

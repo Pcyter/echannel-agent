@@ -10,9 +10,12 @@ import com.nxch.agent.core.conversation.ConversationPage;
 import com.nxch.agent.core.conversation.ConversationSummary;
 import com.nxch.agent.core.conversation.ConversationTitles;
 import com.nxch.agent.core.conversation.ConversationTurn;
+import com.nxch.agent.core.guard.DefaultMasker;
+import com.nxch.agent.core.guard.Masker;
 import com.nxch.agent.core.runtime.Evidence;
 import com.nxch.agent.core.session.SessionMessage;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -50,10 +53,18 @@ public class RedisConversationHistoryStore implements ConversationHistoryStore {
     private final StringRedisTemplate redis;
     private final ConversationProperties properties;
     private final Duration retention;
+    private final Masker masker;
 
     public RedisConversationHistoryStore(StringRedisTemplate redis, ConversationProperties properties) {
+        this(redis, properties, new DefaultMasker());
+    }
+
+    @Autowired
+    public RedisConversationHistoryStore(StringRedisTemplate redis, ConversationProperties properties,
+                                         Masker masker) {
         this.redis = redis;
         this.properties = properties;
+        this.masker = masker == null ? new DefaultMasker() : masker;
         this.retention = properties.retention();
         log.info("对话历史已启用：保留 {} 天，每用户最多 {} 个会话，每会话最多 {} 轮",
                 properties.getRetentionDays(), properties.getMaxSessions(), properties.getMaxTurns());
@@ -124,6 +135,9 @@ public class RedisConversationHistoryStore implements ConversationHistoryStore {
 
     @Override
     public void appendTurn(String userId, String sessionId, ConversationTurn turn) {
+        // 持久化方向脱敏（J-08）：用户输入、助手文本与会话标题落库前过同一 Masker，
+        // 手机号/身份证等 L1 以掩码形式持久化，L2 密钥类不落明文。
+        turn = maskTurn(turn);
         long now = System.currentTimeMillis();
         String turnKey = turnKey(userId, sessionId);
         String metaKey = metaKey(userId);
@@ -153,7 +167,7 @@ public class RedisConversationHistoryStore implements ConversationHistoryStore {
 
     @Override
     public ConversationSummary rename(String userId, String sessionId, String title) {
-        String normalized = ConversationTitles.normalize(title);
+        String normalized = ConversationTitles.normalize(masked(title));
         MetaJson meta = validMeta(userId, sessionId);
         if (meta == null) {
             throw new ConversationNotFoundException();
@@ -258,6 +272,33 @@ public class RedisConversationHistoryStore implements ConversationHistoryStore {
     private ConversationSummary toSummary(String sessionId, MetaJson meta) {
         return new ConversationSummary(sessionId, meta.title(), meta.createdAt(),
                 meta.updatedAt(), meta.turnCount(), meta.lastSnippet());
+    }
+
+    /** 持久化方向脱敏：与出网方向共用同一 Masker（L1 掩码、L2 密钥类替换）。 */
+    private String masked(String raw) {
+        return raw == null ? "" : masker.mask(raw).content();
+    }
+
+    private ConversationTurn maskTurn(ConversationTurn turn) {
+        com.nxch.agent.core.conversation.AssistantSnapshot a = turn.assistant();
+        List<com.nxch.agent.core.runtime.Evidence> evidence = a.evidence() == null ? List.of()
+                : a.evidence().stream()
+                .map(e -> new com.nxch.agent.core.runtime.Evidence(
+                        e.source(), e.line(), e.ts(), masked(e.snippet()), e.masked()))
+                .toList();
+        List<com.nxch.agent.core.runtime.Action> actions = a.actions() == null ? List.of()
+                : a.actions().stream()
+                .map(x -> new com.nxch.agent.core.runtime.Action(
+                        masked(x.description()), x.risk(), x.needsApproval()))
+                .toList();
+        com.nxch.agent.core.runtime.Clarification clarification = a.clarification() == null ? null
+                : new com.nxch.agent.core.runtime.Clarification(
+                        a.clarification().fields(), masked(a.clarification().prompt()));
+        com.nxch.agent.core.conversation.AssistantSnapshot maskedAssistant =
+                new com.nxch.agent.core.conversation.AssistantSnapshot(
+                        masked(a.text()), a.status(), a.confidence(), a.steps(),
+                        evidence, actions, clarification, a.degraded(), masked(a.degradeReason()));
+        return new ConversationTurn(turn.ts(), masked(turn.user()), maskedAssistant, masked(turn.slots()));
     }
 
     private String snippet(ConversationTurn turn) {

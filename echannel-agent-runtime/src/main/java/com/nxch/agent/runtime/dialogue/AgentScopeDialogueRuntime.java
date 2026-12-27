@@ -11,6 +11,7 @@ import com.nxch.agent.runtime.rdmp.RequirementReviewFlow;
 import com.nxch.agent.runtime.rdmp.ResolvedReference;
 import com.nxch.agent.runtime.rdmp.RdmpDtos;
 import com.nxch.agent.runtime.rdmp.RdmpClient;
+import com.nxch.agent.runtime.rdmp.RdmpUnavailableException;
 import com.nxch.agent.runtime.rdmp.ToolFieldPolicy;
 import com.nxch.agent.runtime.rdmp.UserInputFacts;
 import com.nxch.agent.core.guard.TraceContext;
@@ -120,7 +121,10 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
                                    Consumer<ThinkingEvent> progress) {
         String taskId = TraceContext.taskId().orElseGet(() -> UUID.randomUUID().toString());
         DialogueExchange exchange = exchangeOf(request);
-        SessionData session = sessionStore.load(request.sessionId()).orElse(null);
+        // 会话按 (userId, sessionId) 复合键隔离（SEC-01）：不同用户共用同一 sessionId 时互不可见槽位
+        String sessionUserId = context == null || context.userId() == null || context.userId().isBlank()
+                ? "anonymous" : context.userId();
+        SessionData session = sessionStore.load(sessionUserId, request.sessionId()).orElse(null);
         DialogueSlots slots = exchange != null
                 ? exchange.slots()
                 : DialogueSlots.fromJson(session == null ? null : session.attributes().get(DialogueSlots.SESSION_ATTRIBUTE));
@@ -191,12 +195,27 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
             return degradeTurn(taskId, "模型通道异常：" + rootMessage(e), usageOf(adapter),
                     request.input(), intent.withKind(currentIntent), recorder, thinking, exchange, pendingTurnEnabled);
         }
-        Usage usage = usageOf(adapter);
+        // 实体解析与审批编排：上游不可达必须据实降级，不得吞成「编号不存在」或机械追问编号（D-07）
+        try {
+            return resolveAndReview(taskId, request, context, session, slots, intent, pendingTurn,
+                    currentIntent, effectiveInput, recentUserMessages, isResume, entityResolutionEnabled,
+                    pendingTurnEnabled, adapter, recorder, thinking, exchange, usageOf(adapter), reply, correction);
+        } catch (RdmpUnavailableException e) {
+            return degradeTurn(taskId, e.getMessage(), usageOf(adapter),
+                    request.input(), intent.withKind(currentIntent), recorder, thinking, exchange, pendingTurnEnabled);
+        }
+    }
 
-        // 意图更新：目标实体（解析结果）与用户原话事实进入意图，缺参不丢
-        DialogueIntent nextIntent = intent
-                .withKind(currentIntent);
-
+    private AgentReply resolveAndReview(String taskId, AgentRequest request, ToolContext context,
+                                        SessionData session, DialogueSlots slots, DialogueIntent intent,
+                                        PendingTurn pendingTurn, String currentIntent, String effectiveInput,
+                                        List<String> recentUserMessages, boolean isResume,
+                                        boolean entityResolutionEnabled, boolean pendingTurnEnabled,
+                                        AgentScopeModelAdapter adapter,
+                                        ToolRunRecorder recorder, ThinkingRecorder thinking,
+                                        DialogueExchange exchange, Usage usage, Msg reply, boolean correction) {
+        DialogueIntent nextIntent = intent.withKind(currentIntent);
+        Map<String, String> userFacts = new UserInputFacts().extract(effectiveInput);
         // 实体解析：本轮输入/历史/工具结果中的编码与数字标识统一为 ResolvedReference
         ResolvedReference resolved = entityResolutionEnabled
                 ? resolveTarget(effectiveInput, recentUserMessages, recorder, rdmpClient())
