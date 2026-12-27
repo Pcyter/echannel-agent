@@ -40,6 +40,22 @@ const activeStateText = computed(() =>
   activeStep.value ? JSON.stringify(activeStep.value.state, null, 2) : ''
 )
 
+/** 需求分析委托的中文摘要与任务标识：只展示面向用户的字段，不渲染原始提示词或内部明细。 */
+const activeDelegation = computed(() => {
+  const state = activeStep.value?.state
+  if (!state) return null
+  const summary = typeof state.analysisSummary === 'string' ? state.analysisSummary.trim() : ''
+  const taskId = typeof state.delegatedTaskId === 'string' ? state.delegatedTaskId.trim() : ''
+  if (!summary && !taskId) return null
+  const status = typeof state.status === 'string' ? state.status : ''
+  return {
+    label: summary ? '需求分析委托摘要' : '需求分析委托记录',
+    summary: summary || '本次分析未返回可展示摘要',
+    taskId,
+    failed: status === 'FAILED'
+  }
+})
+
 function nextLabel(step: GraphTraceStep): string {
   return step.next === '__END__' ? '（结束）' : step.next
 }
@@ -212,6 +228,14 @@ onMounted(async () => {
         </ol>
 
         <div class="state">
+          <div v-if="activeDelegation" class="delegation"
+               :class="{ 'delegation--failed': activeDelegation.failed }">
+            <p class="delegation__label">{{ activeDelegation.label }}</p>
+            <p class="delegation__summary">{{ activeDelegation.summary }}</p>
+            <p v-if="activeDelegation.taskId" class="delegation__task">
+              委托任务：{{ activeDelegation.taskId }}
+            </p>
+          </div>
           <div class="state__head">
             <h3>状态快照</h3>
             <el-button size="small" text @click="copyText(activeStateText, '状态已复制')">复制</el-button>
@@ -348,6 +372,39 @@ onMounted(async () => {
 .timeline__next {
   margin: 2px 0 0;
   font-size: 12px;
+  color: #7a7f87;
+}
+
+.delegation {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  background: #f0f7ff;
+  border: 1px solid #cfe2ff;
+  border-radius: 8px;
+}
+
+.delegation--failed {
+  background: #fff5f5;
+  border-color: #f5c2c2;
+}
+
+.delegation__label {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #4b5563;
+}
+
+.delegation__summary {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.delegation__task {
+  margin: 6px 0 0;
+  font-size: 11px;
   color: #7a7f87;
 }
 
