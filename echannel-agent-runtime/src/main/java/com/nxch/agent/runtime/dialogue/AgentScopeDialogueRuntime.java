@@ -195,6 +195,23 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
             return degradeTurn(taskId, "模型通道异常：" + rootMessage(e), usageOf(adapter),
                     request.input(), intent.withKind(currentIntent), recorder, thinking, exchange, pendingTurnEnabled);
         }
+        // Graph 委托的只读分析：绕过对话意图路由与追问编排，直接把 ReActAgent 的最终回答作为分析产物
+        if (com.nxch.agent.core.a2a.A2aProtocol.SKILL_REQUIREMENT_ANALYSIS.equals(
+                String.valueOf(request.variables().getOrDefault(
+                        com.nxch.agent.core.a2a.A2aProtocol.PARAM_ANALYSIS_MODE, "")))) {
+            if (recorder.anyDenied()) {
+                return degradeWithUserText(taskId, "ToolNotAllowed / 授权", usageOf(adapter), thinking);
+            }
+            String analysis = AssistantTextResolver.lastAssistantText(
+                    reply == null ? List.of() : List.of(reply)).orElse("");
+            publishState(exchange, slots, intent.withKind(DialogueIntent.ANSWER), null);
+            if (analysis.isBlank()) {
+                return degradeWithUserText(taskId, "空回答", usageOf(adapter), thinking);
+            }
+            return new AgentReply(taskId, analysis, List.of(), Confidence.MEDIUM, List.of(),
+                    usageOf(adapter), false, null, TurnStatus.COMPLETED,
+                    thinking.finish("整理分析结论"), null);
+        }
         // 实体解析与审批编排：上游不可达必须据实降级，不得吞成「编号不存在」或机械追问编号（D-07）
         try {
             return resolveAndReview(taskId, request, context, session, slots, intent, pendingTurn,

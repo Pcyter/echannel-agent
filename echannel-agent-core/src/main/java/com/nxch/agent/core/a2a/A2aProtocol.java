@@ -17,6 +17,26 @@ public final class A2aProtocol {
     public static final String METHOD_SEND_MESSAGE = "SendMessage";
     public static final String METHOD_GET_TASK = "GetTask";
 
+    /** 工作流委托问答服务执行需求分析的技能与参数键。 */
+    public static final String SKILL_REQUIREMENT_ANALYSIS = "requirement_analysis";
+    public static final String PARAM_ANALYSIS_MODE = "analysisMode";
+    public static final String PARAM_REQUIREMENT_TITLE = "requirementTitle";
+    public static final String PARAM_REQUIREMENT_DESCRIPTION = "requirementDescription";
+    public static final String PARAM_REQUIREMENT_PRIORITY = "requirementPriority";
+    /** 结构化分析产物在 A2aTask.metadata 中的键。 */
+    public static final String METADATA_ANALYSIS = "analysis";
+
+    /** 结构化分析产物的结论状态：分析完成。 */
+    public static final String ANALYSIS_COMPLETED = "COMPLETED";
+    /** 结构化分析产物的结论状态：信息不足，需要补充。 */
+    public static final String ANALYSIS_NEEDS_CLARIFICATION = "NEEDS_CLARIFICATION";
+    /** 结构化分析产物的结论状态：降级，未取得可用结论。 */
+    public static final String ANALYSIS_DEGRADED = "DEGRADED";
+    /** 结构化分析产物的结论状态：缺少写授权被拦，需授权后重试。 */
+    public static final String ANALYSIS_AUTHORIZATION_REQUIRED = "AUTHORIZATION_REQUIRED";
+    /** A2A 1.0 任务状态：等待授权（写操作未获授权而被拒）。 */
+    public static final String TASK_STATE_AUTH_REQUIRED = "auth-required";
+
     /** AgentCard 中声明的传输绑定。 */
     public record AgentInterface(String protocolBinding, String protocolVersion, String url) {
     }
@@ -84,6 +104,81 @@ public final class A2aProtocol {
             return new A2aTask("task", id, contextId, new A2aTaskStatus(state, message),
                     List.of(), metadata == null ? Map.of() : Map.copyOf(metadata));
         }
+    }
+
+    /** 结构化需求分析产物：只含用户可理解的中文摘要与结论状态。 */
+    public record RequirementAnalysis(
+            String status,
+            String summary,
+            List<String> risks,
+            List<String> suggestions,
+            String taskId) {
+
+        public RequirementAnalysis {
+            risks = risks == null ? List.of() : List.copyOf(risks);
+            suggestions = suggestions == null ? List.of() : List.copyOf(suggestions);
+        }
+    }
+
+    /** 将结构化分析产物写入 A2aTask.metadata。 */
+    public static Map<String, Object> analysisMetadata(RequirementAnalysis analysis) {
+        if (analysis == null) {
+            return Map.of();
+        }
+        Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("status", safe(analysis.status()));
+        data.put("summary", safe(analysis.summary()));
+        data.put("risks", List.copyOf(analysis.risks()));
+        data.put("suggestions", List.copyOf(analysis.suggestions()));
+        data.put("taskId", safe(analysis.taskId()));
+        return Map.of(METADATA_ANALYSIS, data);
+    }
+
+    /**
+     * 从 A2aTask.metadata 还原结构化分析产物；跨进程反序列化后 {@code analysis} 为 {@code Map}。
+     *
+     * @return 契约合法时返回分析产物，缺失或字段类型异常时返回 {@code null}
+     */
+    public static RequirementAnalysis analysisFromMetadata(Map<String, Object> metadata) {
+        if (metadata == null) {
+            return null;
+        }
+        Object raw = metadata.get(METADATA_ANALYSIS);
+        if (raw instanceof RequirementAnalysis analysis) {
+            return analysis;
+        }
+        if (!(raw instanceof Map<?, ?> map)) {
+            return null;
+        }
+        String status = stringOf(map.get("status"));
+        String summary = stringOf(map.get("summary"));
+        String taskId = stringOf(map.get("taskId"));
+        if (status.isBlank() || summary.isBlank()) {
+            return null;
+        }
+        return new RequirementAnalysis(status, summary, strings(map.get("risks")),
+                strings(map.get("suggestions")), taskId);
+    }
+
+    private static String safe(String value) {
+        return value == null ? "" : value;
+    }
+
+    private static String stringOf(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private static List<String> strings(Object value) {
+        if (!(value instanceof List<?> items)) {
+            return List.of();
+        }
+        List<String> result = new java.util.ArrayList<>();
+        for (Object item : items) {
+            if (item != null) {
+                result.add(String.valueOf(item));
+            }
+        }
+        return List.copyOf(result);
     }
 
     /** JSON-RPC 2.0 请求。 */

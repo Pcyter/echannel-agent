@@ -51,7 +51,11 @@ public class A2aRuntimeEndpoint {
         this.baseUrl = baseUrl;
     }
 
-    /** A2A 1.0 AgentCard。 */
+    /**
+     * A2A 1.0 AgentCard。
+     *
+     * <p>仅声明已实现的 JSONRPC 绑定；调用方按声明选择传输，不得尝试未实现的端点。</p>
+     */
     @GetMapping("/.well-known/agent-card.json")
     public AgentCard agentCard() {
         String rpcUrl = baseUrl + "/a2a";
@@ -63,13 +67,15 @@ public class A2aRuntimeEndpoint {
                 A2aProtocol.PROTOCOL_VERSION,
                 "JSONRPC",
                 List.of(
-                        new AgentInterface("JSONRPC", A2aProtocol.PROTOCOL_VERSION, rpcUrl),
-                        new AgentInterface("HTTP+JSON", A2aProtocol.PROTOCOL_VERSION,
-                                baseUrl + "/a2a/v1/message:send")),
+                        new AgentInterface("JSONRPC", A2aProtocol.PROTOCOL_VERSION, rpcUrl)),
                 Map.of("streaming", true, "stateTransitionHistory", true),
-                List.of(new AgentSkill("dialogue_qa", "多轮记忆问答",
-                        "基于会话槽位与历史的多轮思考问答；写操作需显式授权",
-                        List.of("dialogue", "reasoning", "tools"))),
+                List.of(
+                        new AgentSkill("dialogue_qa", "多轮记忆问答",
+                                "基于会话槽位与历史的多轮思考问答；写操作需显式授权",
+                                List.of("dialogue", "reasoning", "tools")),
+                        new AgentSkill("requirement_analysis", "需求分析委托",
+                                "只读需求分析：多轮推理产出结构化分析结论，写操作需显式授权",
+                                List.of("workflow", "analysis", "read-only"))),
                 List.of("text/plain"),
                 List.of("text/plain"));
     }
@@ -132,6 +138,9 @@ public class A2aRuntimeEndpoint {
             return JsonRpcResponse.fail(id, A2aProtocol.ErrorCode.INVALID_PARAMS,
                     "message.parts 中没有可处理的文本内容", traceId);
         }
+        boolean delegation = A2aProtocol.SKILL_REQUIREMENT_ANALYSIS.equals(
+                firstText(params.get(A2aProtocol.PARAM_ANALYSIS_MODE), ""));
+        String input = delegation ? delegationInput(params, text) : text;
         String sessionId = firstText(params.get("sessionId"), firstText(raw.get("contextId"), ""));
         String resolvedTaskId = firstText(params.get("taskId"),
                 TraceContext.taskId().orElse("a2a-" + UUID.randomUUID()));
@@ -140,30 +149,78 @@ public class A2aRuntimeEndpoint {
             return JsonRpcResponse.ok(id, existing);
         }
 
-        List<String> allowed = allowedTools == null || allowedTools.isBlank()
+        // 委托链路强制只读：忽略调用方透传的写授权清单，写工具保持默认拒绝
+        List<String> allowed = delegation || allowedTools == null || allowedTools.isBlank()
                 ? List.of()
                 : List.of(allowedTools.split(",")).stream().map(String::trim).filter(s -> !s.isEmpty()).toList();
+        Map<String, Object> variables = new java.util.LinkedHashMap<>();
+        variables.put("traceId", traceId);
+        variables.put("taskId", resolvedTaskId);
+        if (delegation) {
+            variables.put(A2aProtocol.PARAM_ANALYSIS_MODE, A2aProtocol.SKILL_REQUIREMENT_ANALYSIS);
+        }
         AgentRequest agentRequest = new AgentRequest(
                 sessionId == null || sessionId.isBlank() ? resolvedTaskId : sessionId,
-                text, allowed, Map.of("traceId", traceId, "taskId", resolvedTaskId),
-                AgentRequest.DEFAULT_MAX_ROUNDS);
+                input, allowed, variables, AgentRequest.DEFAULT_MAX_ROUNDS);
         ToolContext toolContext = new ToolContext(userId, "nxch", List.of(), "local",
                 agentRequest.sessionId(), resolvedTaskId, traceId);
 
         AgentReply reply = runtime.invoke(agentRequest, toolContext);
+        boolean denied = authorizationDenied(reply);
         String state = switch (reply.status()) {
             case NEEDS_CLARIFICATION -> "input-required";
-            case DEGRADED -> "failed";
+            case DEGRADED -> denied ? A2aProtocol.TASK_STATE_AUTH_REQUIRED : "failed";
             default -> "completed";
         };
         String output = reply.text() == null ? "" : reply.text();
-        if (reply.degraded() && (output.isBlank() || "failed".equals(state))) {
+        if (reply.degraded() && (output.isBlank() || !"completed".equals(state))) {
             output = "问答服务暂不可用，请稍后重试";
         }
-        A2aTask task = A2aTask.of(resolvedTaskId, agentRequest.sessionId(), state, output,
-                A2aTaskStore.currentMetadata());
+        Map<String, Object> metadata = new java.util.LinkedHashMap<>(A2aTaskStore.currentMetadata());
+        if (delegation) {
+            RequirementAnalysisParser.Parsed parsed = reply.degraded()
+                    ? new RequirementAnalysisParser.Parsed(
+                            com.nxch.agent.runtime.dialogue.UserFacingText.reason(
+                                    reply.degradeReason(), traceId), List.of(), List.of())
+                    : RequirementAnalysisParser.parse(output);
+            String analysisStatus = switch (state) {
+                case "input-required" -> A2aProtocol.ANALYSIS_NEEDS_CLARIFICATION;
+                case A2aProtocol.TASK_STATE_AUTH_REQUIRED -> A2aProtocol.ANALYSIS_AUTHORIZATION_REQUIRED;
+                case "failed" -> A2aProtocol.ANALYSIS_DEGRADED;
+                default -> A2aProtocol.ANALYSIS_COMPLETED;
+            };
+            metadata.putAll(A2aProtocol.analysisMetadata(new A2aProtocol.RequirementAnalysis(
+                    analysisStatus, parsed.summary(), parsed.risks(), parsed.suggestions(),
+                    resolvedTaskId)));
+        }
+        A2aTask task = A2aTask.of(resolvedTaskId, agentRequest.sessionId(), state, output, metadata);
         tasks.save(resolvedTaskId, task);
         return JsonRpcResponse.ok(id, task);
+    }
+
+    /** 写工具未获授权而被守门拒绝：单独成态，调用方据此提示「需授权」而不是笼统失败。 */
+    private static boolean authorizationDenied(AgentReply reply) {
+        String reason = reply.degradeReason();
+        return reply.degraded() && reason != null
+                && (reason.contains("ToolNotAllowed") || reason.contains("授权"));
+    }
+
+    /** 组装只读需求分析输入；要求固定小标题，便于被调侧解析成结构化产物。 */
+    private static String delegationInput(Map<String, Object> params, String fallbackText) {
+        String title = firstText(params.get(A2aProtocol.PARAM_REQUIREMENT_TITLE), "");
+        String description = firstText(params.get(A2aProtocol.PARAM_REQUIREMENT_DESCRIPTION), "");
+        String priority = firstText(params.get(A2aProtocol.PARAM_REQUIREMENT_PRIORITY), "");
+        String requirement = title.isBlank() && description.isBlank()
+                ? "需求内容：\n" + fallbackText
+                : "需求标题：" + title + "\n"
+                + "需求描述：" + description + "\n"
+                + "优先级：" + (priority.isBlank() ? "未指定" : priority);
+        return "请仅做只读需求分析（不要修改任何数据），严格按下面三个小标题输出中文内容，"
+                + "每个小标题各起一行：\n"
+                + "摘要：一句话结论\n"
+                + "风险点：每行一条，最多 3 条\n"
+                + "建议：每行一条，最多 3 条\n\n"
+                + requirement;
     }
 
     private JsonRpcResponse getTask(String id, Map<String, Object> params, String traceId) {
