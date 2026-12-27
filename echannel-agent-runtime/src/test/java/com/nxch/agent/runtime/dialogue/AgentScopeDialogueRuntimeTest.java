@@ -1,5 +1,6 @@
 package com.nxch.agent.runtime.dialogue;
 
+import com.nxch.agent.core.guard.TraceContext;
 import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.runtime.rdmp.DialogueExchange;
 import com.nxch.agent.runtime.rdmp.DialogueSlots;
@@ -251,7 +252,7 @@ class AgentScopeDialogueRuntimeTest {
                     "max_tokens", List.of("thinking", "text"), 903, 9216);
         };
 
-        com.nxch.agent.core.guard.TraceContext.set("trace-1", "task-1", "u1");
+        TraceContext.set("trace-1", "task-1", "u1");
         try {
             AgentReply reply = runtime(queryClient(), gateway)
                     .invoke(request("完成本周开发需求的交付任务报告计划", List.of()), context);
@@ -263,7 +264,7 @@ class AgentScopeDialogueRuntimeTest {
             assertThat(reply.text()).doesNotContain("max_tokens", "ModelOutputIncomplete", "Exception");
             assertNoInternalTerms(reply);
         } finally {
-            com.nxch.agent.core.guard.TraceContext.clear();
+            TraceContext.clear();
         }
     }
 }

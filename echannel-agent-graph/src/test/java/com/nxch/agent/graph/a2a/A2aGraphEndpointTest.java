@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -56,7 +57,7 @@ class A2aGraphEndpointTest {
         tools = new StubTools();
         ApprovalWorkflowService service = new ApprovalWorkflowService(
                 new RequirementApprovalGraph(tools, MemorySaver.builder().build()),
-                java.time.Duration.ofSeconds(30));
+                Duration.ofSeconds(30));
         endpoint = new A2aGraphEndpoint(service, "http://localhost:8085");
     }
 

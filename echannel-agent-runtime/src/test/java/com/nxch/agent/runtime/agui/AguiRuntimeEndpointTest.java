@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -56,7 +57,7 @@ class AguiRuntimeEndpointTest {
         assertThat(finished.outcome()).containsEntry("status", "interrupted");
         assertThat(finished.outcome()).containsKeys("interrupts", "resume");
         assertThat(finished.outcome().get("interrupts").toString()).contains("APPROVE", "REJECT");
-        assertThat(frames.stream().map(AguiEvent::delta).filter(java.util.Objects::nonNull).toList())
+        assertThat(frames.stream().map(AguiEvent::delta).filter(Objects::nonNull).toList())
                 .noneMatch(s -> s.contains("ToolNotAllowed"));
     }
 

@@ -1,5 +1,6 @@
 package com.nxch.agent.runtime.rdmp;
 
+import com.nxch.agent.core.tool.ToolException;
 import com.nxch.agent.runtime.rdmp.RdmpDtos.CreateRequirementRequest;
 import com.nxch.agent.runtime.rdmp.RdmpDtos.PageResult;
 import com.nxch.agent.runtime.rdmp.RdmpDtos.RequirementView;
@@ -78,7 +79,7 @@ public class RequirementCreateTool implements AgentTool<RequirementCreateTool.In
     @Override
     public ToolResult invoke(Input input, ToolContext ctx) {
         if (input == null || input.title() == null || input.title().isBlank()) {
-            throw new com.nxch.agent.core.tool.ToolException(name(), "title 必填");
+            throw new ToolException(name(), "title 必填");
         }
         // IDEM-01：写前查重（会话内近期窗口）。同义改写（标题规范化后同键）已创建等价需求时，返回既有结果，不再写入第二条。
         String intentScope = intentScope(ctx, normalizeTitle(input.title()));
@@ -121,7 +122,7 @@ public class RequirementCreateTool implements AgentTool<RequirementCreateTool.In
         try {
             return LocalDate.parse(s.trim());
         } catch (RuntimeException e) {
-            throw new com.nxch.agent.core.tool.ToolException("rdmp_date", "日期格式应为 yyyy-MM-dd: " + s);
+            throw new ToolException("rdmp_date", "日期格式应为 yyyy-MM-dd: " + s);
         }
     }
 

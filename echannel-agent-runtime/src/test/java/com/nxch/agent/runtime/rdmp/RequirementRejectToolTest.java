@@ -5,10 +5,12 @@ import com.nxch.agent.runtime.rdmp.RdmpDtos.TransitionRequest;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolException;
 import com.nxch.agent.core.tool.ToolResult;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -64,9 +66,9 @@ class RequirementRejectToolTest {
                 new RequirementRejectTool.Input(8L, "REQ-20261223-0001", " 需求描述不完整，缺少验收标准 ", 1), context);
 
         assertThat(result.summary()).contains("已驳回需求 REQ-20261223-0001", "→REJECTED", "驳回意见：需求描述不完整，缺少验收标准");
-        org.junit.jupiter.api.Assertions.assertInstanceOf(ToolResult.class, result);
+        Assertions.assertInstanceOf(ToolResult.class, result);
         @SuppressWarnings("unchecked")
-        java.util.Map<String, Object> data = (java.util.Map<String, Object>) result.data();
+        Map<String, Object> data = (Map<String, Object>) result.data();
         assertThat(data).containsEntry("status", "REJECTED").containsEntry("reqCode", "REQ-20261223-0001");
         Mockito.verify(client).transition(Mockito.eq(8L), Mockito.argThat(t ->
                 "reject".equals(t.action()) && t.remark().contains("缺少验收标准")), anyString());

@@ -7,13 +7,18 @@ import com.nxch.agent.core.a2a.A2aProtocol.JsonRpcRequest;
 import com.nxch.agent.core.a2a.A2aProtocol.JsonRpcResponse;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
+import com.nxch.agent.core.runtime.AgentRuntime;
+import com.nxch.agent.core.runtime.Confidence;
 import com.nxch.agent.core.runtime.TurnStatus;
+import com.nxch.agent.core.runtime.Usage;
 import com.nxch.agent.core.tool.ToolContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -30,18 +35,18 @@ class A2aRuntimeEndpointTest {
     @BeforeEach
     void setUp() {
         tasks = new A2aTaskStore();
-        endpoint = new A2aRuntimeEndpoint(new com.nxch.agent.core.runtime.AgentRuntime() {
+        endpoint = new A2aRuntimeEndpoint(new AgentRuntime() {
             @Override
             public AgentReply invoke(AgentRequest request, ToolContext context) {
                 return new AgentReply("t-1", "已收到：" + request.input(), List.of(),
-                        com.nxch.agent.core.runtime.Confidence.HIGH, List.of(),
-                        com.nxch.agent.core.runtime.Usage.unavailable(), false, null,
+                        Confidence.HIGH, List.of(),
+                        Usage.unavailable(), false, null,
                         TurnStatus.COMPLETED, List.of(), null);
             }
         }, tasks, "http://localhost:8082");
     }
 
-    private A2aRuntimeEndpoint endpointWith(com.nxch.agent.core.runtime.AgentRuntime runtime) {
+    private A2aRuntimeEndpoint endpointWith(AgentRuntime runtime) {
         return new A2aRuntimeEndpoint(runtime, tasks, "http://localhost:8082");
     }
 
@@ -109,8 +114,8 @@ class A2aRuntimeEndpointTest {
     @Test
     @DisplayName("需求分析委托返回结构化产物，强制空写授权并复用已完成 task")
     void delegationReturnsStructuredAnalysisAndDeniesWrites() {
-        java.util.List<AgentRequest> received = new java.util.ArrayList<>();
-        A2aRuntimeEndpoint delegating = endpointWith(new com.nxch.agent.core.runtime.AgentRuntime() {
+        List<AgentRequest> received = new ArrayList<>();
+        A2aRuntimeEndpoint delegating = endpointWith(new AgentRuntime() {
             @Override
             public AgentReply invoke(AgentRequest request, ToolContext context) {
                 received.add(request);
@@ -118,12 +123,12 @@ class A2aRuntimeEndpointTest {
                         "摘要：渠道酬金对账需求建议补充对账周期\n"
                                 + "风险点：口径不齐\n- 对账周期未定义\n"
                                 + "建议：明确字段口径；补充灰度方案", List.of(),
-                        com.nxch.agent.core.runtime.Confidence.HIGH, List.of(),
-                        com.nxch.agent.core.runtime.Usage.unavailable(), false, null,
+                        Confidence.HIGH, List.of(),
+                        Usage.unavailable(), false, null,
                         TurnStatus.COMPLETED, List.of(), null);
             }
         });
-        Map<String, Object> params = new java.util.LinkedHashMap<>();
+        Map<String, Object> params = new LinkedHashMap<>();
         params.put(A2aProtocol.PARAM_ANALYSIS_MODE, A2aProtocol.SKILL_REQUIREMENT_ANALYSIS);
         params.put(A2aProtocol.PARAM_REQUIREMENT_TITLE, "渠道酬金对账");
         params.put(A2aProtocol.PARAM_REQUIREMENT_DESCRIPTION, "新增对账审批流程");
@@ -162,14 +167,14 @@ class A2aRuntimeEndpointTest {
     @Test
     @DisplayName("委托产物不暴露异常类名、内部地址与系统提示词")
     void delegationSummaryExcludesInternalDetails() {
-        A2aRuntimeEndpoint delegating = endpointWith(new com.nxch.agent.core.runtime.AgentRuntime() {
+        A2aRuntimeEndpoint delegating = endpointWith(new AgentRuntime() {
             @Override
             public AgentReply invoke(AgentRequest request, ToolContext context) {
                 return new AgentReply("t-1",
                         "java.lang.IllegalStateException: connection failed at http://10.0.0.1:8082 "
                                 + "system prompt: you are a helper; 建议补充对账周期", List.of(),
-                        com.nxch.agent.core.runtime.Confidence.HIGH, List.of(),
-                        com.nxch.agent.core.runtime.Usage.unavailable(), false, null,
+                        Confidence.HIGH, List.of(),
+                        Usage.unavailable(), false, null,
                         TurnStatus.COMPLETED, List.of(), null);
             }
         });
@@ -190,7 +195,7 @@ class A2aRuntimeEndpointTest {
     @Test
     @DisplayName("写工具被守门拒绝时单独返回 auth-required 与需授权结论，不产生业务写入")
     void delegationWriteDeniedReturnsAuthRequired() {
-        A2aRuntimeEndpoint delegating = endpointWith(new com.nxch.agent.core.runtime.AgentRuntime() {
+        A2aRuntimeEndpoint delegating = endpointWith(new AgentRuntime() {
             @Override
             public AgentReply invoke(AgentRequest request, ToolContext context) {
                 return AgentReply.degraded("t-1", "这项操作会修改数据，需要先授权。本次未执行任何写入。",

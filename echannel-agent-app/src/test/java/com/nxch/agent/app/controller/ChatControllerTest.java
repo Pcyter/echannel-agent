@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.nxch.agent.core.tool.ToolNotAllowedException;
 import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.runtime.rdmp.DialogueExchange;
 import com.nxch.agent.runtime.rdmp.DialogueSlots;
@@ -28,6 +29,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.slf4j.LoggerFactory;
 
+import org.springframework.http.ResponseEntity;
 import java.util.List;
 import java.util.Optional;
 
@@ -115,7 +117,7 @@ class ChatControllerTest {
     @Test
     void unexpectedErrorReturnsReadableMessageWithTraceId() {        GlobalExceptionHandler handler = new GlobalExceptionHandler();
 
-        org.springframework.http.ResponseEntity<ApiResponse<Void>> response =
+        ResponseEntity<ApiResponse<Void>> response =
                 handler.handleUnexpected(new IllegalStateException("NullPointerException at Foo.bar"));
 
         assertThat(response.getStatusCode().value()).isEqualTo(500);
@@ -128,8 +130,8 @@ class ChatControllerTest {
     void toolDeniedReturnsAuthorizationHintWithoutInternalCode() {
         GlobalExceptionHandler handler = new GlobalExceptionHandler();
 
-        org.springframework.http.ResponseEntity<ApiResponse<Void>> response = handler.handleToolDenied(
-                new com.nxch.agent.core.tool.ToolNotAllowedException("rdmp_requirement_create", "写操作须显式授权"));
+        ResponseEntity<ApiResponse<Void>> response = handler.handleToolDenied(
+                new ToolNotAllowedException("rdmp_requirement_create", "写操作须显式授权"));
 
         assertThat(response.getStatusCode().value()).isEqualTo(403);
         assertThat(response.getBody().message()).contains("需要先授权").doesNotContain("ToolNotAllowed", "rdmp_");

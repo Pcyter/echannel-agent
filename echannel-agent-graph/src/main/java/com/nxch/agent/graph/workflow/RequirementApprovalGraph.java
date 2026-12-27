@@ -12,12 +12,14 @@ import com.alibaba.cloud.ai.graph.checkpoint.BaseCheckpointSaver;
 import com.alibaba.cloud.ai.graph.checkpoint.config.SaverConfig;
 import com.alibaba.cloud.ai.graph.exception.GraphStateException;
 import com.alibaba.cloud.ai.graph.state.strategy.ReplaceStrategy;
+import com.nxch.agent.core.a2a.A2aProtocol.RequirementAnalysis;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import static com.nxch.agent.graph.workflow.RequirementWorkflowState.ANALYSIS;
 import static com.nxch.agent.graph.workflow.RequirementWorkflowState.APPROVAL_OPINION;
@@ -151,7 +153,7 @@ public class RequirementApprovalGraph {
         return compiled;
     }
 
-    private static AsyncEdgeAction route(java.util.function.Function<OverAllState, String> selector) {
+    private static AsyncEdgeAction route(Function<OverAllState, String> selector) {
         return AsyncEdgeAction.edge_async(selector::apply);
     }
 
@@ -220,7 +222,7 @@ public class RequirementApprovalGraph {
                     NODE_REVIEW_PRECHECK, NodeToolPermissions.TOOL_AGENT_ANALYZE);
             if (delegationAllowed && delegator != null) {
                 try {
-                    com.nxch.agent.core.a2a.A2aProtocol.RequirementAnalysis analysis = delegator.analyze(
+                    RequirementAnalysis analysis = delegator.analyze(
                             new RequirementAnalysisDelegator.AnalysisCommand(
                                     text(state, RequirementWorkflowState.WORKFLOW_ID),
                                     "既有需求评审 " + safe(existing.reqCode()),
@@ -274,7 +276,7 @@ public class RequirementApprovalGraph {
         String traceId = text(state, TRACE_ID);
         if (delegationAllowed && delegator != null) {
             try {
-                com.nxch.agent.core.a2a.A2aProtocol.RequirementAnalysis analysis = delegator.analyze(
+                RequirementAnalysis analysis = delegator.analyze(
                         new RequirementAnalysisDelegator.AnalysisCommand(
                                 workflowId, title, text(state, DESCRIPTION), text(state, PRIORITY),
                                 traceId, text(state, RequirementWorkflowState.USER_ID)));
@@ -341,7 +343,7 @@ public class RequirementApprovalGraph {
 
     /** 将结构化分析产物拼成中文分析结论，供落库与审批意见引用。 */
     private static String delegatedAnalysisText(
-            com.nxch.agent.core.a2a.A2aProtocol.RequirementAnalysis analysis) {
+            RequirementAnalysis analysis) {
         StringBuilder sb = new StringBuilder(safe(analysis.summary()));
         if (!analysis.risks().isEmpty()) {
             sb.append(" 风险点：").append(String.join("；", analysis.risks()));

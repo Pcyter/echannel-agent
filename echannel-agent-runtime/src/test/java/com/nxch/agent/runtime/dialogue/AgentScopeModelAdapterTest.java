@@ -1,5 +1,7 @@
 package com.nxch.agent.runtime.dialogue;
 
+import com.nxch.agent.model.ModelMessage;
+import com.nxch.agent.model.ModelOptions;
 import com.nxch.agent.model.ModelResponse;
 import io.agentscope.core.message.ContentBlock;
 import io.agentscope.core.message.Msg;
@@ -20,7 +22,7 @@ class AgentScopeModelAdapterTest {
 
     @Test
     void plainTextBecomesTextBlock() {
-        List<List<com.nxch.agent.model.ModelMessage>> captured = new ArrayList<>();
+        List<List<ModelMessage>> captured = new ArrayList<>();
         AgentScopeModelAdapter adapter = new AgentScopeModelAdapter((messages, options) -> {
             captured.add(messages);
             return ModelResponse.ok("我是能力底座演示助手，可以帮你查询需求。", 12, 18, "mock");
@@ -72,7 +74,7 @@ class AgentScopeModelAdapterTest {
                 .parameters(Map.of("type", "object"))
                 .build();
 
-        List<com.nxch.agent.model.ModelMessage> converted = adapter.toModelMessages(messages, List.of(schema));
+        List<ModelMessage> converted = adapter.toModelMessages(messages, List.of(schema));
 
         assertThat(converted).hasSize(2);
         assertThat(converted.get(0).role()).isEqualTo("system");
@@ -83,7 +85,7 @@ class AgentScopeModelAdapterTest {
 
     @Test
     void configuredMaxTokensGoToTheModelChannel() {
-        List<com.nxch.agent.model.ModelOptions> captured = new ArrayList<>();
+        List<ModelOptions> captured = new ArrayList<>();
         AgentScopeModelAdapter adapter = new AgentScopeModelAdapter((messages, options) -> {
             captured.add(options);
             return ModelResponse.ok("ok", 1, 1, "mock");
@@ -98,7 +100,7 @@ class AgentScopeModelAdapterTest {
 
     @Test
     void defaultAdapterKeepsLegacyLimit() {
-        List<com.nxch.agent.model.ModelOptions> captured = new ArrayList<>();
+        List<ModelOptions> captured = new ArrayList<>();
         AgentScopeModelAdapter adapter = new AgentScopeModelAdapter((messages, options) -> {
             captured.add(options);
             return ModelResponse.ok("ok", 1, 1, "mock");

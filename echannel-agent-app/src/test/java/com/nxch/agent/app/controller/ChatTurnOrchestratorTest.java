@@ -17,6 +17,7 @@ import com.nxch.agent.core.tool.ToolContext;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -32,8 +33,8 @@ class ChatTurnOrchestratorTest {
     /** 记录复合键调用，验证编排层确实按 (userId, sessionId) 读写会话（SEC-01）。 */
     private static final class RecordingSessionStore implements SessionStore {
         private final InMemorySessionStore delegate = new InMemorySessionStore(120);
-        private final List<String> loads = new java.util.ArrayList<>();
-        private final List<String> saves = new java.util.ArrayList<>();
+        private final List<String> loads = new ArrayList<>();
+        private final List<String> saves = new ArrayList<>();
 
         @Override
         public Optional<SessionData> load(String sessionId) {

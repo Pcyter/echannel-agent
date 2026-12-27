@@ -10,6 +10,7 @@ import org.springframework.web.client.RestClient;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -47,7 +48,7 @@ class ModelHttpClientPolicyTest {
                 Thread.currentThread().interrupt();
                 return;
             }
-            byte[] body = "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] body = "{}".getBytes(StandardCharsets.UTF_8);
             try {
                 exchange.getResponseHeaders().add("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, body.length);

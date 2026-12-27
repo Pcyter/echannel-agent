@@ -18,6 +18,7 @@ import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolRegistry;
 import com.nxch.agent.model.ModelGateway;
 import com.nxch.agent.model.ModelResponse;
+import com.nxch.agent.runtime.rdmp.ResolvedReference;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
@@ -109,7 +110,7 @@ class DialogueIntentContinuationTest {
         AgentScopeDialogueRuntime runtime = runtime(client, textGateway("随便说说"));
         DialogueExchange exchange = new DialogueExchange(DialogueSlots.empty(),
                 DialogueIntent.empty().withKind(DialogueIntent.APPROVE)
-                        .withTarget(new com.nxch.agent.runtime.rdmp.ResolvedReference(
+                        .withTarget(new ResolvedReference(
                                 8L, "REQ-20261223-0001", "SCHEDULED", 4, "resolved")), null);
         AgentReply reply = runtime.invoke(request(
                 "上一步已经提交过了", List.of("rdmp_requirement_approve"), exchange), context);

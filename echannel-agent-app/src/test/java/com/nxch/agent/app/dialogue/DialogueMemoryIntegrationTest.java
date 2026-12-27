@@ -1,5 +1,7 @@
 package com.nxch.agent.app.dialogue;
 
+import com.nxch.agent.core.conversation.ConversationHistoryStore;
+import com.nxch.agent.core.guard.DefaultMasker;
 import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.runtime.dialogue.AgentScopeDialogueRuntime;
 import com.nxch.agent.runtime.rdmp.RdmpClient;
@@ -73,8 +75,8 @@ class DialogueMemoryIntegrationTest {
         AgentRuntime runtime = new AgentScopeDialogueRuntime(gateway, registry, store, AgentProperties.defaults());
         ChatController controller = new ChatController(new ChatTurnOrchestrator(runtime, store,
                 AgentProperties.defaults(),
-                Mockito.mock(com.nxch.agent.core.conversation.ConversationHistoryStore.class),
-                new com.nxch.agent.core.guard.DefaultMasker()));
+                Mockito.mock(ConversationHistoryStore.class),
+                new DefaultMasker()));
 
         var turn1 = controller.chat(new ChatRequest("s", "帮我建一条需求",
                 List.of("rdmp_requirement_create"), 8)).data();

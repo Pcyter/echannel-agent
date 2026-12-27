@@ -4,6 +4,7 @@ import com.alibaba.cloud.ai.graph.checkpoint.savers.MemorySaver;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 
@@ -59,7 +60,7 @@ class NodeToolPermissionsTest {
                 .withNodeTools(RequirementApprovalGraph.NODE_PERSIST, Set.of());
         RequirementApprovalGraph graph = new RequirementApprovalGraph(tools,
                 MemorySaver.builder().build(), restrictive);
-        ApprovalWorkflowService service = new ApprovalWorkflowService(graph, java.time.Duration.ofSeconds(30));
+        ApprovalWorkflowService service = new ApprovalWorkflowService(graph, Duration.ofSeconds(30));
 
         service.submit(new ApprovalWorkflowService.SubmitCommand("wf-no-auth", "标题", "描述", "P1", "trace"));
         WorkflowView view = service.decide("wf-no-auth", ApprovalDecision.APPROVE, "", "trace-2");

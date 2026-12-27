@@ -11,6 +11,8 @@ import com.nxch.agent.core.conversation.ConversationSummary;
 import com.nxch.agent.core.conversation.ConversationTitles;
 import com.nxch.agent.core.conversation.ConversationTurn;
 import com.nxch.agent.core.guard.Masker;
+import com.nxch.agent.core.runtime.Action;
+import com.nxch.agent.core.runtime.Clarification;
 import com.nxch.agent.core.runtime.Evidence;
 import com.nxch.agent.core.session.SessionMessage;
 import jakarta.annotation.PostConstruct;
@@ -279,22 +281,22 @@ public class RedisConversationHistoryStore implements ConversationHistoryStore {
     }
 
     private ConversationTurn maskTurn(ConversationTurn turn) {
-        com.nxch.agent.core.conversation.AssistantSnapshot a = turn.assistant();
-        List<com.nxch.agent.core.runtime.Evidence> evidence = a.evidence() == null ? List.of()
+        AssistantSnapshot a = turn.assistant();
+        List<Evidence> evidence = a.evidence() == null ? List.of()
                 : a.evidence().stream()
-                .map(e -> new com.nxch.agent.core.runtime.Evidence(
+                .map(e -> new Evidence(
                         e.source(), e.line(), e.ts(), masked(e.snippet()), e.masked()))
                 .toList();
-        List<com.nxch.agent.core.runtime.Action> actions = a.actions() == null ? List.of()
+        List<Action> actions = a.actions() == null ? List.of()
                 : a.actions().stream()
-                .map(x -> new com.nxch.agent.core.runtime.Action(
+                .map(x -> new Action(
                         masked(x.description()), x.risk(), x.needsApproval()))
                 .toList();
-        com.nxch.agent.core.runtime.Clarification clarification = a.clarification() == null ? null
-                : new com.nxch.agent.core.runtime.Clarification(
+        Clarification clarification = a.clarification() == null ? null
+                : new Clarification(
                         a.clarification().fields(), masked(a.clarification().prompt()));
-        com.nxch.agent.core.conversation.AssistantSnapshot maskedAssistant =
-                new com.nxch.agent.core.conversation.AssistantSnapshot(
+        AssistantSnapshot maskedAssistant =
+                new AssistantSnapshot(
                         masked(a.text()), a.status(), a.confidence(), a.steps(),
                         evidence, actions, clarification, a.degraded(), masked(a.degradeReason()));
         return new ConversationTurn(turn.ts(), masked(turn.user()), maskedAssistant, masked(turn.slots()));

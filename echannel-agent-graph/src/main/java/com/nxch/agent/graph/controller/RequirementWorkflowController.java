@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -95,7 +96,7 @@ public class RequirementWorkflowController {
                     effectiveTrace, workflowId, "UNKNOWN",
                     request.decision() == null ? 0 : request.decision().length());
             return ResponseEntity.badRequest().body(new WorkflowView(workflowId, "INVALID_DECISION",
-                    java.util.List.of(), "", "", "", "审批决策需为 APPROVE、MODIFY 或 REJECT", traceId));
+                    List.of(), "", "", "", "审批决策需为 APPROVE、MODIFY 或 REJECT", traceId));
         }
         WorkflowView view = service.decide(workflowId, decision, request.opinion(), traceId);
         log.info("workflow.decide traceId={} workflowId={} decision={} status={}",

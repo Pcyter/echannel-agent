@@ -31,6 +31,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.slf4j.LoggerFactory;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -79,7 +80,7 @@ class ChatStreamControllerTest {
     }
 
     private static List<Frame> frames(MvcResult result) throws Exception {
-        String body = result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
         List<Frame> frames = new ArrayList<>();
         for (String block : body.split("\n\n")) {
             String event = null;

@@ -10,6 +10,7 @@ import com.nxch.agent.rdmp.service.RequirementService;
 import com.nxch.agent.rdmp.controller.DictController;
 import com.nxch.agent.rdmp.controller.GlobalExceptionHandler;
 import com.nxch.agent.rdmp.controller.RequirementController;
+import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -96,7 +97,7 @@ class RequirementApiContractTest {
                         .content("{\"title\":\"\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(1006))
-                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("标题不能为空")));
+                .andExpect(jsonPath("$.message").value(Matchers.containsString("标题不能为空")));
     }
 
     @Test
@@ -142,7 +143,7 @@ class RequirementApiContractTest {
                 .andExpect(jsonPath("$.data.type.code").value("FUNC"))
                 .andExpect(jsonPath("$.data.type.label").value("功能需求"))
                 .andExpect(jsonPath("$.data.type.color").value("#409EFF"))
-                .andExpect(jsonPath("$.data.priority").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.data.priority").value(Matchers.nullValue()))
                 .andExpect(jsonPath("$.data.status.code").value("DRAFT"))
                 .andExpect(jsonPath("$.data.status.label").value("DRAFT"));
     }

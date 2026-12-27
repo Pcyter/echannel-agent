@@ -1,5 +1,6 @@
 package com.nxch.agent.runtime.dialogue;
 
+import com.nxch.agent.core.a2a.A2aProtocol;
 import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.runtime.rdmp.DialogueExchange;
 import com.nxch.agent.runtime.rdmp.DialogueIntent;
@@ -196,9 +197,9 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
                     request.input(), intent.withKind(currentIntent), recorder, thinking, exchange, pendingTurnEnabled);
         }
         // Graph 委托的只读分析：绕过对话意图路由与追问编排，直接把 ReActAgent 的最终回答作为分析产物
-        if (com.nxch.agent.core.a2a.A2aProtocol.SKILL_REQUIREMENT_ANALYSIS.equals(
+        if (A2aProtocol.SKILL_REQUIREMENT_ANALYSIS.equals(
                 String.valueOf(request.variables().getOrDefault(
-                        com.nxch.agent.core.a2a.A2aProtocol.PARAM_ANALYSIS_MODE, "")))) {
+                        A2aProtocol.PARAM_ANALYSIS_MODE, "")))) {
             if (recorder.anyDenied()) {
                 return degradeWithUserText(taskId, "ToolNotAllowed / 授权", usageOf(adapter), thinking);
             }

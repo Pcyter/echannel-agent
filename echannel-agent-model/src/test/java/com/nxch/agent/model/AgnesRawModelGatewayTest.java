@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.stream.Collectors;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -36,7 +37,7 @@ class AgnesRawModelGatewayTest {
             capturedPath.set(exchange.getRequestURI().getPath());
             capturedHeaders.set(exchange.getRequestHeaders().entrySet().stream()
                     .filter(e -> !e.getValue().isEmpty())
-                    .collect(java.util.stream.Collectors.toMap(
+                    .collect(Collectors.toMap(
                             Map.Entry::getKey, e -> String.join(",", e.getValue()))));
             try (InputStream in = exchange.getRequestBody()) {
                 capturedBody.set(new String(in.readAllBytes(), StandardCharsets.UTF_8));

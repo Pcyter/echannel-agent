@@ -2,10 +2,19 @@ package com.nxch.agent.rdmp;
 
 import com.nxch.agent.rdmp.service.BizException;
 import com.nxch.agent.rdmp.controller.GlobalExceptionHandler;
+import com.nxch.agent.rdmp.trace.TraceContext;
+import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpMethod;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -27,10 +36,10 @@ class ErrorMappingTest {
     }
 
     /** 仅抛业务异常的探针控制器。 */
-    @org.springframework.web.bind.annotation.RestController
+    @RestController
     static class ThrowingController {
-        @org.springframework.web.bind.annotation.GetMapping("/boom/{code}")
-        public String boom(@org.springframework.web.bind.annotation.PathVariable int code) {
+        @GetMapping("/boom/{code}")
+        public String boom(@PathVariable int code) {
             throw new BizException(code, "业务错误");
         }
     }
@@ -57,8 +66,8 @@ class ErrorMappingTest {
         // standalone MockMvc 抛旧类型 NoHandlerFoundException（真机为 NoResourceFoundException，
         // 已由 e2e 验证 404+1001），此处直接断言 handler 方法语义
         var resp = new GlobalExceptionHandler()
-                .handleNotFound(new org.springframework.web.servlet.resource.NoResourceFoundException(
-                        org.springframework.http.HttpMethod.GET, "/no/such/path", null));
+                .handleNotFound(new NoResourceFoundException(
+                        HttpMethod.GET, "/no/such/path", null));
         assertThat(resp.getStatusCode().value()).isEqualTo(404);
         assertThat(resp.getBody().code()).isEqualTo(1001);
     }
@@ -68,13 +77,13 @@ class ErrorMappingTest {
         // 例外说明（add-gateway-observability）：测试需要 ch.qos.logback.classic.Logger 具体类型才能挂
         // ListAppender，@Slf4j 生成的 SLF4J 门面引用无法 addAppender，故此处保留 LoggerFactory。
         ch.qos.logback.classic.Logger handlerLogger =
-                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(GlobalExceptionHandler.class);
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(GlobalExceptionHandler.class);
         ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
                 new ch.qos.logback.core.read.ListAppender<>();
         appender.start();
         handlerLogger.addAppender(appender);
         try {
-            com.nxch.agent.rdmp.trace.TraceContext.set("t-err", "rxw");
+            TraceContext.set("t-err", "rxw");
             mvc.perform(get("/boom/1008"))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value(1008));
@@ -89,7 +98,7 @@ class ErrorMappingTest {
         } finally {
             handlerLogger.detachAppender(appender);
             appender.stop();
-            com.nxch.agent.rdmp.trace.TraceContext.clear();
+            TraceContext.clear();
         }
     }
 
@@ -100,7 +109,7 @@ class ErrorMappingTest {
             mvc.perform(get("/boom/not-a-number"))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value(1006))
-                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("参数格式不正确")));
+                    .andExpect(jsonPath("$.message").value(Matchers.containsString("参数格式不正确")));
         }
     }
 
@@ -109,7 +118,7 @@ class ErrorMappingTest {
         // 对应 rdmp-requirement-management「未预期异常的响应文案固定」与 P4-3
         var resp = new GlobalExceptionHandler()
                 .handleUnexpected(new IllegalStateException("db down"),
-                        new org.springframework.mock.web.MockHttpServletRequest());
+                        new MockHttpServletRequest());
 
         assertThat(resp.getStatusCode().value()).isEqualTo(500);
         assertThat(resp.getBody().code()).isEqualTo(500);

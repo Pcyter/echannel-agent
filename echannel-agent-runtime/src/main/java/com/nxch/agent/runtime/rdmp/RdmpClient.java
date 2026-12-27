@@ -15,8 +15,10 @@ import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
+import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
@@ -67,7 +69,7 @@ public class RdmpClient {
         } catch (HttpStatusCodeException e) {
             throw new ToolException(tool, "RDMP code=" + errorCode(e)
                     + " " + nullToEmpty(errorMessage(e)) + " traceId=" + nullToEmpty(errorTraceId(e)));
-        } catch (org.springframework.web.client.ResourceAccessException e) {
+        } catch (ResourceAccessException e) {
             // D-07：连接不可达/上游故障不得与「需求不存在」混淆——文案必须带「需求平台」，
             // UserFacingText.classify 据此命中「平台暂时不可用」分支而非「数据不存在」。
             throw new RdmpUnavailableException(tool, "需求平台暂时不可用（" + tool + "）：" + e.getMessage(), e);
@@ -164,11 +166,11 @@ public class RdmpClient {
         return call(TOOL_QUERY, () -> rest.get()
                 .uri(uri -> {
                     uri.path("/api/v1/requirements")
-                            .queryParamIfPresent("status", java.util.Optional.ofNullable(status))
-                            .queryParamIfPresent("priority", java.util.Optional.ofNullable(priority))
-                            .queryParamIfPresent("type", java.util.Optional.ofNullable(type))
-                            .queryParamIfPresent("keyword", java.util.Optional.ofNullable(keyword))
-                            .queryParamIfPresent("reqCode", java.util.Optional.ofNullable(reqCode));
+                            .queryParamIfPresent("status", Optional.ofNullable(status))
+                            .queryParamIfPresent("priority", Optional.ofNullable(priority))
+                            .queryParamIfPresent("type", Optional.ofNullable(type))
+                            .queryParamIfPresent("keyword", Optional.ofNullable(keyword))
+                            .queryParamIfPresent("reqCode", Optional.ofNullable(reqCode));
                     return uri.queryParam("page", p)
                             .queryParam("size", s)
                             .build();

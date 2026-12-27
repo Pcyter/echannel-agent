@@ -54,7 +54,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     static final String REJECTED_MESSAGE = "请求过于频繁，请稍后再试";
     /** 限流规则名，写入拒绝日志的 rule= 字段（对应 application.yml 的 gateway.rate-limit 一节）。 */
     static final String RULE = "rate-limit";
-    private static final java.util.List<String> LIMITED_PREFIXES = java.util.List.of(
+    private static final List<String> LIMITED_PREFIXES = List.of(
             "/api/agent/", "/api/graph/", "/api/runtime/");
     private static final long FLUSH_INTERVAL_SECONDS = 1L;
 

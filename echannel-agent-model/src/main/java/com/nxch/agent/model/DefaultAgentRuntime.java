@@ -1,5 +1,6 @@
 package com.nxch.agent.model;
 
+import com.nxch.agent.core.guard.DenialReason;
 import com.nxch.agent.core.guard.TraceContext;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
@@ -46,8 +47,8 @@ public class DefaultAgentRuntime implements AgentRuntime {
             return new AgentReply(taskId, response.content(), List.of(), Confidence.MEDIUM,
                     List.of(), usage, response.degraded(), response.degradeReason());
         } catch (ModelAccessDeniedException e) {
-            com.nxch.agent.core.guard.DenialReason kind =
-                    com.nxch.agent.core.guard.DenialReason.of(e.getMessage());
+            DenialReason kind =
+                    DenialReason.of(e.getMessage());
             String userText = switch (kind) {
                 case OVERSIZED -> "输入内容超过单次上限，未能完整发出。请精简或拆分为更短的内容后重试。";
                 case SENSITIVE -> "输入中包含疑似密钥或敏感凭据，为保护数据安全已在出网前拦截。请删除相关内容后重试。";

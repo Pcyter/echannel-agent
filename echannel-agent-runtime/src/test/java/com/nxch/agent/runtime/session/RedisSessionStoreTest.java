@@ -11,6 +11,7 @@ import org.springframework.data.redis.core.ValueOperations;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.stream.IntStream;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -60,7 +61,7 @@ class RedisSessionStoreTest {
         Mockito.when(redis.opsForValue()).thenReturn(ops);
         RedisSessionStore store = new RedisSessionStore(redis, 120);
 
-        List<SessionMessage> messages = java.util.stream.IntStream.range(0, 40)
+        List<SessionMessage> messages = IntStream.range(0, 40)
                 .mapToObj(i -> SessionMessage.of("user", "x".repeat(4096)))
                 .toList();
         SessionData data = new SessionData("s3", messages,

@@ -11,11 +11,14 @@ import com.nxch.agent.graph.workflow.RequirementWorkflowState;
 import com.nxch.agent.graph.workflow.RequirementWorkflowTools;
 import com.nxch.agent.graph.workflow.WorkflowView;
 import com.alibaba.cloud.ai.graph.checkpoint.savers.MemorySaver;
+import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
+import org.springframework.web.server.ResponseStatusException;
+import java.time.Duration;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -56,7 +59,7 @@ class RequirementWorkflowControllerTest {
     private RequirementWorkflowController controller(StubTools tools) throws Exception {
         RequirementApprovalGraph graph = new RequirementApprovalGraph(tools, MemorySaver.builder().build());
         return new RequirementWorkflowController(
-                new ApprovalWorkflowService(graph, java.time.Duration.ofSeconds(30)));
+                new ApprovalWorkflowService(graph, Duration.ofSeconds(30)));
     }
 
     @Test
@@ -109,12 +112,12 @@ class RequirementWorkflowControllerTest {
         StubTools tools = new StubTools();
         RequirementWorkflowController controller = controller(tools);
 
-        org.springframework.web.server.ResponseStatusException error = org.assertj.core.api.Assertions
+        ResponseStatusException error = Assertions
                 .catchThrowableOfType(() -> controller.submit(
                         new RequirementWorkflowController.SubmitRequest("wf-http-existing-2", null, null, "P2",
                                 "existing", " ", null),
                         "trace-existing-2", "u-1"),
-                        org.springframework.web.server.ResponseStatusException.class);
+                        ResponseStatusException.class);
 
         assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(error.getReason()).contains("requirementId").contains("reqCode");
@@ -126,11 +129,11 @@ class RequirementWorkflowControllerTest {
         StubTools tools = new StubTools();
         RequirementWorkflowController controller = controller(tools);
 
-        org.springframework.web.server.ResponseStatusException error = org.assertj.core.api.Assertions
+        ResponseStatusException error = Assertions
                 .catchThrowableOfType(() -> controller.submit(
                         new RequirementWorkflowController.SubmitRequest("wf-http-new-2", " ", "描述", "P1"),
                         null, "u-1"),
-                        org.springframework.web.server.ResponseStatusException.class);
+                        ResponseStatusException.class);
 
         assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(error.getReason()).isEqualTo("需求标题不能为空");

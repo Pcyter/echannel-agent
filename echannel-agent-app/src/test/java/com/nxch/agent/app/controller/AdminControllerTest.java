@@ -15,6 +15,7 @@ import com.nxch.agent.core.tool.AgentTool;
 import com.nxch.agent.core.tool.Permission;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolRegistry;
+import org.hamcrest.Matchers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -160,8 +161,8 @@ class AdminControllerTest {
                 .andExpect(jsonPath("$.data[0].requester").value("rxw"))
                 .andExpect(jsonPath("$.data[0].createdAt").exists())
                 .andExpect(jsonPath("$.data[0].expireAt").exists())
-                .andExpect(jsonPath("$.data[0].decidedAt").value(org.hamcrest.Matchers.nullValue()))
-                .andExpect(jsonPath("$.data[0].decidedBy").value(org.hamcrest.Matchers.nullValue()));
+                .andExpect(jsonPath("$.data[0].decidedAt").value(Matchers.nullValue()))
+                .andExpect(jsonPath("$.data[0].decidedBy").value(Matchers.nullValue()));
     }
 
     @Test

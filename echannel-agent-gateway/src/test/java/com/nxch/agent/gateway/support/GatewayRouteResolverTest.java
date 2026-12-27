@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import com.nxch.agent.gateway.support.GatewayRouteResolver.RouteMatch;
+import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -83,7 +84,7 @@ class GatewayRouteResolverTest {
     private static RouteProperties route(String id, String uri, String predicate, Map<String, String> args) {
         RouteProperties route = new RouteProperties();
         route.setId(id);
-        route.setUri(java.net.URI.create(uri));
+        route.setUri(URI.create(uri));
         PredicateProperties path = new PredicateProperties();
         path.setName(predicate);
         path.setArgs(new LinkedHashMap<>(args));

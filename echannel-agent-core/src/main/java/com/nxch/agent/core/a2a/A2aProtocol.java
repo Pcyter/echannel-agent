@@ -1,5 +1,7 @@
 package com.nxch.agent.core.a2a;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -125,7 +127,7 @@ public final class A2aProtocol {
         if (analysis == null) {
             return Map.of();
         }
-        Map<String, Object> data = new java.util.LinkedHashMap<>();
+        Map<String, Object> data = new LinkedHashMap<>();
         data.put("status", safe(analysis.status()));
         data.put("summary", safe(analysis.summary()));
         data.put("risks", List.copyOf(analysis.risks()));
@@ -172,7 +174,7 @@ public final class A2aProtocol {
         if (!(value instanceof List<?> items)) {
             return List.of();
         }
-        List<String> result = new java.util.ArrayList<>();
+        List<String> result = new ArrayList<>();
         for (Object item : items) {
             if (item != null) {
                 result.add(String.valueOf(item));

@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -187,7 +188,7 @@ public class A2aGraphEndpoint {
         if (allowedTools == null || allowedTools.isBlank()) {
             return false;
         }
-        return java.util.Arrays.stream(allowedTools.split(","))
+        return Arrays.stream(allowedTools.split(","))
                 .map(String::trim)
                 .anyMatch("rdmp_requirement_persist"::equals);
     }

@@ -2,12 +2,15 @@ package com.nxch.agent.graph.workflow;
 
 import com.alibaba.cloud.ai.graph.checkpoint.savers.MemorySaver;
 import com.alibaba.cloud.ai.graph.checkpoint.savers.file.FileSystemSaver;
+import com.alibaba.cloud.ai.graph.checkpoint.BaseCheckpointSaver;
 import com.alibaba.cloud.ai.graph.exception.GraphStateException;
+import com.nxch.agent.core.a2a.A2aProtocol.RequirementAnalysis;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -86,10 +89,10 @@ class RequirementApprovalGraphTest {
     }
 
     private ApprovalWorkflowService service(RequirementWorkflowTools tools,
-                                            com.alibaba.cloud.ai.graph.checkpoint.BaseCheckpointSaver saver)
+                                            BaseCheckpointSaver saver)
             throws GraphStateException {
         return new ApprovalWorkflowService(
-                new RequirementApprovalGraph(tools, saver), java.time.Duration.ofSeconds(30));
+                new RequirementApprovalGraph(tools, saver), Duration.ofSeconds(30));
     }
 
     private ApprovalWorkflowService memoryService(RequirementWorkflowTools tools)
@@ -175,7 +178,7 @@ class RequirementApprovalGraphTest {
             calls[0]++;
             assertThat(command.title()).contains("REQ-20261223-0001");
             assertThat(command.description()).contains("REVIEWING");
-            return new com.nxch.agent.core.a2a.A2aProtocol.RequirementAnalysis(
+            return new RequirementAnalysis(
                     "COMPLETED", "既有需求范围与验收口径需确认", List.of("验收口径缺失"),
                     List.of("补充验收标准"), "a2a-analyze-wf-exist-delegate");
         };
@@ -469,11 +472,11 @@ class RequirementApprovalGraphTest {
 
     private ApprovalWorkflowService delegatedService(
             RequirementWorkflowTools tools,
-            com.alibaba.cloud.ai.graph.checkpoint.BaseCheckpointSaver saver,
+            BaseCheckpointSaver saver,
             RequirementAnalysisDelegator delegator) throws GraphStateException {
         return new ApprovalWorkflowService(
                 new RequirementApprovalGraph(tools, saver, NodeToolPermissions.defaults(), delegator),
-                java.time.Duration.ofSeconds(30));
+                Duration.ofSeconds(30));
     }
 
     @Test
@@ -485,7 +488,7 @@ class RequirementApprovalGraphTest {
             calls[0]++;
             assertThat(command.workflowId()).isEqualTo("wf-delegate");
             assertThat(command.userId()).isEqualTo("user-1");
-            return new com.nxch.agent.core.a2a.A2aProtocol.RequirementAnalysis(
+            return new RequirementAnalysis(
                     "COMPLETED", "渠道酬金对账建议补充对账周期", List.of("口径不齐"),
                     List.of("明确字段"), "a2a-analyze-wf-delegate");
         };
@@ -519,7 +522,7 @@ class RequirementApprovalGraphTest {
         };
         RequirementApprovalGraph graph = new RequirementApprovalGraph(
                 tools, MemorySaver.builder().build(), NodeToolPermissions.defaults(), delegator);
-        ApprovalWorkflowService service = new ApprovalWorkflowService(graph, java.time.Duration.ofSeconds(30));
+        ApprovalWorkflowService service = new ApprovalWorkflowService(graph, Duration.ofSeconds(30));
 
         WorkflowView view = service.submit(new ApprovalWorkflowService.SubmitCommand(
                 "wf-fail", "标题", "描述", "P1", "trace-1"));
@@ -549,7 +552,7 @@ class RequirementApprovalGraphTest {
                 throw new A2aDelegationException("需求分析能力暂不可用，请稍后重试",
                         "a2a-analyze-wf-recover");
             }
-            return new com.nxch.agent.core.a2a.A2aProtocol.RequirementAnalysis(
+            return new RequirementAnalysis(
                     "COMPLETED", "重试后分析完成", List.of(), List.of(), "a2a-analyze-wf-recover");
         };
         ApprovalWorkflowService service = delegatedService(

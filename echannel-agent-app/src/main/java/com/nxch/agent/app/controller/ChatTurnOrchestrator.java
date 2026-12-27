@@ -26,6 +26,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -33,6 +34,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 
 /**
@@ -52,7 +54,7 @@ public class ChatTurnOrchestrator {
     private final Masker masker;
     private final ConcurrentHashMap<String, CachedTurn> completed = new ConcurrentHashMap<>();
     /** 同任务号并发串行化（IDEM-01/G-11）：非 leader 请求等待 leader 完成并复用其结果，不各自执行写。 */
-    private final ConcurrentHashMap<String, java.util.concurrent.locks.ReentrantLock> idemLocks = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ReentrantLock> idemLocks = new ConcurrentHashMap<>();
 
     /** 一轮已准备好的上下文；idempotencyKey 为 null 表示本次不做幂等复用。 */
     public record PreparedTurn(
@@ -147,8 +149,7 @@ public class ChatTurnOrchestrator {
             return finish(turn, agentRuntime.invoke(turn.agentRequest(), turn.context()));
         }
         // 同任务号并发（G-11）：leader 执行写并写幂等缓存，非 leader 串行等待后复用结果，不产生双写。
-        java.util.concurrent.locks.ReentrantLock lock =
-                idemLocks.computeIfAbsent(turn.idempotencyKey(), k -> new java.util.concurrent.locks.ReentrantLock());
+        ReentrantLock lock = idemLocks.computeIfAbsent(turn.idempotencyKey(), k -> new ReentrantLock());
         lock.lock();
         try {
             ChatResponse hit = cached(turn);
@@ -243,7 +244,7 @@ public class ChatTurnOrchestrator {
         List<SessionMessage> messages = data.messages().stream()
                 .map(m -> new SessionMessage(m.role(), masked(m.content()), m.ts()))
                 .toList();
-        Map<String, String> attributes = new java.util.LinkedHashMap<>();
+        Map<String, String> attributes = new LinkedHashMap<>();
         data.attributes().forEach((k, v) -> attributes.put(k, masked(v)));
         return new SessionData(data.sessionId(), messages, attributes, data.createdAt(), data.updatedAt());
     }

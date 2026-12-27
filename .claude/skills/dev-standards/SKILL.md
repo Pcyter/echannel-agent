@@ -3,16 +3,18 @@ name: dev-standards
 description: echannel-agent 团队开发规约 v1.0。以《阿里巴巴 Java 开发手册》为基线，叠加本项目 AI 工程铁律（模块依赖、守门、工具授权、traceId、信封、数据层、配置、前端与验收）。写代码、改代码、代码评审、code review、CR、生成 tasks 时读取。适用模块：echannel-agent-core/model/tools/app/runtime/graph/rdmp/gateway/config 与 echannel-agent-web。
 license: MIT
 metadata:
-  version: "1.0.7"
+  version: "1.0.8"
   effective: "2026-12-27"
   owner: "架构组"
 ---
 
-# echannel-agent 开发规约 v1.0.7
+# echannel-agent 开发规约 v1.0.8
 
-**版本**：v1.0.7 | **生效日期**：2026-12-27 | **维护人**：架构组
+**版本**：v1.0.8 | **生效日期**：2026-12-27 | **维护人**：架构组
 
 **变更日志**
+
+- v1.0.8 (2026-12-27)：A1 段新增 `A1-4`（源码引用类型只用简单类名，全限定名只允许出现在 `import`/`package`、`{@link}` 与字符串/配置文本中；已 import 又写全限定同样判违反；嵌套类型按 `import 外层类.内层类` 导入；唯一例外是同文件同名冲突时对非主体一方保留全限定名并登记，现登记 `AuthorizingAgentTool` 的 1 处）。触发原因：全仓 import 以外有 117 处全限定名（主代码 40、测试 77，含 3 处注解上的全限定名），其中 10 处所在文件本就 import 了同一类型，属懒于补 import 的写法；调用点带包路径、按简单名检索与重构会漏、包路径一变要改多处，而真正非写不可的同名冲突只有 1 处。来源变更：`openspec/changes/ban-fully-qualified-class-names`（已归档 `openspec/changes/archive/2026-12-27-ban-fully-qualified-class-names`）。
 
 - v1.0.7 (2026-12-27)：A2 段新增 `A2-6`（构造器注入统一由 Lombok `@RequiredArgsConstructor` 生成；多构造器场景只保留一个容器注入构造器并显式 `@Autowired`；构造器内禁 `new` 协作者或默认实现；`@Value` 标量、构造期归一化/建客户端/图装配、`super(...)` 与枚举/委派型构造器留例外并注明原因；生成构造器的参数顺序即 final 字段声明顺序）。触发原因：36 个类手写依赖构造器、4 处构造器内 `new` 默认实现（`DefaultMasker`、`ChatTurnOrchestrator`、`ToolRunRecorder`），同一项目里"谁来注入"没有统一判定标准，评审只能逐个人为判断。来源变更：`openspec/changes/adopt-required-args-constructor`。
 
@@ -66,6 +68,7 @@ metadata:
 - 【强制】A1-1 类 `UpperCamelCase`、方法/变量 `lowerCamelCase`、常量 `UPPER_SNAKE`、包全小写；禁 `a`、`b`、`temp1` 这类缩写，望文知义优先于简短。
 - 【强制】A1-2 禁魔法值：出现在代码里的固定值必须提为常量或枚举（状态、动作、错误码、字典编码尤其如此）。
 - 【推荐】A1-3 后缀固定：`Controller`/`Service`/`Mapper`/`Entity`/`Dtos`(record 集合)/`Exception`；新增文件放进对应 layer 包（`controller`/`service`/`entity`/`mapper`/`config`），不新建"杂项"包。
+- 【强制】A1-4 源码引用类型只用简单类名：全限定名只允许出现在 `import`/`package` 语句、Javadoc `{@link}` 与字符串/配置文本中（`@ConditionalOnClass(name = "...")`、`Class.forName("...")`、断言消息、日志模板、JSON/XML）。字段与泛型参数、局部变量、`new`、`catch`、方法签名、`implements`/`extends` 一律写 import 后的简单名；文件已 import 同一类型却仍写包路径（如 `java.util.concurrent.locks.ReentrantLock`）判违反。嵌套类型按 `import 外层类全名.内层类型名` 导入后用内层简单名。唯一例外是同文件同名冲突：只对非主体一方保留全限定名，并在该行行尾注释冲突对象、登记到本条例外清单；例外不得扩散到同文件其它类型，MUST NOT 用 `Class.forName` 或字符串类名替代 import。**本条约定的例外清单**：`echannel-agent-runtime` 的 `AuthorizingAgentTool`（`implements io.agentscope.core.tool.AgentTool`，与本项目 `com.nxch.agent.core.tool.AgentTool` 同名），仅此 1 处，文件其余位置均用简单名。
 
 ### A2 POJO 与取值
 

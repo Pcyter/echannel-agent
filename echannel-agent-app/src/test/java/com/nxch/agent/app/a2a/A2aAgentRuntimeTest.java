@@ -4,6 +4,7 @@ import com.nxch.agent.core.a2a.A2aClient;
 import com.nxch.agent.core.a2a.A2aProtocol;
 import com.nxch.agent.core.a2a.A2aProtocol.A2aTask;
 import com.nxch.agent.core.a2a.A2aProtocol.JsonRpcResponse;
+import com.nxch.agent.core.a2a.A2aTransportException;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
 import com.nxch.agent.core.runtime.TurnStatus;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -30,7 +32,7 @@ class A2aAgentRuntimeTest {
     @DisplayName("A2A 成功响应映射为 AgentReply 并透传身份与授权上下文")
     void mapsA2aTaskToAgentReply() {
         A2aClient client = Mockito.mock(A2aClient.class);
-        A2aTask task = A2aTask.of("task-1", "session-1", "completed", "已收到：你好", java.util.Map.of());
+        A2aTask task = A2aTask.of("task-1", "session-1", "completed", "已收到：你好", Map.of());
         Mockito.when(client.sendMessage(eq("你好"), any(), any()))
                 .thenReturn(JsonRpcResponse.ok("req-1", task));
 
@@ -47,7 +49,7 @@ class A2aAgentRuntimeTest {
     void transportFailureDegradesHonestly() {
         A2aClient client = Mockito.mock(A2aClient.class);
         Mockito.when(client.sendMessage(eq("你好"), any(), any()))
-                .thenThrow(new com.nxch.agent.core.a2a.A2aTransportException("connection refused"));
+                .thenThrow(new A2aTransportException("connection refused"));
 
         A2aAgentRuntime runtime = new A2aAgentRuntime(client);
         AgentReply reply = runtime.invoke(AgentRequest.of("session-1", "你好"), context);

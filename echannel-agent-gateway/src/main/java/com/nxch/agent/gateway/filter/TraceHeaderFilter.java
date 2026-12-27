@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.List;
 import java.util.UUID;
 import org.slf4j.MDC;
 import org.springframework.core.Ordered;
@@ -75,7 +76,7 @@ public class TraceHeaderFilter extends OncePerRequestFilter {
         @Override
         public Enumeration<String> getHeaderNames() {
             Enumeration<String> names = super.getHeaderNames();
-            java.util.List<String> list = Collections.list(names);
+            List<String> list = Collections.list(names);
             if (!list.contains(headerName)) {
                 list.add(headerName);
             }

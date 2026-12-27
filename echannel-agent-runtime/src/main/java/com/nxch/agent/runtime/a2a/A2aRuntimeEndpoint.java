@@ -14,6 +14,7 @@ import com.nxch.agent.core.runtime.AgentRequest;
 import com.nxch.agent.core.runtime.AgentRuntime;
 import com.nxch.agent.core.runtime.TurnStatus;
 import com.nxch.agent.core.tool.ToolContext;
+import com.nxch.agent.runtime.dialogue.UserFacingText;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -153,7 +155,7 @@ public class A2aRuntimeEndpoint {
         List<String> allowed = delegation || allowedTools == null || allowedTools.isBlank()
                 ? List.of()
                 : List.of(allowedTools.split(",")).stream().map(String::trim).filter(s -> !s.isEmpty()).toList();
-        Map<String, Object> variables = new java.util.LinkedHashMap<>();
+        Map<String, Object> variables = new LinkedHashMap<>();
         variables.put("traceId", traceId);
         variables.put("taskId", resolvedTaskId);
         if (delegation) {
@@ -176,11 +178,11 @@ public class A2aRuntimeEndpoint {
         if (reply.degraded() && (output.isBlank() || !"completed".equals(state))) {
             output = "问答服务暂不可用，请稍后重试";
         }
-        Map<String, Object> metadata = new java.util.LinkedHashMap<>(A2aTaskStore.currentMetadata());
+        Map<String, Object> metadata = new LinkedHashMap<>(A2aTaskStore.currentMetadata());
         if (delegation) {
             RequirementAnalysisParser.Parsed parsed = reply.degraded()
                     ? new RequirementAnalysisParser.Parsed(
-                            com.nxch.agent.runtime.dialogue.UserFacingText.reason(
+                            UserFacingText.reason(
                                     reply.degradeReason(), traceId), List.of(), List.of())
                     : RequirementAnalysisParser.parse(output);
             String analysisStatus = switch (state) {

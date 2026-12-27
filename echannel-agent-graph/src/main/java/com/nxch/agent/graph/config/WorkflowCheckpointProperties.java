@@ -2,6 +2,8 @@ package com.nxch.agent.graph.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.util.Locale;
+
 /**
  * 流程检查点（checkpoint）存储配置。
  *
@@ -12,7 +14,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record WorkflowCheckpointProperties(String type, String folder) {
 
     public WorkflowCheckpointProperties {
-        type = (type == null || type.isBlank()) ? "file" : type.trim().toLowerCase(java.util.Locale.ROOT);
+        type = (type == null || type.isBlank()) ? "file" : type.trim().toLowerCase(Locale.ROOT);
         folder = (folder == null || folder.isBlank())
                 ? "./data/graph-checkpoints"
                 : folder.trim();

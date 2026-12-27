@@ -13,6 +13,7 @@ import com.nxch.agent.graph.workflow.RequirementAnalysisDelegator.AnalysisComman
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -59,8 +60,8 @@ class A2aRequirementAnalysisDelegatorTest {
     @Test
     @DisplayName("委托成功：空写授权、确定性任务标识与结构化产物")
     void delegatesWithReadOnlyContext() {
-        List<Map<String, Object>> captured = new java.util.ArrayList<>();
-        List<A2aClient.A2aCallContext> contexts = new java.util.ArrayList<>();
+        List<Map<String, Object>> captured = new ArrayList<>();
+        List<A2aClient.A2aCallContext> contexts = new ArrayList<>();
         A2aClient client = new A2aClient() {
             @Override
             public AgentCard discover() {

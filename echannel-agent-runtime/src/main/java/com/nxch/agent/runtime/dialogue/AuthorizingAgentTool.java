@@ -26,7 +26,7 @@ import java.util.Set;
  * <p>另外两件事：把每次调用（成功/失败/被拒）记进 {@link ToolRunRecorder}，供文案层使用；
  * 对已经成功执行过的同一「工具+入参」直接返回首次结果，防止 agent 循环里重复写入。</p>
  */
-public class AuthorizingAgentTool implements io.agentscope.core.tool.AgentTool {
+public class AuthorizingAgentTool implements io.agentscope.core.tool.AgentTool { // 与本项目 com.nxch.agent.core.tool.AgentTool 同名，Java 无 import 别名（规约 A1-4 例外）
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 

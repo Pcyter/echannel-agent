@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -37,7 +38,7 @@ class RequirementCreateToolTest {
         Mockito.when(client.page(any(), any(), any(), anyString(), any(), Mockito.anyInt(), Mockito.anyInt()))
                 .thenReturn(new PageResult<>(1L, 1, 20,
                         List.of(view(42L, "REQ-20260101-0001", "登录失败重试", "DRAFT",
-                                java.time.LocalDateTime.now().toString()))));
+                                LocalDateTime.now().toString()))));
 
         ToolResult result = tool.invoke(new RequirementCreateTool.Input(
                 "登录失败重试", null, null, null, null, null, null), ctx);
@@ -91,7 +92,7 @@ class RequirementCreateToolTest {
 
     @Test
     void recentSameSessionTitleIsDeduplicated() {
-        String recent = java.time.LocalDateTime.now().minusMinutes(1).toString();
+        String recent = LocalDateTime.now().minusMinutes(1).toString();
         Mockito.when(client.page(any(), any(), any(), anyString(), any(), Mockito.anyInt(), Mockito.anyInt()))
                 .thenReturn(new PageResult<>(1L, 1, 20,
                         List.of(view(42L, "REQ-20260101-0001", "登录失败重试", "DRAFT", recent))));
@@ -106,7 +107,7 @@ class RequirementCreateToolTest {
 
     @Test
     void secondCreateInSameSessionReusesFirstResult() {
-        String recent = java.time.LocalDateTime.now().toString();
+        String recent = LocalDateTime.now().toString();
         Mockito.when(client.page(any(), any(), any(), anyString(), any(), Mockito.anyInt(), Mockito.anyInt()))
                 .thenReturn(new PageResult<>(0L, 1, 20, List.of()));
         Mockito.when(client.create(any(CreateRequirementRequest.class), anyString()))

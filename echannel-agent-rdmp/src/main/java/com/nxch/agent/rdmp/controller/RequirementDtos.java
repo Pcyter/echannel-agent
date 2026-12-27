@@ -1,11 +1,13 @@
 package com.nxch.agent.rdmp.controller;
 
+import com.nxch.agent.rdmp.entity.ReqRequirement;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 需求接口 DTO（U05 起）。reporter 不收请求体（BR-08：取 X-User-Id）。
@@ -58,7 +60,7 @@ public final class RequirementDtos {
             Integer version) {
     }
 
-    public record PageResult<T>(long total, int page, int size, java.util.List<T> records) {
+    public record PageResult<T>(long total, int page, int size, List<T> records) {
     }
 
     /** B04：code + 字典 label/color（停用/缺失回退 code，BR-14）。 */
@@ -89,7 +91,7 @@ public final class RequirementDtos {
             LocalDateTime createdAt,
             LocalDateTime updatedAt) {
 
-        public static RequirementView from(com.nxch.agent.rdmp.entity.ReqRequirement r) {
+        public static RequirementView from(ReqRequirement r) {
             return new RequirementView(r.getId(), r.getReqCode(), r.getTitle(),
                     r.getDescription(), r.getType(), r.getPriority(), r.getStatus(),
                     r.getOwner(), r.getReporter(), r.getReviewer(), r.getExpectDate(), r.getAcceptDate(),
