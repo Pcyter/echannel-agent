@@ -225,6 +225,8 @@ flowchart TB
 - **产物与降级**：runtime 要求模型按「摘要 / 风险点 / 建议」三行小标题输出，`RequirementAnalysisParser` 解析成 `status`/`summary`/`risks`/`suggestions`/`taskId`（结构不可识别时只给摘要，不猜风险与建议）；Graph 侧写入 `ANALYSIS`（委托结论 + 本地历史需求补充）、`ANALYSIS_SUMMARY`、`DELEGATED_TASK_ID`，`approvalOpinion` 基于中文摘要生成。不可达/版本不匹配/超时/产物非法均进入可读 `FAILED` 并保留检查点与任务标识，不生成审批意见、不写 RDMP；写工具被守门拒绝时被调侧返回 A2A `auth-required` 态与 `AUTHORIZATION_REQUIRED` 结论，调用方提示「需要写操作授权」，与「信息不足」（`input-required`）分开报。`agent.a2a.delegate-enabled=false` 回退 `LocalRequirementWorkflowTools` 本地只读查询；`agent.a2a.runtime-url` 默认 `http://localhost:8082`，`agent.a2a.delegate-timeout-ms` 默认 `15000`。
 - rdmp MCP 工具面：`rdmp_requirement_search`（只读）、`rdmp_requirement_write_opinion`（写）、`rdmp_requirement_persist`（写，事务+幂等）。`McpToolAuthorization` 校验 `X-User-Id`/`X-Trace-Id` 必填与写工具 `X-Allowed-Tools` 显式授权；Graph 侧 `NodeToolPermissions` 最小化绑定，双侧默认拒绝。
 - REST：`POST /api/v1/workflows/requirements`、`GET /api/v1/workflows/requirements/{workflowId}`、`POST /api/v1/workflows/requirements/{workflowId}/decision`（经网关加 `/api/graph` 前缀）。
+- **既有需求评审的对外入口**：同一条 REST 提交接口以 `mode=existing` + `requirementId`/`reqCode` 进入评审链路（`ReviewTarget`），标题与描述可空；未声明 `mode` 时保持新建语义、标题与描述必填（缺失返回 400，`mode=existing` 但缺目标标识同样 400）。A2A 侧在 `SendMessage` 的 `submit` 分支接受同名 `mode`/`requirementId`/`reqCode` 参数，缺目标返回 `-32602`，任务 `metadata` 回带 `reviewMode`/`targetRequirementId`/`targetReqCode`，便于调用方核对命中的是哪条既有需求。
+- **当前边界**：Graph 侧的 `RequirementWorkflowTools` 仍只有 `LocalRequirementWorkflowTools`（进程内实现，预检恒返回 `REVIEWING`、流转只在内存），因此两条链路在五进程演示中都**不会真正读写 RDMP**；真实数据面待 rdmp 受控 MCP 工具面接入后按配置替换默认 Bean（不可依赖 `@ConditionalOnMissingBean`）。
 
 ### 9.3 A2A 1.0 / AG-UI 协议
 

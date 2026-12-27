@@ -37,3 +37,9 @@
 - [x] 6.4 既有需求评审补委托分支：`review_precheck` 授予 `a2a_requirement_analysis`（不含流转/写工具），预检通过后与新建链路同口径委托，结论拼中文摘要并驱动审批意见；委托失败走 `FAILED`、保留任务标识、零流转；验证：新增 `existingRequirementReviewDelegatesAnalysis`、`existingRequirementReviewDelegationFailure`，`NodeToolPermissionsTest` 断言预检节点无 `rdmp_requirement_transition`
 - [x] 6.5 需授权单独成态：写工具被守门拒绝时 runtime 返回 A2A `auth-required` + `AUTHORIZATION_REQUIRED`，调用方提示「需要写操作授权」；`input-required` 只表示信息不足；验证：`A2aRuntimeEndpointTest.delegationWriteDeniedReturnsAuthRequired`、`authorizationRequiredIsReportedSeparately`
 - [x] 6.6 回归与文档同步：`mvn -o -llr test` 十模块 BUILD SUCCESS（370 用例 0 失败），`docs/ARCHITECTURE.md` §9.2 与 `README.md` 同步「先 GetTask 复用 / 任务落盘 / auth-required / 既有评审同口径」口径，`openspec validate --strict` 通过
+
+## 7. 既有需求评审的对外入口（2026-12-27 补齐 6.4 的入口缺口）
+- [x] 7.1 REST 入口暴露 `ReviewTarget`：`POST /api/v1/workflows/requirements` 增加 `mode=existing` 与 `requirementId`/`reqCode`，标题与描述在评审模式可空、新建模式仍必填（400 口径不变），响应回带 `reviewMode`/`targetReqCode`；验证：`RequirementWorkflowControllerTest` 新增 `existingModeSubmitsReviewWithoutNewRequirementFields`、`existingModeWithoutTargetIsRejectedAsBadRequest`、`newModeStillRequiresTitleAndDescription`
+- [x] 7.2 A2A 入口同口径：`SendMessage` 的 `submit` 分支接受 `mode`/`requirementId`/`reqCode`，缺目标返回 `-32602`，任务 `metadata` 增加 `reviewMode`/`targetRequirementId`/`targetReqCode`；验证：`A2aGraphEndpointTest.existingModeSubmitReviewsTarget`
+- [x] 7.3 五进程 e2e：REST 提交 `wf-e2e-existing-1`（`REQ-20261227-0066`）→ `AWAITING_APPROVAL` 且 `reviewMode=EXISTING`、分析结论来自 runtime 委托；批准后 `PERSISTED`；A2A 提交 `wf-e2e-existing-2`（`REQ-20261227-0065`）→ `input-required` 且 `metadata.reviewMode=EXISTING`，缺目标返回 `-32602`，批准后 `completed`；需求总数保持 254 未新增
+- [ ] 7.4 真实数据面接入（未做）：`RequirementWorkflowTools` 仍为 `LocalRequirementWorkflowTools`，预检恒返回 `REVIEWING`、流转只写内存，因此 e2e 中目标需求在 RDMP 的 `status/version` 不变、不存在的编号也会通过预检；待 rdmp 受控 MCP 工具面接入后按配置替换默认 Bean 再复跑 7.3
