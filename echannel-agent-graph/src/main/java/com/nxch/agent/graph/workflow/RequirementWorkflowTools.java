@@ -77,7 +77,7 @@ public interface RequirementWorkflowTools {
     record TransitionResult(String requirementId, String reqCode, String status, int version) {
     }
 
-    /** 落库入参。 */
+    /** 落库入参。{@code reviewer} 为需求平台审批人，可空。 */
     record PersistCommand(
             String workflowId,
             String title,
@@ -86,12 +86,19 @@ public interface RequirementWorkflowTools {
             String analysis,
             String approvalOpinion,
             String traceId,
-            String userId) {
+            String userId,
+            String reviewer) {
 
         /** 兼容不携带身份的七参调用。 */
         public PersistCommand(String workflowId, String title, String description, String priority,
                               String analysis, String approvalOpinion, String traceId) {
-            this(workflowId, title, description, priority, analysis, approvalOpinion, traceId, null);
+            this(workflowId, title, description, priority, analysis, approvalOpinion, traceId, null, null);
+        }
+
+        /** 兼容携带身份但不带审批人的八参调用。 */
+        public PersistCommand(String workflowId, String title, String description, String priority,
+                              String analysis, String approvalOpinion, String traceId, String userId) {
+            this(workflowId, title, description, priority, analysis, approvalOpinion, traceId, userId, null);
         }
     }
 

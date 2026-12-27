@@ -118,6 +118,10 @@ public class RdmpRequirementWorkflowTools implements RequirementWorkflowTools {
         if (command.priority() != null && !command.priority().isBlank()) {
             body.put("priority", command.priority());
         }
+        // 显式审批人：避免平台防自审兜底把提交人自己挡在评审之外
+        if (command.reviewer() != null && !command.reviewer().isBlank()) {
+            body.put("reviewer", command.reviewer());
+        }
         JsonNode view = call("POST", "/api/v1/requirements", body,
                 userId(command.userId()), command.traceId(), false);
         long id = view.path("id").asLong();

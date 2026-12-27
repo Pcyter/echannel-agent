@@ -59,7 +59,7 @@ public class RequirementWorkflowController {
                                @RequestHeader(value = "X-User-Id", required = false) String userId) {
         ApprovalWorkflowService.SubmitCommand command = new ApprovalWorkflowService.SubmitCommand(
                 request.workflowId(), request.title(), request.description(),
-                request.priority(), traceId, userId);
+                request.priority(), traceId, userId, request.reviewer());
         ApprovalWorkflowService.ReviewTarget target = request.reviewTarget();
         if (target == null) {
             request.requireNewRequirementFields();
@@ -108,7 +108,8 @@ public class RequirementWorkflowController {
      * 提交需求入参。
      *
      * <p>{@code mode=existing} 走既有需求评审：必须以 {@code requirementId} 或 {@code reqCode} 指向已入库需求，
-     * 标题与描述可空；未声明 {@code mode} 时保持新建语义，标题与描述必填。</p>
+     * 标题与描述可空；未声明 {@code mode} 时保持新建语义，标题与描述必填。{@code reviewer} 为需求平台审批人，
+     * 新建时建议显式传入，否则平台按「提交人不得自审」兜底。</p>
      */
     public record SubmitRequest(
             String workflowId,
@@ -117,11 +118,18 @@ public class RequirementWorkflowController {
             String priority,
             String mode,
             String requirementId,
-            String reqCode) {
+            String reqCode,
+            String reviewer) {
 
         /** 兼容既有新建模式的四参调用。 */
         public SubmitRequest(String workflowId, String title, String description, String priority) {
-            this(workflowId, title, description, priority, null, null, null);
+            this(workflowId, title, description, priority, null, null, null, null);
+        }
+
+        /** 兼容不携带审批人的评审模式七参调用。 */
+        public SubmitRequest(String workflowId, String title, String description, String priority,
+                             String mode, String requirementId, String reqCode) {
+            this(workflowId, title, description, priority, mode, requirementId, reqCode, null);
         }
 
         /** 显式 {@code mode=existing} 才切换语义，避免老报文（无 mode）被误判为评审。 */

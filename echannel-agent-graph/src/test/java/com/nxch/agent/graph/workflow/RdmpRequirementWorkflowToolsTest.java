@@ -158,6 +158,36 @@ class RdmpRequirementWorkflowToolsTest {
     }
 
     @Test
+    @DisplayName("创建请求显式携带 reviewer，避免平台防自审兜底挡住后续审批")
+    void persistSendsExplicitReviewer() {
+        responses.put("POST /api/v1/requirements",
+                "{\"code\":0,\"message\":\"ok\",\"data\":" + record(303, "REQ-20261227-0103", "DRAFT", 1) + "}");
+        responses.put("POST /api/v1/requirements/303/comments", "{\"code\":0,\"message\":\"ok\",\"data\":null}");
+        responses.put("POST /api/v1/requirements/303/transitions",
+                "{\"code\":0,\"message\":\"ok\",\"data\":" + record(303, "REQ-20261227-0103", "REVIEWING", 2) + "}");
+
+        tools.persistRequirement(new RequirementWorkflowTools.PersistCommand(
+                "wf-new-3", "标题", "描述", "P1", "分析结论", "审批意见", "trace-3", "reporter-1", "reviewer-1"));
+
+        assertThat(requests.get(0)).contains("\"reviewer\":\"reviewer-1\"");
+    }
+
+    @Test
+    @DisplayName("未指定 reviewer 时创建请求不带该字段，交由平台按既有规则处理")
+    void persistOmitsBlankReviewer() {
+        responses.put("POST /api/v1/requirements",
+                "{\"code\":0,\"message\":\"ok\",\"data\":" + record(304, "REQ-20261227-0104", "DRAFT", 1) + "}");
+        responses.put("POST /api/v1/requirements/304/comments", "{\"code\":0,\"message\":\"ok\",\"data\":null}");
+        responses.put("POST /api/v1/requirements/304/transitions",
+                "{\"code\":0,\"message\":\"ok\",\"data\":" + record(304, "REQ-20261227-0104", "REVIEWING", 2) + "}");
+
+        tools.persistRequirement(new RequirementWorkflowTools.PersistCommand(
+                "wf-new-4", "标题", "描述", "P1", "分析结论", "审批意见", "trace-4", "reporter-1", ""));
+
+        assertThat(requests.get(0)).doesNotContain("reviewer");
+    }
+
+    @Test
     @DisplayName("after-persist=none 时只创建不流转，保留 DRAFT")
     void persistWithoutSubmitReviewKeepsDraft() {
         responses.put("POST /api/v1/requirements",

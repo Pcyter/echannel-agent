@@ -173,7 +173,8 @@ public class A2aGraphEndpoint {
                 }
             }
             view = service.submit(new ApprovalWorkflowService.SubmitCommand(
-                    workflowId, title, description, text(params.get("priority")), traceId, userId));
+                    workflowId, title, description, text(params.get("priority")), traceId, userId,
+                    text(params.get("reviewer"))));
         }
         return JsonRpcResponse.ok(id, toTask(view));
     }

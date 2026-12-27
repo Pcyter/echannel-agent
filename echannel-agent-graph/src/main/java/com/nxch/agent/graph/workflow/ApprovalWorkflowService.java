@@ -79,6 +79,7 @@ public class ApprovalWorkflowService {
             input.put(TITLE, nullToEmpty(command.title()));
             input.put(DESCRIPTION, nullToEmpty(command.description()));
             input.put(PRIORITY, nullToEmpty(command.priority()));
+            input.put(RequirementWorkflowState.REVIEWER, nullToEmpty(command.reviewer()));
         }
 
         NodeOutput last = graph.compiled().stream(input, config).blockLast(runTimeout);
@@ -205,19 +206,26 @@ public class ApprovalWorkflowService {
         return value == null ? "" : value;
     }
 
-    /** 提交入参。 */
+    /** 提交入参。{@code reviewer} 为需求平台审批人，可空（空则由数据面默认或平台防自审兜底）。 */
     public record SubmitCommand(
             String workflowId,
             String title,
             String description,
             String priority,
             String traceId,
-            String userId) {
+            String userId,
+            String reviewer) {
 
         /** 兼容既有五参调用：缺省身份由调用方在入口层透传。 */
         public SubmitCommand(String workflowId, String title, String description,
                              String priority, String traceId) {
-            this(workflowId, title, description, priority, traceId, "");
+            this(workflowId, title, description, priority, traceId, "", "");
+        }
+
+        /** 兼容携带身份但不带审批人的六参调用。 */
+        public SubmitCommand(String workflowId, String title, String description,
+                             String priority, String traceId, String userId) {
+            this(workflowId, title, description, priority, traceId, userId, "");
         }
     }
 

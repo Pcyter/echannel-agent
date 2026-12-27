@@ -402,7 +402,8 @@ public class RequirementApprovalGraph {
                             text(state, ANALYSIS),
                             opinion,
                             text(state, TRACE_ID),
-                            text(state, RequirementWorkflowState.USER_ID)));
+                            text(state, RequirementWorkflowState.USER_ID),
+                            text(state, RequirementWorkflowState.REVIEWER)));
             Map<String, Object> update = new LinkedHashMap<>();
             update.put(APPROVAL_OPINION, opinion);
             update.put(REQUIREMENT_ID, persisted == null ? "" : persisted.requirementId());

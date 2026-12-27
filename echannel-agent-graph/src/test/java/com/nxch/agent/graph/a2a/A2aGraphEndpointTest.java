@@ -26,6 +26,7 @@ class A2aGraphEndpointTest {
     private static class StubTools implements RequirementWorkflowTools {
         int persistCount;
         String lastReqCode;
+        PersistCommand lastPersist;
 
         @Override
         public List<String> findSimilarRequirements(String title) {
@@ -35,6 +36,7 @@ class A2aGraphEndpointTest {
         @Override
         public PersistedRequirement persistRequirement(PersistCommand command) {
             persistCount++;
+            lastPersist = command;
             return new PersistedRequirement("REQ-" + command.workflowId());
         }
 
@@ -79,6 +81,23 @@ class A2aGraphEndpointTest {
         // 声明的绑定必须存在对应的可调用端点（POST /a2a JSON-RPC handler）
         assertThat(card.supportedInterfaces().get(0).url()).isEqualTo("http://localhost:8085/a2a");
         assertThat(card.skills().get(0).id()).isEqualTo("requirement_approval_workflow");
+    }
+
+    @Test
+    @DisplayName("A2A 提交透传 reviewer：审批人随请求参数一路带到落库命令")
+    void submitCarriesReviewer() {
+        call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(
+                "action", "submit", "workflowId", "wf-a2a-reviewer",
+                "title", "标题", "description", "描述", "priority", "P1", "reviewer", "reviewer-a2a"),
+                "reporter-a2a", "trace-a2a", null);
+        JsonRpcResponse approved = call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(
+                "action", "decide", "workflowId", "wf-a2a-reviewer",
+                "decision", "APPROVE", "opinion", ""),
+                "reviewer-a2a", "trace-a2a-2", "rdmp_requirement_persist");
+
+        assertThat(approved.error()).isNull();
+        assertThat(tools.lastPersist.reviewer()).isEqualTo("reviewer-a2a");
+        assertThat(tools.lastPersist.userId()).isEqualTo("reporter-a2a");
     }
 
     @Test

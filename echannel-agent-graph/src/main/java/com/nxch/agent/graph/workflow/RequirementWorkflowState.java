@@ -23,6 +23,8 @@ public final class RequirementWorkflowState {
     public static final String DELEGATED_TASK_ID = "delegatedTaskId";
     /** 调用方用户标识，委托 A2A 时透传。 */
     public static final String USER_ID = "userId";
+    /** 需求平台审批人；为空时由数据面默认或平台防自审兜底。 */
+    public static final String REVIEWER = "reviewer";
     /** 生成的审批意见。 */
     public static final String APPROVAL_OPINION = "approvalOpinion";
     /** 人工决策：APPROVE / MODIFY / REJECT。 */

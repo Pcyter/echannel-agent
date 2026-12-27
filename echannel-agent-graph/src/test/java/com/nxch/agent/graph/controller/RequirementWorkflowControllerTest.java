@@ -30,6 +30,7 @@ class RequirementWorkflowControllerTest {
         int persistCount;
         int precheckCount;
         String lastReqCode;
+        PersistCommand lastPersist;
 
         @Override
         public List<String> findSimilarRequirements(String title) {
@@ -39,6 +40,7 @@ class RequirementWorkflowControllerTest {
         @Override
         public PersistedRequirement persistRequirement(PersistCommand command) {
             persistCount++;
+            lastPersist = command;
             return new PersistedRequirement("REQ-" + command.workflowId());
         }
 
@@ -68,6 +70,19 @@ class RequirementWorkflowControllerTest {
         assertThat(view.workflowId()).isEqualTo("wf-http");
         assertThat(view.status()).isEqualTo(RequirementWorkflowState.STATUS_AWAITING_APPROVAL);
         assertThat(view.traceId()).isEqualTo("trace-http");
+    }
+
+    @Test
+    void submitPassesReviewerThroughToPersist() throws Exception {
+        StubTools tools = new StubTools();
+        RequirementWorkflowController controller = controller(tools);
+        controller.submit(new RequirementWorkflowController.SubmitRequest(
+                "wf-http-reviewer", "标题", "描述", "P1", null, null, null, "reviewer-http"), "trace-http");
+
+        controller.decide("wf-http-reviewer",
+                new RequirementWorkflowController.DecisionRequest("APPROVE", ""), "trace-http");
+
+        assertThat(tools.lastPersist.reviewer()).isEqualTo("reviewer-http");
     }
 
     @Test

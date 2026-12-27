@@ -37,6 +37,12 @@ class RequirementApprovalGraphTest {
             return lastTransition;
         }
 
+        private PersistCommand lastPersist;
+
+        PersistCommand lastPersistCommand() {
+            return lastPersist;
+        }
+
         @Override
         public List<String> findSimilarRequirements(String title) {
             calls.add("analyze");
@@ -49,6 +55,7 @@ class RequirementApprovalGraphTest {
         @Override
         public PersistedRequirement persistRequirement(PersistCommand command) {
             calls.add("persist");
+            lastPersist = command;
             if (writeFailure != null) {
                 throw writeFailure;
             }
@@ -274,6 +281,21 @@ class RequirementApprovalGraphTest {
         assertThat(view.analysis()).contains("历史需求A");
         assertThat(view.requirementId()).isEmpty();
         assertThat(tools.calls).containsExactly("analyze");
+    }
+
+    @Test
+    @DisplayName("新建提交时显式指定的审批人随落库命令透传到数据面")
+    void reviewerIsPassedThroughToPersist() throws Exception {
+        RecordingTools tools = new RecordingTools();
+        ApprovalWorkflowService service = memoryService(tools);
+        service.submit(new ApprovalWorkflowService.SubmitCommand(
+                "wf-reviewer", "标题", "描述", "P1", "trace", "reporter-1", "reviewer-1"));
+
+        WorkflowView view = service.decide("wf-reviewer", ApprovalDecision.APPROVE, "", "trace-2");
+
+        assertThat(view.status()).isEqualTo(RequirementWorkflowState.STATUS_PERSISTED);
+        assertThat(tools.lastPersistCommand().reviewer()).isEqualTo("reviewer-1");
+        assertThat(tools.lastPersistCommand().userId()).isEqualTo("reporter-1");
     }
 
     @Test
