@@ -25,6 +25,7 @@ class A2aGraphEndpointTest {
 
     private static class StubTools implements RequirementWorkflowTools {
         int persistCount;
+        String lastReqCode;
 
         @Override
         public List<String> findSimilarRequirements(String title) {
@@ -35,6 +36,13 @@ class A2aGraphEndpointTest {
         public PersistedRequirement persistRequirement(PersistCommand command) {
             persistCount++;
             return new PersistedRequirement("REQ-" + command.workflowId());
+        }
+
+        @Override
+        public ExistingRequirement precheckExisting(PrecheckCommand command) {
+            lastReqCode = command.reqCode();
+            return new ExistingRequirement("REQ-EXIST-" + command.reqCode(), command.reqCode(),
+                    "REVIEWING", 2);
         }
     }
 
@@ -99,6 +107,28 @@ class A2aGraphEndpointTest {
         assertThat(fetched.error()).isNull();
         assertThat(((A2aTask) fetched.result()).status().state()).isEqualTo("completed");
         assertThat(tools.persistCount).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("mode=existing 提交走既有需求评审，不新建需求；缺目标编号则显式报参数错误")
+    void existingModeSubmitReviewsTarget() {
+        JsonRpcResponse missingTarget = call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(
+                "action", "submit", "workflowId", "wf-a2a-existing-x", "mode", "existing"),
+                "user-1", "trace-x", null);
+        assertThat(missingTarget.error()).isNotNull();
+        assertThat(missingTarget.error().code()).isEqualTo(A2aProtocol.ErrorCode.INVALID_PARAMS);
+
+        JsonRpcResponse submitted = call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(
+                "action", "submit", "workflowId", "wf-a2a-existing", "mode", "existing",
+                "reqCode", "REQ-CODE-9", "priority", "P2"),
+                "user-1", "trace-1", null);
+        assertThat(submitted.error()).isNull();
+        A2aTask task = (A2aTask) submitted.result();
+        assertThat(task.status().state()).isEqualTo("input-required");
+        assertThat(task.metadata()).containsEntry("reviewMode", "EXISTING");
+        assertThat(task.metadata()).containsEntry("targetReqCode", "REQ-CODE-9");
+        assertThat(tools.lastReqCode).isEqualTo("REQ-CODE-9");
+        assertThat(tools.persistCount).isZero();
     }
 
     @Test

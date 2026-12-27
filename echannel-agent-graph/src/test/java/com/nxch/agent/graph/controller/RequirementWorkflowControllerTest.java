@@ -28,6 +28,8 @@ class RequirementWorkflowControllerTest {
     /** 记录落库次数的测试工具。 */
     static class StubTools implements RequirementWorkflowTools {
         int persistCount;
+        int precheckCount;
+        String lastReqCode;
 
         @Override
         public List<String> findSimilarRequirements(String title) {
@@ -38,6 +40,14 @@ class RequirementWorkflowControllerTest {
         public PersistedRequirement persistRequirement(PersistCommand command) {
             persistCount++;
             return new PersistedRequirement("REQ-" + command.workflowId());
+        }
+
+        @Override
+        public ExistingRequirement precheckExisting(PrecheckCommand command) {
+            precheckCount++;
+            lastReqCode = command.reqCode();
+            return new ExistingRequirement("REQ-EXIST-" + command.reqCode(), command.reqCode(),
+                    "REVIEWING", 3);
         }
     }
 
@@ -58,6 +68,58 @@ class RequirementWorkflowControllerTest {
         assertThat(view.workflowId()).isEqualTo("wf-http");
         assertThat(view.status()).isEqualTo(RequirementWorkflowState.STATUS_AWAITING_APPROVAL);
         assertThat(view.traceId()).isEqualTo("trace-http");
+    }
+
+    @Test
+    void existingModeSubmitsReviewWithoutNewRequirementFields() throws Exception {
+        StubTools tools = new StubTools();
+        RequirementWorkflowController controller = controller(tools);
+
+        WorkflowView view = controller.submit(
+                new RequirementWorkflowController.SubmitRequest("wf-http-existing", null, null, "P2",
+                        "existing", null, "REQ-CODE-001"),
+                "trace-existing", "u-1");
+
+        assertThat(view.reviewMode()).isEqualTo("EXISTING");
+        assertThat(view.targetReqCode()).isEqualTo("REQ-CODE-001");
+        assertThat(view.status()).isEqualTo(RequirementWorkflowState.STATUS_AWAITING_APPROVAL);
+        assertThat(tools.precheckCount).isEqualTo(1);
+        assertThat(tools.lastReqCode).isEqualTo("REQ-CODE-001");
+        // 评审分支不得新建需求
+        assertThat(tools.persistCount).isZero();
+    }
+
+    @Test
+    void existingModeWithoutTargetIsRejectedAsBadRequest() throws Exception {
+        StubTools tools = new StubTools();
+        RequirementWorkflowController controller = controller(tools);
+
+        org.springframework.web.server.ResponseStatusException error = org.assertj.core.api.Assertions
+                .catchThrowableOfType(() -> controller.submit(
+                        new RequirementWorkflowController.SubmitRequest("wf-http-existing-2", null, null, "P2",
+                                "existing", " ", null),
+                        "trace-existing-2", "u-1"),
+                        org.springframework.web.server.ResponseStatusException.class);
+
+        assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(error.getReason()).contains("requirementId").contains("reqCode");
+        assertThat(tools.precheckCount).isZero();
+    }
+
+    @Test
+    void newModeStillRequiresTitleAndDescription() throws Exception {
+        StubTools tools = new StubTools();
+        RequirementWorkflowController controller = controller(tools);
+
+        org.springframework.web.server.ResponseStatusException error = org.assertj.core.api.Assertions
+                .catchThrowableOfType(() -> controller.submit(
+                        new RequirementWorkflowController.SubmitRequest("wf-http-new-2", " ", "描述", "P1"),
+                        null, "u-1"),
+                        org.springframework.web.server.ResponseStatusException.class);
+
+        assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(error.getReason()).isEqualTo("需求标题不能为空");
+        assertThat(tools.persistCount).isZero();
     }
 
     @Test

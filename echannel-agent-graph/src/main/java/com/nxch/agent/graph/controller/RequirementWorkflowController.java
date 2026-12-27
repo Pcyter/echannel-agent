@@ -4,8 +4,8 @@ import com.nxch.agent.graph.workflow.ApprovalDecision;
 import com.nxch.agent.graph.workflow.ApprovalWorkflowService;
 import com.nxch.agent.graph.workflow.WorkflowView;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
 
@@ -39,6 +40,13 @@ public class RequirementWorkflowController {
      * 写操作，返回 {@code code=0} 与待确认的 {@link WorkflowView}（不落库，落库发生在审批通过后）；
      * 标题/描述原文不写入日志。
      */
+    /**
+     * POST {@code /api/v1/workflows/requirements}：提交需求并推进至人工审批中断点。
+     * 前置条件：新建模式需非空标题与非空描述；既有需求评审模式（{@code mode=existing}）需
+     * {@code requirementId} 或 {@code reqCode}；{@code X-Trace-Id} 可空，缺省以 {@code "-"} 透传。
+     * 写操作，返回 {@code code=0} 与待确认的 {@link WorkflowView}（不落库，落库发生在审批通过后）；
+     * 标题/描述原文不写入日志。
+     */
     /** 兼容既有两参调用（测试与内部调用）；HTTP 入口走下方三参重载以透传用户标识。 */
     public WorkflowView submit(@Valid @RequestBody SubmitRequest request,
                                @RequestHeader(value = "X-Trace-Id", required = false) String traceId) {
@@ -49,11 +57,16 @@ public class RequirementWorkflowController {
     public WorkflowView submit(@Valid @RequestBody SubmitRequest request,
                                @RequestHeader(value = "X-Trace-Id", required = false) String traceId,
                                @RequestHeader(value = "X-User-Id", required = false) String userId) {
-        WorkflowView view = service.submit(new ApprovalWorkflowService.SubmitCommand(
+        ApprovalWorkflowService.SubmitCommand command = new ApprovalWorkflowService.SubmitCommand(
                 request.workflowId(), request.title(), request.description(),
-                request.priority(), traceId, userId));
-        log.info("workflow.submit traceId={} workflowId={} status={}",
-                traceId == null ? "-" : traceId, view.workflowId(), view.status());
+                request.priority(), traceId, userId);
+        ApprovalWorkflowService.ReviewTarget target = request.reviewTarget();
+        if (target == null) {
+            request.requireNewRequirementFields();
+        }
+        WorkflowView view = target == null ? service.submit(command) : service.submit(command, target);
+        log.info("workflow.submit traceId={} workflowId={} mode={} status={}",
+                traceId == null ? "-" : traceId, view.workflowId(), view.reviewMode(), view.status());
         return view;
     }
 
@@ -91,12 +104,61 @@ public class RequirementWorkflowController {
         return ResponseEntity.ok(view);
     }
 
-    /** 提交需求入参。 */
+    /**
+     * 提交需求入参。
+     *
+     * <p>{@code mode=existing} 走既有需求评审：必须以 {@code requirementId} 或 {@code reqCode} 指向已入库需求，
+     * 标题与描述可空；未声明 {@code mode} 时保持新建语义，标题与描述必填。</p>
+     */
     public record SubmitRequest(
             String workflowId,
-            @NotBlank(message = "需求标题不能为空") String title,
-            @NotBlank(message = "需求描述不能为空") String description,
-            String priority) {
+            String title,
+            String description,
+            String priority,
+            String mode,
+            String requirementId,
+            String reqCode) {
+
+        /** 兼容既有新建模式的四参调用。 */
+        public SubmitRequest(String workflowId, String title, String description, String priority) {
+            this(workflowId, title, description, priority, null, null, null);
+        }
+
+        /** 显式 {@code mode=existing} 才切换语义，避免老报文（无 mode）被误判为评审。 */
+        public boolean existingReview() {
+            return "existing".equalsIgnoreCase(mode == null ? "" : mode.trim());
+        }
+
+        /** 既有需求评审的定位目标；非评审模式返回 {@code null}。 */
+        public ApprovalWorkflowService.ReviewTarget reviewTarget() {
+            if (!existingReview()) {
+                return null;
+            }
+            if (isBlank(requirementId) && isBlank(reqCode)) {
+                throw badRequest("既有需求评审需要提供 requirementId 或 reqCode");
+            }
+            return new ApprovalWorkflowService.ReviewTarget(
+                    isBlank(requirementId) ? null : requirementId.trim(),
+                    isBlank(reqCode) ? null : reqCode.trim());
+        }
+
+        /** 新建模式必填校验：保持原有 400 口径。 */
+        public void requireNewRequirementFields() {
+            if (isBlank(title)) {
+                throw badRequest("需求标题不能为空");
+            }
+            if (isBlank(description)) {
+                throw badRequest("需求描述不能为空");
+            }
+        }
+
+        private static boolean isBlank(String value) {
+            return value == null || value.isBlank();
+        }
+
+        private static ResponseStatusException badRequest(String message) {
+            return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+        }
     }
 
     /** 审批决策入参。 */

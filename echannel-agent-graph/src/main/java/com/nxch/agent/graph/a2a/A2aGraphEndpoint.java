@@ -142,6 +142,21 @@ public class A2aGraphEndpoint {
         } else {
             String title = text(params.get("title"));
             String description = text(params.get("description"));
+            // 既有需求评审：显式 mode=existing 时才走评审分支，未声明 mode 的报文保持新建语义。
+            if ("existing".equalsIgnoreCase(text(params.get("mode")))) {
+                String requirementId = text(params.get("requirementId"));
+                String reqCode = text(params.get("reqCode"));
+                if (requirementId.isBlank() && reqCode.isBlank()) {
+                    return JsonRpcResponse.fail(id, A2aProtocol.ErrorCode.INVALID_PARAMS,
+                            "既有需求评审需要提供 requirementId 或 reqCode", traceId);
+                }
+                view = service.submit(new ApprovalWorkflowService.SubmitCommand(
+                                workflowId, title, description, text(params.get("priority")), traceId, userId),
+                        new ApprovalWorkflowService.ReviewTarget(
+                                requirementId.isBlank() ? null : requirementId,
+                                reqCode.isBlank() ? null : reqCode));
+                return JsonRpcResponse.ok(id, toTask(view));
+            }
             if (title.isBlank()) {
                 Object message = params.get("message");
                 if (message instanceof Map<?, ?> m && m.get("parts") instanceof List<?> parts) {
@@ -212,6 +227,9 @@ public class A2aGraphEndpoint {
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("workflowId", view.workflowId());
         metadata.put("status", view.status());
+        metadata.put("reviewMode", view.reviewMode());
+        metadata.put("targetRequirementId", view.targetRequirementId());
+        metadata.put("targetReqCode", view.targetReqCode());
         metadata.put("requirementId", view.requirementId());
         metadata.put("approvalOpinion", view.approvalOpinion());
         metadata.put("failure", view.failure());
