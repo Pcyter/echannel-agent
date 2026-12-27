@@ -1,6 +1,8 @@
 package com.nxch.agent.model;
 
 import com.nxch.agent.core.guard.TraceContext;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
@@ -20,6 +22,7 @@ import java.util.stream.Collectors;
  * 抛 {@link ModelOutputIncompleteException}，并可用更大上限有界重试一次；宽松通道按原样返回。</p>
  */
 @Slf4j
+@RequiredArgsConstructor(access = AccessLevel.PROTECTED)
 abstract class AnthropicMessagesGateway implements RawModelGateway {
 
     private static final ParameterizedTypeReference<Map<String, Object>> MAP_TYPE =
@@ -32,12 +35,6 @@ abstract class AnthropicMessagesGateway implements RawModelGateway {
     protected final RestClient client;
     protected final String model;
     protected final String anthropicVersion;
-
-    protected AnthropicMessagesGateway(RestClient client, String model, String anthropicVersion) {
-        this.client = client;
-        this.model = model;
-        this.anthropicVersion = anthropicVersion;
-    }
 
     /** Messages 端点相对路径。 */
     protected abstract String uri();

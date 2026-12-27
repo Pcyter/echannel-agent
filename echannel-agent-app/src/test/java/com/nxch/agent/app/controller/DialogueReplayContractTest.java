@@ -12,6 +12,7 @@ import com.nxch.agent.runtime.rdmp.RequirementCreateTool;
 import com.nxch.agent.runtime.rdmp.RequirementQueryTool;
 import com.nxch.agent.runtime.rdmp.RequirementRejectTool;
 import com.nxch.agent.core.conversation.ConversationHistoryStore;
+import com.nxch.agent.core.guard.DefaultMasker;
 import com.nxch.agent.core.guard.TraceContext;
 import com.nxch.agent.core.session.InMemorySessionStore;
 import com.nxch.agent.core.tool.ToolRegistry;
@@ -147,7 +148,7 @@ class DialogueReplayContractTest {
     private static Endpoints endpoints(RdmpClient client, ModelGateway gateway) {
         ChatTurnOrchestrator orchestrator = new ChatTurnOrchestrator(
                 runtime(client, gateway), new InMemorySessionStore(120), AgentProperties.defaults(),
-                Mockito.mock(ConversationHistoryStore.class));
+                Mockito.mock(ConversationHistoryStore.class), new DefaultMasker());
         ChatStreamController stream = new ChatStreamController(
                 orchestrator, AgentProperties.defaults(), Runnable::run, SseEmitter::new);
         return new Endpoints(MockMvcBuilders.standaloneSetup(stream, new ChatController(orchestrator)).build(),

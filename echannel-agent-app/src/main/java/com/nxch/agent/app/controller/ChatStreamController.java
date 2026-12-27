@@ -7,6 +7,8 @@ import com.nxch.agent.runtime.dialogue.UserFacingText;
 import com.nxch.agent.core.guard.TraceContext;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -35,6 +37,7 @@ import java.util.function.Function;
 @RestController
 @RequestMapping("/api/v1")
 @Slf4j
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class ChatStreamController {
 
     private static final long HEARTBEAT_SECONDS = 15L;
@@ -52,18 +55,10 @@ public class ChatStreamController {
     private final Executor executor;
     private final Function<Long, SseEmitter> emitterFactory;
 
+    /** 生产构造器：执行器取虚拟线程、emitter 取 SSE 默认实现，二者不是容器 bean。 */
     @Autowired
     public ChatStreamController(ChatTurnOrchestrator orchestrator, AgentProperties properties) {
         this(orchestrator, properties, Thread.ofVirtual()::start, SseEmitter::new);
-    }
-
-    /** 测试构造器：可替换执行器与 emitter 以实现确定性断言。 */
-    ChatStreamController(ChatTurnOrchestrator orchestrator, AgentProperties properties,
-                         Executor executor, Function<Long, SseEmitter> emitterFactory) {
-        this.orchestrator = orchestrator;
-        this.properties = properties;
-        this.executor = executor;
-        this.emitterFactory = emitterFactory;
     }
 
     /**

@@ -8,6 +8,7 @@ import com.nxch.agent.core.tool.Permission;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolException;
 import com.nxch.agent.core.tool.ToolResult;
+import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -21,13 +22,10 @@ import java.util.Map;
  */
 @Component
 @ConditionalOnProperty(name = "agent.runtime.mode", havingValue = "embedded", matchIfMissing = true)
+@RequiredArgsConstructor
 public class RequirementApproveTool implements AgentTool<RequirementApproveTool.Input, ToolResult> {
 
     private final RdmpClient rdmpClient;
-
-    public RequirementApproveTool(RdmpClient rdmpClient) {
-        this.rdmpClient = rdmpClient;
-    }
 
     public record Input(Long id, String remark, Integer version) {
     }

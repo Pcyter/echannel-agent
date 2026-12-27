@@ -9,6 +9,7 @@ import com.nxch.agent.core.runtime.RiskLevel;
 import com.nxch.agent.core.session.SessionStore;
 import com.nxch.agent.core.tool.AgentTool;
 import com.nxch.agent.core.tool.ToolRegistry;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,22 +32,13 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/admin")
 @Slf4j
+@RequiredArgsConstructor
 public class AdminController {
 
     private final ToolRegistry toolRegistry;
     private final ApprovalService approvalService;
     private final SessionStore sessionStore;
     private final AgentProperties properties;
-
-    public AdminController(ToolRegistry toolRegistry,
-                           ApprovalService approvalService,
-                           SessionStore sessionStore,
-                           AgentProperties properties) {
-        this.toolRegistry = toolRegistry;
-        this.approvalService = approvalService;
-        this.sessionStore = sessionStore;
-        this.properties = properties;
-    }
 
     /**
      * GET {@code /api/v1/admin/tools}：列出已注册工具的名称、权限、超时、结果上限与描述。

@@ -6,6 +6,8 @@ import com.nxch.agent.rdmp.mapper.ReqCommentMapper;
 import com.nxch.agent.rdmp.mapper.ReqRequirementMapper;
 import com.nxch.agent.rdmp.service.CodeSeqGenerator;
 import com.nxch.agent.rdmp.service.RequirementService;
+import jakarta.annotation.PostConstruct;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +26,7 @@ import java.util.Set;
  */
 @Service
 @Slf4j
+@RequiredArgsConstructor
 public class RequirementWorkflowToolService {
 
     /** 查询工具名。 */
@@ -42,17 +45,10 @@ public class RequirementWorkflowToolService {
     private final McpPersistIdempotency idempotency;
     private final McpToolAuthorization.Registry registry = new McpToolAuthorization.Registry();
 
-    public RequirementWorkflowToolService(RequirementService requirementService,
-                                          ReqRequirementMapper requirementMapper,
-                                          ReqCommentMapper commentMapper,
-                                          CodeSeqGenerator codeSeqGenerator,
-                                          McpPersistIdempotency idempotency) {
-        this.requirementService = requirementService;
-        this.requirementMapper = requirementMapper;
-        this.commentMapper = commentMapper;
-        this.codeSeqGenerator = codeSeqGenerator;
-        this.idempotency = idempotency;
-        this.registry
+    /** 装配完成后登记工具清单（描述与权限声明）；业务入口按登记结果做授权判定。 */
+    @PostConstruct
+    void registerToolCatalog() {
+        registry
                 .register(new McpToolAuthorization.ToolDescriptor(TOOL_QUERY,
                         McpToolAuthorization.PERMISSION_READ_ONLY,
                         "按关键词查询历史需求标题，供需求分析阶段参考。只读。"))

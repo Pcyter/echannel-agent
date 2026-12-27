@@ -1,5 +1,6 @@
 package com.nxch.agent.rdmp.mcp;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -17,15 +18,11 @@ import java.util.Set;
  * 写工具默认拒绝：{@code X-Allowed-Tools} 未列出工具名时调用被拒且零写入。</p>
  */
 @Component
+@RequiredArgsConstructor
 public class RequirementWorkflowMcpTools {
 
     private final RequirementWorkflowToolService service;
     private final McpToolCallContext context;
-
-    public RequirementWorkflowMcpTools(RequirementWorkflowToolService service, McpToolCallContext context) {
-        this.service = service;
-        this.context = context;
-    }
 
     /** 需求查询（只读）。 */
     @McpTool(name = RequirementWorkflowToolService.TOOL_QUERY,

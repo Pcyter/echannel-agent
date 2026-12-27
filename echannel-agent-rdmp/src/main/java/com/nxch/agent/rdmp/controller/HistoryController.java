@@ -3,6 +3,7 @@ package com.nxch.agent.rdmp.controller;
 import com.mybatisflex.core.query.QueryWrapper;
 import com.nxch.agent.rdmp.entity.ReqHistory;
 import com.nxch.agent.rdmp.mapper.ReqHistoryMapper;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -21,13 +22,10 @@ import static com.nxch.agent.rdmp.entity.table.ReqHistoryTableDef.REQ_HISTORY;
  */
 @RestController
 @RequestMapping("/api/v1/requirements/{id}/history")
+@RequiredArgsConstructor
 public class HistoryController {
 
     private final ReqHistoryMapper historyMapper;
-
-    public HistoryController(ReqHistoryMapper historyMapper) {
-        this.historyMapper = historyMapper;
-    }
 
     public record HistoryView(Long id, String action, String field, String oldValue, String newValue,
                               String remark, String operator, LocalDateTime createdAt) {

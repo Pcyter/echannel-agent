@@ -5,6 +5,7 @@ import com.nxch.agent.rdmp.entity.SysDictItem;
 import com.nxch.agent.rdmp.entity.SysDictType;
 import com.nxch.agent.rdmp.mapper.SysDictItemMapper;
 import com.nxch.agent.rdmp.mapper.SysDictTypeMapper;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,7 @@ import static com.nxch.agent.rdmp.service.Services.operator;
  */
 @Service
 @Slf4j
+@RequiredArgsConstructor
 public class DictService {
 
     /** dictType → 引用扫描映射（新增消费字段须同步维护）。 */
@@ -38,12 +40,6 @@ public class DictService {
     private final SysDictTypeMapper typeMapper;
     private final SysDictItemMapper itemMapper;
     private final JdbcTemplate jdbc;
-
-    public DictService(SysDictTypeMapper typeMapper, SysDictItemMapper itemMapper, JdbcTemplate jdbc) {
-        this.typeMapper = typeMapper;
-        this.itemMapper = itemMapper;
-        this.jdbc = jdbc;
-    }
 
     /** O01/H01：启用类型，id 升序。 */
     public List<SysDictType> listTypes() {

@@ -1,6 +1,7 @@
 package com.nxch.agent.rdmp.controller;
 
 import com.nxch.agent.rdmp.service.StatsService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -12,13 +13,10 @@ import java.util.Map;
  * <p>依赖 {@link StatsService} 返回全局 8 状态计数（含 0 值），不接受维度入参；只读，无新增日志。</p>
  */
 @RestController
+@RequiredArgsConstructor
 public class StatsController {
 
     private final StatsService statsService;
-
-    public StatsController(StatsService statsService) {
-        this.statsService = statsService;
-    }
 
     /**
      * U12 GET {@code /api/v1/requirements/stats}：返回全局 8 状态的需求计数（含 0 值）。

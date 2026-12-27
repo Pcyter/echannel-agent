@@ -10,12 +10,13 @@ import com.nxch.agent.core.conversation.ConversationPage;
 import com.nxch.agent.core.conversation.ConversationSummary;
 import com.nxch.agent.core.conversation.ConversationTitles;
 import com.nxch.agent.core.conversation.ConversationTurn;
-import com.nxch.agent.core.guard.DefaultMasker;
 import com.nxch.agent.core.guard.Masker;
 import com.nxch.agent.core.runtime.Evidence;
 import com.nxch.agent.core.session.SessionMessage;
+import jakarta.annotation.PostConstruct;
+import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -36,6 +37,7 @@ import java.util.Set;
  */
 @Component
 @Slf4j
+@RequiredArgsConstructor
 public class RedisConversationHistoryStore implements ConversationHistoryStore {
 
     static final String IDX_PREFIX = "nxch:agent:conv:idx:";
@@ -52,20 +54,17 @@ public class RedisConversationHistoryStore implements ConversationHistoryStore {
 
     private final StringRedisTemplate redis;
     private final ConversationProperties properties;
-    private final Duration retention;
+    @NonNull
     private final Masker masker;
 
-    public RedisConversationHistoryStore(StringRedisTemplate redis, ConversationProperties properties) {
-        this(redis, properties, new DefaultMasker());
+    /** 保留时长统一取配置，不在构造器里另存副本。 */
+    private Duration retention() {
+        return properties.retention();
     }
 
-    @Autowired
-    public RedisConversationHistoryStore(StringRedisTemplate redis, ConversationProperties properties,
-                                         Masker masker) {
-        this.redis = redis;
-        this.properties = properties;
-        this.masker = masker == null ? new DefaultMasker() : masker;
-        this.retention = properties.retention();
+    /** 存储启用留痕：容器装配完成后打印一次保留策略。 */
+    @PostConstruct
+    void logRetentionPolicy() {
         log.info("对话历史已启用：保留 {} 天，每用户最多 {} 个会话，每会话最多 {} 轮",
                 properties.getRetentionDays(), properties.getMaxSessions(), properties.getMaxTurns());
     }
@@ -145,7 +144,7 @@ public class RedisConversationHistoryStore implements ConversationHistoryStore {
 
         Long length = redis.opsForList().rightPush(turnKey, encodeTurn(turn));
         redis.opsForList().trim(turnKey, -properties.getMaxTurns(), -1);
-        redis.expire(turnKey, retention);
+        redis.expire(turnKey, retention());
 
         MetaJson existing = readMeta(metaKey, sessionId);
         String title = existing == null ? "" : existing.title();
@@ -157,10 +156,10 @@ public class RedisConversationHistoryStore implements ConversationHistoryStore {
         int turnCount = (int) Math.min(length == null ? 1L : length, properties.getMaxTurns());
         MetaJson meta = new MetaJson(title, titleLocked, createdAt, now, turnCount, snippet(turn));
         redis.opsForHash().put(metaKey, sessionId, encodeMeta(meta));
-        redis.expire(metaKey, retention);
+        redis.expire(metaKey, retention());
 
         redis.opsForZSet().add(idxKey, sessionId, now);
-        redis.expire(idxKey, retention);
+        redis.expire(idxKey, retention());
 
         trimSessions(userId, idxKey, metaKey);
     }
@@ -175,7 +174,7 @@ public class RedisConversationHistoryStore implements ConversationHistoryStore {
         MetaJson next = new MetaJson(normalized, true, meta.createdAt(), meta.updatedAt(),
                 meta.turnCount(), meta.lastSnippet());
         redis.opsForHash().put(metaKey(userId), sessionId, encodeMeta(next));
-        redis.expire(metaKey(userId), retention);
+        redis.expire(metaKey(userId), retention());
         return toSummary(sessionId, next);
     }
 
@@ -266,7 +265,7 @@ public class RedisConversationHistoryStore implements ConversationHistoryStore {
     }
 
     private boolean expired(long updatedAt, long now) {
-        return updatedAt + retention.toMillis() < now;
+        return updatedAt + retention().toMillis() < now;
     }
 
     private ConversationSummary toSummary(String sessionId, MetaJson meta) {

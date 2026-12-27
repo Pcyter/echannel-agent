@@ -8,6 +8,7 @@ import com.nxch.agent.core.a2a.A2aProtocol.RequirementAnalysis;
 import com.nxch.agent.graph.config.GraphA2aProperties;
 import com.nxch.agent.graph.workflow.A2aDelegationException;
 import com.nxch.agent.graph.workflow.RequirementAnalysisDelegator;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -25,15 +26,11 @@ import java.util.Map;
  */
 @Component
 @Slf4j
+@RequiredArgsConstructor
 public class A2aRequirementAnalysisDelegator implements RequirementAnalysisDelegator {
 
     private final A2aClient client;
     private final GraphA2aProperties properties;
-
-    public A2aRequirementAnalysisDelegator(A2aClient client, GraphA2aProperties properties) {
-        this.client = client;
-        this.properties = properties;
-    }
 
     @Override
     public RequirementAnalysis analyze(AnalysisCommand command) {

@@ -3,16 +3,18 @@ name: dev-standards
 description: echannel-agent 团队开发规约 v1.0。以《阿里巴巴 Java 开发手册》为基线，叠加本项目 AI 工程铁律（模块依赖、守门、工具授权、traceId、信封、数据层、配置、前端与验收）。写代码、改代码、代码评审、code review、CR、生成 tasks 时读取。适用模块：echannel-agent-core/model/tools/app/runtime/graph/rdmp/gateway/config 与 echannel-agent-web。
 license: MIT
 metadata:
-  version: "1.0.6"
-  effective: "2026-12-26"
+  version: "1.0.7"
+  effective: "2026-12-27"
   owner: "架构组"
 ---
 
-# echannel-agent 开发规约 v1.0.6
+# echannel-agent 开发规约 v1.0.7
 
-**版本**：v1.0.6 | **生效日期**：2026-12-26 | **维护人**：架构组
+**版本**：v1.0.7 | **生效日期**：2026-12-27 | **维护人**：架构组
 
 **变更日志**
+
+- v1.0.7 (2026-12-27)：A2 段新增 `A2-6`（构造器注入统一由 Lombok `@RequiredArgsConstructor` 生成；多构造器场景只保留一个容器注入构造器并显式 `@Autowired`；构造器内禁 `new` 协作者或默认实现；`@Value` 标量、构造期归一化/建客户端/图装配、`super(...)` 与枚举/委派型构造器留例外并注明原因；生成构造器的参数顺序即 final 字段声明顺序）。触发原因：36 个类手写依赖构造器、4 处构造器内 `new` 默认实现（`DefaultMasker`、`ChatTurnOrchestrator`、`ToolRunRecorder`），同一项目里"谁来注入"没有统一判定标准，评审只能逐个人为判断。来源变更：`openspec/changes/adopt-required-args-constructor`。
 
 - v1.0.6 (2026-12-26)：Lombok 口径由"分场景允许"改为**全项目全注解启用**（A2-1 改写：注解不限使用场景、依赖由父 pom 统一提供；`record` 仍为不可变契约首选），A2-2 三条硬约束（继承类禁 `@Data`、`callSuper=true`、可序列化类显式 `serialVersionUID`）全部保留；`P8` 中与 A2-2① ②、B6 逐字重复的 3 条强制删除，只留 `P8-1` 日期 ISO-8601（节标题相应改为"序列化与日期规范"）；`A6-4` 由"存量不单开迁移"改为**存量清零**——26 处已于本次一次迁完 23 处，例外收窄为 `Slf4jAuditLogger`（命名 logger `AUDIT`）与需 logback 具体类型的测试。触发原因：用户要求 Lombok 在整个项目中全部启用，旧口径"按场景允许 + 存量改动到再迁移"与之一致性不足，评审无法判定新代码是否必须用 Lombok、旧日志是否算欠账。来源变更：`openspec/changes/add-gateway-observability`。附：lombok 由父 pom 供 9 个模块继承（1.18.46/provided），`echannel-agent-rdmp/pom.xml` 另有等价重复声明，本次未改任何 `pom.xml`。
 
@@ -72,6 +74,7 @@ metadata:
 - 【强制】A2-3 `BigDecimal` 必须用 `BigDecimal(String)` 构造，禁 `new BigDecimal(double)`；金额、费率、比例禁 `double`/`float` 比较，用 `compareTo`。
 - 【强制】A2-4 可空数值/布尔字段用包装类型（`Integer`/`Long`/`Boolean`），`null` 与 `0` 语义不同；包装类比较一律 `equals`/`Objects.equals`，禁 `==`。
 - 【强制】A2-5 `Map`/`Set` 的 key 为自定义对象时必须重写 `hashCode`/`equals`（用 `record` 自动满足，用普通类手写）。
+- 【强制】A2-6 依赖注入的构造器统一由 Lombok `@RequiredArgsConstructor` 生成，`private final` 字段即依赖清单；生成构造器的参数顺序等于 final 字段声明顺序，改字段顺序前先确认没有位置参数调用点。守四条：① 单构造器场景不再手写构造器、也不加 `@Autowired`（Spring 4.3 起单构造器自动注入）；② 多构造器场景只保留**一个**容器注入构造器并显式 `@Autowired`，其余构造器（单测装配、`@Value` 标量入口）走委托链；③ 构造器内禁 `new` 协作者或默认实现（如 `new DefaultMasker()`），默认实现一律由容器给出，需要非空保证时用 `@NonNull`；④ 例外需在类注释留痕并注明原因——`@Value` 标量入口、构造期归一化/建客户端/图装配、`super(...)` 链式构造、枚举与委派型构造器、工具类的私有构造器。
 
 ### A3 集合与字符串
 

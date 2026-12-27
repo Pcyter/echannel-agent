@@ -9,6 +9,7 @@ import com.nxch.agent.runtime.rdmp.RequirementCreateTool;
 import com.nxch.agent.runtime.rdmp.RequirementQueryTool;
 import com.nxch.agent.app.controller.ChatController;
 import com.nxch.agent.app.controller.ChatRequest;
+import com.nxch.agent.app.controller.ChatTurnOrchestrator;
 import com.nxch.agent.core.runtime.AgentRuntime;
 import com.nxch.agent.core.runtime.TurnStatus;
 import com.nxch.agent.core.session.InMemorySessionStore;
@@ -70,8 +71,10 @@ class DialogueMemoryIntegrationTest {
                 new RequirementQueryTool(client), new RequirementCreateTool(client), new RequirementApproveTool(client)));
         InMemorySessionStore store = new InMemorySessionStore(120);
         AgentRuntime runtime = new AgentScopeDialogueRuntime(gateway, registry, store, AgentProperties.defaults());
-        ChatController controller = new ChatController(runtime, store, AgentProperties.defaults(),
-                Mockito.mock(com.nxch.agent.core.conversation.ConversationHistoryStore.class));
+        ChatController controller = new ChatController(new ChatTurnOrchestrator(runtime, store,
+                AgentProperties.defaults(),
+                Mockito.mock(com.nxch.agent.core.conversation.ConversationHistoryStore.class),
+                new com.nxch.agent.core.guard.DefaultMasker()));
 
         var turn1 = controller.chat(new ChatRequest("s", "帮我建一条需求",
                 List.of("rdmp_requirement_create"), 8)).data();

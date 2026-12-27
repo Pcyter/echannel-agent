@@ -6,6 +6,7 @@ import com.nxch.agent.core.tool.AgentTool;
 import com.nxch.agent.core.tool.Permission;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolResult;
+import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -18,13 +19,10 @@ import java.util.Map;
  */
 @Component
 @ConditionalOnProperty(name = "agent.runtime.mode", havingValue = "embedded", matchIfMissing = true)
+@RequiredArgsConstructor
 public class RequirementQueryTool implements AgentTool<RequirementQueryTool.Input, ToolResult> {
 
     private final RdmpClient rdmpClient;
-
-    public RequirementQueryTool(RdmpClient rdmpClient) {
-        this.rdmpClient = rdmpClient;
-    }
 
     /** 供运行时取需求平台访问入口（实体解析、只读核对）。 */
     public RdmpClient rdmpClient() {

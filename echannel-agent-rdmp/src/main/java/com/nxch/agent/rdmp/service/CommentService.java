@@ -7,6 +7,7 @@ import com.nxch.agent.rdmp.entity.ReqRequirement;
 import com.nxch.agent.rdmp.mapper.ReqCommentMapper;
 import com.nxch.agent.rdmp.mapper.ReqHistoryMapper;
 import com.nxch.agent.rdmp.mapper.ReqRequirementMapper;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,18 +23,12 @@ import static com.nxch.agent.rdmp.service.Services.operator;
  */
 @Service
 @Slf4j
+@RequiredArgsConstructor
 public class CommentService {
 
     private final ReqCommentMapper commentMapper;
     private final ReqRequirementMapper requirementMapper;
     private final ReqHistoryMapper historyMapper;
-
-    public CommentService(ReqCommentMapper commentMapper, ReqRequirementMapper requirementMapper,
-                          ReqHistoryMapper historyMapper) {
-        this.commentMapper = commentMapper;
-        this.requirementMapper = requirementMapper;
-        this.historyMapper = historyMapper;
-    }
 
     @Transactional
     public ReqComment create(long requirementId, String content) {

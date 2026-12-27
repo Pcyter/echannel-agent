@@ -3,6 +3,7 @@ package com.nxch.agent.app.controller;
 import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.core.conversation.ConversationHistoryStore;
 import com.nxch.agent.core.conversation.ConversationTurn;
+import com.nxch.agent.core.guard.DefaultMasker;
 import com.nxch.agent.core.guard.TraceContext;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
@@ -79,7 +80,8 @@ class ChatTurnOrchestratorTest {
         RecordingSessionStore sessions = new RecordingSessionStore();
         ConversationHistoryStore history = Mockito.mock(ConversationHistoryStore.class);
         ChatTurnOrchestrator orchestrator = new ChatTurnOrchestrator(
-                runtime, sessions, AgentProperties.defaults(), history);
+                runtime, sessions, AgentProperties.defaults(), history,
+                new DefaultMasker());
 
         TraceContext.set("trace-1", "task-1", "web-console");
         try {
@@ -109,7 +111,8 @@ class ChatTurnOrchestratorTest {
         RecordingSessionStore sessions = new RecordingSessionStore();
         ConversationHistoryStore history = Mockito.mock(ConversationHistoryStore.class);
         ChatTurnOrchestrator orchestrator = new ChatTurnOrchestrator(
-                runtime, sessions, AgentProperties.defaults(), history);
+                runtime, sessions, AgentProperties.defaults(), history,
+                new DefaultMasker());
 
         TraceContext.set("trace-3", "task-3", "web-console");
         try {
@@ -133,7 +136,8 @@ class ChatTurnOrchestratorTest {
         SessionStore sessions = new InMemorySessionStore(120);
         ConversationHistoryStore history = Mockito.mock(ConversationHistoryStore.class);
         ChatTurnOrchestrator orchestrator = new ChatTurnOrchestrator(
-                runtime, sessions, AgentProperties.defaults(), history);
+                runtime, sessions, AgentProperties.defaults(), history,
+                new DefaultMasker());
 
         TraceContext.set("trace-2", "task-2", "web-console");
         try {
@@ -161,7 +165,8 @@ class ChatTurnOrchestratorTest {
         RecordingSessionStore sessions = new RecordingSessionStore();
         ConversationHistoryStore history = Mockito.mock(ConversationHistoryStore.class);
         ChatTurnOrchestrator orchestrator = new ChatTurnOrchestrator(
-                runtime, sessions, AgentProperties.defaults(), history);
+                runtime, sessions, AgentProperties.defaults(), history,
+                new DefaultMasker());
 
         TraceContext.set("trace-5", "task-5", "web-console");
         try {
@@ -193,7 +198,8 @@ class ChatTurnOrchestratorTest {
         Mockito.when(sessions.load(any(), any())).thenReturn(Optional.empty());
         ConversationHistoryStore history = Mockito.mock(ConversationHistoryStore.class);
         ChatTurnOrchestrator orchestrator = new ChatTurnOrchestrator(
-                runtime, sessions, AgentProperties.defaults(), history);
+                runtime, sessions, AgentProperties.defaults(), history,
+                new DefaultMasker());
 
         ChatRequest request = new ChatRequest("s2", "有哪些需求", List.of(), 8);
         assertThat(orchestrator.invokeSync(request, false)).isEqualTo(orchestrator.invokeSync(request, false));
@@ -209,7 +215,8 @@ class ChatTurnOrchestratorTest {
         Mockito.when(runtime.invoke(any(AgentRequest.class), any(ToolContext.class))).thenReturn(REPLY);
         ChatController controller = new ChatController(
                 new ChatTurnOrchestrator(runtime, new InMemorySessionStore(120),
-                        AgentProperties.defaults(), Mockito.mock(ConversationHistoryStore.class)));
+                        AgentProperties.defaults(), Mockito.mock(ConversationHistoryStore.class),
+                        new DefaultMasker()));
 
         TraceContext.set("trace-1", "task-9", "u1");
         try {

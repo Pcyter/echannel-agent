@@ -11,6 +11,7 @@ import com.nxch.agent.core.runtime.Confidence;
 import com.nxch.agent.core.runtime.TurnStatus;
 import com.nxch.agent.core.runtime.Usage;
 import com.nxch.agent.core.tool.ToolContext;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
@@ -32,13 +33,10 @@ import java.util.UUID;
 @Primary
 @ConditionalOnProperty(name = "agent.runtime.mode", havingValue = "a2a")
 @Slf4j
+@RequiredArgsConstructor
 public class A2aAgentRuntime implements AgentRuntime {
 
     private final A2aClient client;
-
-    public A2aAgentRuntime(A2aClient client) {
-        this.client = client;
-    }
 
     @Override
     public AgentReply invoke(AgentRequest request, ToolContext context) {

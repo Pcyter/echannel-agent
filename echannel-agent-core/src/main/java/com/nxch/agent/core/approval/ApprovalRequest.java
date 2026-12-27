@@ -1,12 +1,17 @@
 package com.nxch.agent.core.approval;
 
 import com.nxch.agent.core.runtime.RiskLevel;
+import lombok.RequiredArgsConstructor;
 
 import java.time.Instant;
 
 /**
  * 审批单。写操作必须先经此处，超时默认拒绝。
+ *
+ * <p>构造器由 {@link RequiredArgsConstructor} 按 final 字段生成（8 参，顺序与字段声明一致）；
+ * {@code state} 初始为 {@link ApprovalState#PENDING}，其余决策字段由 {@code decide} 写入。</p>
  */
+@RequiredArgsConstructor
 public class ApprovalRequest {
 
     private final String id;
@@ -18,23 +23,10 @@ public class ApprovalRequest {
     private final Instant createdAt;
     private final Instant expireAt;
 
-    private ApprovalState state;
+    private ApprovalState state = ApprovalState.PENDING;
     private Instant decidedAt;
     private String decidedBy;
     private String comment;
-
-    public ApprovalRequest(String id, String taskId, String traceId, String requester,
-                           String action, RiskLevel risk, Instant createdAt, Instant expireAt) {
-        this.id = id;
-        this.taskId = taskId;
-        this.traceId = traceId;
-        this.requester = requester;
-        this.action = action;
-        this.risk = risk;
-        this.createdAt = createdAt;
-        this.expireAt = expireAt;
-        this.state = ApprovalState.PENDING;
-    }
 
     public void decide(ApprovalState decision, String decidedBy, String comment, Instant now) {
         if (state != ApprovalState.PENDING) {

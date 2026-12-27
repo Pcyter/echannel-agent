@@ -5,6 +5,7 @@ import com.nxch.agent.rdmp.service.CommentService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -24,13 +25,10 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/api/v1/requirements/{id}/comments")
+@RequiredArgsConstructor
 public class CommentController {
 
     private final CommentService commentService;
-
-    public CommentController(CommentService commentService) {
-        this.commentService = commentService;
-    }
 
     public record CreateCommentRequest(
             @NotBlank(message = "内容不能为空")

@@ -4,6 +4,7 @@ import com.mybatisflex.core.query.QueryMethods;
 import com.mybatisflex.core.query.QueryWrapper;
 import com.nxch.agent.rdmp.mapper.ReqRequirementMapper;
 import com.mybatisflex.core.row.Row;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
@@ -17,6 +18,7 @@ import static com.nxch.agent.rdmp.entity.table.ReqRequirementTableDef.REQ_REQUIR
  * 全局 8 状态计数，只统计未逻辑删除的需求。
  */
 @Service
+@RequiredArgsConstructor
 public class StatsService {
 
     /** 需求状态全集（技术设计 §5.1），统计口径"含 0 值"。 */
@@ -24,10 +26,6 @@ public class StatsService {
             "DRAFT", "REVIEWING", "SCHEDULED", "DEVELOPING", "ACCEPTED", "CLOSED", "REJECTED", "CANCELLED");
 
     private final ReqRequirementMapper requirementMapper;
-
-    public StatsService(ReqRequirementMapper requirementMapper) {
-        this.requirementMapper = requirementMapper;
-    }
 
     public Map<String, Long> statusCounts() {
         Map<String, Long> counts = new LinkedHashMap<>();

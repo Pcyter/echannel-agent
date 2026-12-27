@@ -45,6 +45,8 @@ class RequirementWorkflowToolServiceTest {
         idempotency = new McpPersistIdempotency();
         service = new RequirementWorkflowToolService(requirementService, requirementMapper,
                 commentMapper, codeSeqGenerator, idempotency);
+        // 工具清单登记已移出构造器（容器在 @PostConstruct 阶段调用），单测手工补这一步。
+        service.registerToolCatalog();
     }
 
     /** 模拟一条已创建的需求。 */

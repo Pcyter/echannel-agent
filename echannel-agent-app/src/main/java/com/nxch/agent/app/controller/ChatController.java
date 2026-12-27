@@ -1,14 +1,10 @@
 package com.nxch.agent.app.controller;
 
-import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.runtime.config.TraceIdFilter;
-import com.nxch.agent.core.conversation.ConversationHistoryStore;
 import com.nxch.agent.core.guard.TraceContext;
-import com.nxch.agent.core.runtime.AgentRuntime;
-import com.nxch.agent.core.session.SessionStore;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -25,22 +21,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1")
 @Slf4j
+@RequiredArgsConstructor
 public class ChatController {
 
     private final ChatTurnOrchestrator orchestrator;
-
-    @Autowired
-    public ChatController(ChatTurnOrchestrator orchestrator) {
-        this.orchestrator = orchestrator;
-    }
-
-    /**
-     * 供测试直接构造，保持既有契约不变：内部组装默认 {@link ChatTurnOrchestrator}。
-     */
-    public ChatController(AgentRuntime agentRuntime, SessionStore sessionStore,
-                          AgentProperties properties, ConversationHistoryStore history) {
-        this(new ChatTurnOrchestrator(agentRuntime, sessionStore, properties, history));
-    }
 
     /**
      * POST {@code /api/v1/chat}：同步执行一轮对话。

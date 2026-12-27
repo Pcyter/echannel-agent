@@ -3,6 +3,7 @@ package com.nxch.agent.graph.workflow;
 import com.alibaba.cloud.ai.graph.GraphRepresentation;
 import com.alibaba.cloud.ai.graph.RunnableConfig;
 import com.alibaba.cloud.ai.graph.state.StateSnapshot;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -19,16 +20,13 @@ import java.util.Map;
  * {@code updateState} / {@code withResume}，因此「查看」在实现层就不具备推进流程的能力。</p>
  */
 @Component
+@RequiredArgsConstructor
 public class GraphViewQuery {
 
     /** 结构图标题，渲染后显示在图上。 */
     public static final String DIAGRAM_TITLE = "需求审批工作流";
 
     private final RequirementApprovalGraph graph;
-
-    public GraphViewQuery(RequirementApprovalGraph graph) {
-        this.graph = graph;
-    }
 
     /**
      * 按表示类型取结构图文本。

@@ -9,6 +9,7 @@ import com.nxch.agent.core.runtime.DialoguePersona;
 import com.nxch.agent.core.runtime.Usage;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolRegistry;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -21,15 +22,11 @@ import java.util.UUID;
  * 多轮工具编排由上层对话运行时承担，本类同时作为其自然回答与异常降级的回退实现。</p>
  */
 @Component
+@RequiredArgsConstructor
 public class DefaultAgentRuntime implements AgentRuntime {
 
     private final ModelGateway modelGateway;
     private final ToolRegistry toolRegistry;
-
-    public DefaultAgentRuntime(ModelGateway modelGateway, ToolRegistry toolRegistry) {
-        this.modelGateway = modelGateway;
-        this.toolRegistry = toolRegistry;
-    }
 
     @Override
     public AgentReply invoke(AgentRequest request, ToolContext context) {

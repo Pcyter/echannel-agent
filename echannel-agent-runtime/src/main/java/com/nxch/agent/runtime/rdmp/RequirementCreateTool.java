@@ -7,6 +7,7 @@ import com.nxch.agent.core.tool.AgentTool;
 import com.nxch.agent.core.tool.Permission;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolResult;
+import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -25,6 +26,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @Component
 @ConditionalOnProperty(name = "agent.runtime.mode", havingValue = "embedded", matchIfMissing = true)
+@RequiredArgsConstructor
 public class RequirementCreateTool implements AgentTool<RequirementCreateTool.Input, ToolResult> {
 
     /** 会话内写意图窗口（D1）：同会话同标题 10 分钟内视为同一意图，避免误伤历史同名需求。 */
@@ -38,10 +40,6 @@ public class RequirementCreateTool implements AgentTool<RequirementCreateTool.In
         boolean valid() {
             return Instant.now().isBefore(expiresAt);
         }
-    }
-
-    public RequirementCreateTool(RdmpClient rdmpClient) {
-        this.rdmpClient = rdmpClient;
     }
 
     public record Input(

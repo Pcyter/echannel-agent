@@ -8,7 +8,6 @@ import com.nxch.agent.runtime.rdmp.PendingTurn;
 import com.nxch.agent.core.conversation.AssistantSnapshot;
 import com.nxch.agent.core.conversation.ConversationHistoryStore;
 import com.nxch.agent.core.conversation.ConversationTurn;
-import com.nxch.agent.core.guard.DefaultMasker;
 import com.nxch.agent.core.guard.DenialReason;
 import com.nxch.agent.core.guard.Masker;
 import com.nxch.agent.core.guard.TraceContext;
@@ -20,8 +19,9 @@ import com.nxch.agent.core.session.SessionData;
 import com.nxch.agent.core.session.SessionMessage;
 import com.nxch.agent.core.session.SessionStore;
 import com.nxch.agent.core.tool.ToolContext;
+import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -41,32 +41,18 @@ import java.util.function.Consumer;
  */
 @Component
 @Slf4j
+@RequiredArgsConstructor
 public class ChatTurnOrchestrator {
 
     private final AgentRuntime agentRuntime;
     private final SessionStore sessionStore;
     private final AgentProperties properties;
     private final ConversationHistoryStore history;
+    @NonNull
     private final Masker masker;
     private final ConcurrentHashMap<String, CachedTurn> completed = new ConcurrentHashMap<>();
     /** 同任务号并发串行化（IDEM-01/G-11）：非 leader 请求等待 leader 完成并复用其结果，不各自执行写。 */
     private final ConcurrentHashMap<String, java.util.concurrent.locks.ReentrantLock> idemLocks = new ConcurrentHashMap<>();
-
-    public ChatTurnOrchestrator(AgentRuntime agentRuntime, SessionStore sessionStore,
-                                AgentProperties properties, ConversationHistoryStore history) {
-        this(agentRuntime, sessionStore, properties, history, new DefaultMasker());
-    }
-
-    @Autowired
-    public ChatTurnOrchestrator(AgentRuntime agentRuntime, SessionStore sessionStore,
-                                AgentProperties properties, ConversationHistoryStore history,
-                                Masker masker) {
-        this.agentRuntime = agentRuntime;
-        this.sessionStore = sessionStore;
-        this.properties = properties;
-        this.history = history;
-        this.masker = masker == null ? new DefaultMasker() : masker;
-    }
 
     /** 一轮已准备好的上下文；idempotencyKey 为 null 表示本次不做幂等复用。 */
     public record PreparedTurn(

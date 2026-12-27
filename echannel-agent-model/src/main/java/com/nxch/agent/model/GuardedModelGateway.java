@@ -5,6 +5,7 @@ import com.nxch.agent.core.guard.Gatekeeper;
 import com.nxch.agent.core.guard.AuditEvent;
 import com.nxch.agent.core.guard.AuditLogger;
 import com.nxch.agent.core.guard.TraceContext;
+import lombok.RequiredArgsConstructor;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -14,17 +15,12 @@ import java.util.List;
  * 守门装饰器。所有出网内容必须逐条经过 Gatekeeper，无旁路。
  * 任一消息被拒即整体拒绝，不做部分放行。
  */
+@RequiredArgsConstructor
 public class GuardedModelGateway implements ModelGateway {
 
     private final RawModelGateway delegate;
     private final Gatekeeper gatekeeper;
     private final AuditLogger auditLogger;
-
-    public GuardedModelGateway(RawModelGateway delegate, Gatekeeper gatekeeper, AuditLogger auditLogger) {
-        this.delegate = delegate;
-        this.gatekeeper = gatekeeper;
-        this.auditLogger = auditLogger;
-    }
 
     @Override
     public ModelResponse chat(List<ModelMessage> messages, ModelOptions options) {

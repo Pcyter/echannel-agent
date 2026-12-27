@@ -9,6 +9,7 @@ import com.nxch.agent.core.guard.TraceContext;
 import com.nxch.agent.core.runtime.Action;
 import com.nxch.agent.core.runtime.Clarification;
 import com.nxch.agent.core.runtime.Evidence;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -30,13 +31,10 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1")
 @Slf4j
+@RequiredArgsConstructor
 public class ConversationController {
 
     private final ConversationHistoryStore history;
-
-    public ConversationController(ConversationHistoryStore history) {
-        this.history = history;
-    }
 
     /**
      * GET {@code /api/v1/conversations}：按当前用户分页列出会话摘要。

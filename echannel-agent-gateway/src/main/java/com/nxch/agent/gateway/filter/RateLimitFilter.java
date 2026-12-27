@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,6 +46,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Slf4j
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 1)
+@RequiredArgsConstructor
 public class RateLimitFilter extends OncePerRequestFilter {
 
     static final int REJECTED_STATUS = 429;
@@ -78,17 +80,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     /**
      * 单测入口：注入秒级时钟并关掉汇总线程，保证"同一秒 50 次拒绝"这类断言可重复。
-     *
-     * @param epochSecond    秒级时钟
-     * @param summaryFlusher 是否启用后台汇总线程（生产 true；单测 false，由用例手动调用
-     *                       {@link #flushIfWindowRolled()}）
      */
-    public RateLimitFilter(GatewayProps props, LongSupplier epochSecond, boolean summaryFlusher) {
-        this.props = props;
-        this.epochSecond = epochSecond;
-        this.summaryFlusher = summaryFlusher;
-    }
-
     @PostConstruct
     public void initBucket() {
         GatewayProps.RateLimit cfg = props.rateLimit();

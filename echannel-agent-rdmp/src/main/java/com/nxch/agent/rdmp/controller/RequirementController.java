@@ -11,6 +11,7 @@ import com.nxch.agent.rdmp.controller.RequirementDtos.RequirementView;
 import com.nxch.agent.rdmp.controller.RequirementDtos.TransitionRequest;
 import com.nxch.agent.rdmp.controller.RequirementDtos.UpdateRequirementRequest;
 import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,13 +32,10 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/v1/requirements")
+@RequiredArgsConstructor
 public class RequirementController {
 
     private final RequirementService requirementService;
-
-    public RequirementController(RequirementService requirementService) {
-        this.requirementService = requirementService;
-    }
 
     /**
      * U05 POST {@code /api/v1/requirements}：创建需求（初始 {@code DRAFT} + 当日编号 + {@code CREATE} 留痕）。

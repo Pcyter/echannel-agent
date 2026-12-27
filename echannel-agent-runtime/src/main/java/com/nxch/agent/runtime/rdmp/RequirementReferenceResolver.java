@@ -2,6 +2,7 @@ package com.nxch.agent.runtime.rdmp;
 
 import com.nxch.agent.runtime.rdmp.RdmpDtos.PageResult;
 import com.nxch.agent.runtime.rdmp.RdmpDtos.RequirementView;
+import lombok.RequiredArgsConstructor;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -18,6 +19,7 @@ import java.util.regex.Pattern;
  * （客户端比对，不依赖上游是否精确查询）→ 唯一命中时经 U07 取 status/version。
  * 三种结果显式区分：RESOLVED / NOT_FOUND / AMBIGUOUS（候选 ≤5 条）。</p>
  */
+@RequiredArgsConstructor
 public class RequirementReferenceResolver {
 
     /** 编码格式 REQ-YYYYMMDD-NNNN。 */
@@ -48,10 +50,6 @@ public class RequirementReferenceResolver {
     }
 
     private final RdmpClient rdmpClient;
-
-    public RequirementReferenceResolver(RdmpClient rdmpClient) {
-        this.rdmpClient = rdmpClient;
-    }
 
     /** 解析入口：候选来源 = 当前输入 + 近 N 轮用户消息 + 工具结果文本。 */
     public Result resolve(String currentInput, List<String> recentUserMessages, List<String> toolTexts) {

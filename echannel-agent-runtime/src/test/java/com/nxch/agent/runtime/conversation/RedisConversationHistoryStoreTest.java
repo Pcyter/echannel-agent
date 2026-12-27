@@ -7,6 +7,7 @@ import com.nxch.agent.core.conversation.ConversationNotFoundException;
 import com.nxch.agent.core.conversation.ConversationPage;
 import com.nxch.agent.core.conversation.ConversationSummary;
 import com.nxch.agent.core.conversation.ConversationTurn;
+import com.nxch.agent.core.guard.DefaultMasker;
 import com.nxch.agent.core.runtime.Confidence;
 import com.nxch.agent.core.runtime.Evidence;
 import com.nxch.agent.core.runtime.TurnStatus;
@@ -66,7 +67,7 @@ class RedisConversationHistoryStoreTest {
         when(redis.opsForHash()).thenReturn(hashes);
         when(redis.opsForZSet()).thenReturn(zsets);
         properties = new ConversationProperties();
-        store = new RedisConversationHistoryStore(redis, properties);
+        store = new RedisConversationHistoryStore(redis, properties, new DefaultMasker());
     }
 
     @Test

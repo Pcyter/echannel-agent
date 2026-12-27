@@ -9,6 +9,7 @@ import com.nxch.agent.runtime.rdmp.DialogueExchange;
 import com.nxch.agent.runtime.rdmp.DialogueSlots;
 import com.nxch.agent.core.conversation.ConversationHistoryStore;
 import com.nxch.agent.core.conversation.ConversationTurn;
+import com.nxch.agent.core.guard.DefaultMasker;
 import com.nxch.agent.core.guard.TraceContext;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
@@ -39,6 +40,13 @@ class ChatControllerTest {
     private final Logger controllerLogger = (Logger) LoggerFactory.getLogger(ChatController.class);
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
 
+    /** 同步入口只依赖编排器：测试先装配不需要 Spring 的编排器再交给入口。 */
+    private static ChatController controllerOf(AgentRuntime runtime, SessionStore sessionStore,
+                                              ConversationHistoryStore history) {
+        return new ChatController(new ChatTurnOrchestrator(runtime, sessionStore,
+                AgentProperties.defaults(), history, new DefaultMasker()));
+    }
+
     @AfterEach
     void tearDown() {
         controllerLogger.detachAppender(appender);
@@ -56,7 +64,7 @@ class ChatControllerTest {
         Mockito.when(runtime.invoke(any(AgentRequest.class), any(ToolContext.class)))
                 .thenReturn(new AgentReply("t1", "已执行查询。", List.of(), Confidence.MEDIUM, List.of(),
                         Usage.unavailable(), false, null));
-        ChatController controller = new ChatController(runtime, sessionStore, AgentProperties.defaults(),
+        ChatController controller = controllerOf(runtime, sessionStore,
                 Mockito.mock(ConversationHistoryStore.class));
 
         TraceContext.set("trace-1", "task-1", "web-console");
@@ -89,7 +97,7 @@ class ChatControllerTest {
                     Usage.unavailable(), false, null);
         }).when(runtime).invoke(any(AgentRequest.class), any(ToolContext.class));
 
-        ChatController controller = new ChatController(runtime, sessionStore, AgentProperties.defaults(),
+        ChatController controller = controllerOf(runtime, sessionStore,
                 Mockito.mock(ConversationHistoryStore.class));
         ApiResponse<ChatResponse> response = controller.chat(
                 new ChatRequest("s1", "新建一个需求，标题：登录失败重试", List.of(), 8));
@@ -132,7 +140,7 @@ class ChatControllerTest {
         SessionStore sessionStore = Mockito.mock(SessionStore.class);
         Mockito.when(sessionStore.load(any())).thenReturn(Optional.empty());
         Mockito.when(runtime.invoke(any(AgentRequest.class), any(ToolContext.class))).thenReturn(reply);
-        ChatController controller = new ChatController(runtime, sessionStore, AgentProperties.defaults(),
+        ChatController controller = controllerOf(runtime, sessionStore,
                 Mockito.mock(ConversationHistoryStore.class));
         return controller.chat(new ChatRequest("s1", "帮我建一条需求", List.of(), 8)).data();
     }
@@ -194,7 +202,7 @@ class ChatControllerTest {
         Mockito.doThrow(new IllegalStateException("历史存储不可用"))
                 .when(history).appendTurn(any(), any(), any());
 
-        ChatController controller = new ChatController(runtime, sessionStore, AgentProperties.defaults(), history);
+        ChatController controller = controllerOf(runtime, sessionStore, history);
         ApiResponse<ChatResponse> response = controller.chat(
                 new ChatRequest("s1", "帮我查一下最近的需求", List.of(), 8));
 
@@ -218,7 +226,7 @@ class ChatControllerTest {
                 .thenReturn(new AgentReply("t1", "第二条是登录重试。", List.of(), Confidence.MEDIUM, List.of(),
                         Usage.unavailable(), false, null));
 
-        ChatController controller = new ChatController(runtime, sessionStore, AgentProperties.defaults(), history);
+        ChatController controller = controllerOf(runtime, sessionStore, history);
         TraceContext.set("trace-1", "task-1", "web-console");
         ApiResponse<ChatResponse> response;
         try {

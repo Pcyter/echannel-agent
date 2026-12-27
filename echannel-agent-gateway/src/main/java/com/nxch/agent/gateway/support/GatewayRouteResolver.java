@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.gateway.server.mvc.config.GatewayMvcProperties;
 import org.springframework.cloud.gateway.server.mvc.config.PredicateProperties;
@@ -24,6 +26,7 @@ import org.springframework.stereotype.Component;
  * 返回 {@code null}，由调用方按"未命中"处理；不抛异常、不影响转发。</p>
  */
 @Component
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public class GatewayRouteResolver {
 
     private static final String PATH_PREDICATE = "Path";
@@ -31,14 +34,10 @@ public class GatewayRouteResolver {
 
     private final List<Mapping> mappings;
 
-    /** 生产构造器：类里另有私有构造器供 {@link #of(Map)} 使用，故显式标注注入点。 */
+    /** 生产构造器：类里另有生成的私有构造器供 {@link #of(Map)} 使用，故显式标注注入点。 */
     @Autowired
     public GatewayRouteResolver(GatewayMvcProperties properties) {
         this(toMappings(properties));
-    }
-
-    private GatewayRouteResolver(List<Mapping> mappings) {
-        this.mappings = mappings;
     }
 
     /** 简单构造入口：以"前缀 pattern → 命中结果"直接装配（单测与手工装配用，不读 Spring 配置）。 */

@@ -15,6 +15,7 @@ import com.nxch.agent.runtime.rdmp.RequirementApproveTool;
 import com.nxch.agent.runtime.rdmp.RequirementCreateTool;
 import com.nxch.agent.runtime.rdmp.RequirementQueryTool;
 import com.nxch.agent.core.conversation.ConversationHistoryStore;
+import com.nxch.agent.core.guard.DefaultMasker;
 import com.nxch.agent.core.guard.TraceContext;
 import com.nxch.agent.core.runtime.AgentRuntime;
 import com.nxch.agent.core.session.InMemorySessionStore;
@@ -69,7 +70,7 @@ class ChatStreamControllerTest {
     private static MockMvc mvc(AgentRuntime runtime, ChatTurnOrchestrator holder[]) {
         ChatTurnOrchestrator orchestrator = new ChatTurnOrchestrator(runtime,
                 new InMemorySessionStore(120), AgentProperties.defaults(),
-                Mockito.mock(ConversationHistoryStore.class));
+                Mockito.mock(ConversationHistoryStore.class), new DefaultMasker());
         holder[0] = orchestrator;
         ChatStreamController controller = new ChatStreamController(
                 orchestrator, AgentProperties.defaults(), Runnable::run, SseEmitter::new);

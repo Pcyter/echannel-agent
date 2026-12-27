@@ -6,6 +6,7 @@ import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolException;
 import com.nxch.agent.core.tool.ToolRegistry;
 import com.nxch.agent.core.tool.ToolResult;
+import lombok.RequiredArgsConstructor;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -17,6 +18,7 @@ import java.util.Map;
  * 本类负责状态预检、版本冲突识别与一次流转调用，返回中立结果，由对话运行时统一组织文案。
  * 预检不通过或版本过期时绝不执行流转。</p>
  */
+@RequiredArgsConstructor
 public final class RequirementReviewFlow {
 
     public enum Status {
@@ -47,11 +49,6 @@ public final class RequirementReviewFlow {
 
     private final RdmpClient client;
     private final ToolRegistry registry;
-
-    public RequirementReviewFlow(RdmpClient client, ToolRegistry registry) {
-        this.client = client;
-        this.registry = registry;
-    }
 
     /** 只读刷新目标状态/版本；失败时返回 null，由调用方沿用旧值。 */
     public ResolvedReference refresh(ResolvedReference target) {

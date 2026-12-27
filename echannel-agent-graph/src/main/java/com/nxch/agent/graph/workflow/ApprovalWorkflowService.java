@@ -6,6 +6,7 @@ import com.alibaba.cloud.ai.graph.RunnableConfig;
 import com.alibaba.cloud.ai.graph.StateGraph;
 import com.alibaba.cloud.ai.graph.action.InterruptionMetadata;
 import com.alibaba.cloud.ai.graph.state.StateSnapshot;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -39,19 +40,19 @@ import static com.nxch.agent.graph.workflow.RequirementWorkflowState.WORKFLOW_ID
  */
 @Service
 @Slf4j
+@RequiredArgsConstructor
 public class ApprovalWorkflowService {
+
+    /** 生产默认超时：3 分钟。 */
+    private static final Duration DEFAULT_RUN_TIMEOUT = Duration.ofMinutes(3);
 
     private final RequirementApprovalGraph graph;
     private final Duration runTimeout;
 
+    /** 容器注入构造器：超时取生产默认值。 */
     @Autowired
     public ApprovalWorkflowService(RequirementApprovalGraph graph) {
-        this(graph, Duration.ofMinutes(3));
-    }
-
-    public ApprovalWorkflowService(RequirementApprovalGraph graph, Duration runTimeout) {
-        this.graph = graph;
-        this.runTimeout = runTimeout;
+        this(graph, DEFAULT_RUN_TIMEOUT);
     }
 
     /** 提交一条需求（新建模式）并推进到人工中断点或流程终点。 */

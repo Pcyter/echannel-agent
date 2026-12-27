@@ -1,5 +1,6 @@
 package com.nxch.agent.rdmp.service;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -12,16 +13,13 @@ import java.time.format.DateTimeFormatter;
  * t_req_code_seq 单行原子取号，LAST_INSERT_ID 连接级隔离，跳号可接受（BR-11）。
  */
 @Component
+@RequiredArgsConstructor
 public class CodeSeqGenerator {
 
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyyMMdd");
 
     private final JdbcTemplate jdbc;
-
-    public CodeSeqGenerator(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** 取当日下一个序号（Asia/Shanghai）。 */
     public int nextSeq(LocalDate date) {

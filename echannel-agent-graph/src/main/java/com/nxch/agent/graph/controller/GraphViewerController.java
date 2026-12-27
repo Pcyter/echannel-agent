@@ -1,6 +1,7 @@
 package com.nxch.agent.graph.controller;
 
 import com.nxch.agent.graph.workflow.GraphViewQuery;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,6 +22,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/workflows/debug")
 @Slf4j
+@RequiredArgsConstructor
 public class GraphViewerController {
 
     /** 结构图生成失败。 */
@@ -29,10 +31,6 @@ public class GraphViewerController {
     public static final int CODE_TRACE_UNAVAILABLE = 1012;
 
     private final GraphViewQuery query;
-
-    public GraphViewerController(GraphViewQuery query) {
-        this.query = query;
-    }
 
     /**
      * GET {@code /api/v1/workflows/debug/diagram}：生成流程结构图。
