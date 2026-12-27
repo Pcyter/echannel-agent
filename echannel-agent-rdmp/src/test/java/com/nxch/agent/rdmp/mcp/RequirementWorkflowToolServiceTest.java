@@ -150,14 +150,65 @@ class RequirementWorkflowToolServiceTest {
     }
 
     @Test
-    @DisplayName("工具清单：三类工具权限声明完整")
+    @DisplayName("工具清单：四类工具权限声明完整")
     void toolCatalogDeclaresPermissions() {
         assertThat(service.registry().require(RequirementWorkflowToolService.TOOL_QUERY).isWrite()).isFalse();
+        assertThat(service.registry().require(RequirementWorkflowToolService.TOOL_QUERY_BY_CODE).isWrite()).isFalse();
         assertThat(service.registry().require(RequirementWorkflowToolService.TOOL_WRITE_OPINION).isWrite()).isTrue();
         assertThat(service.registry().require(RequirementWorkflowToolService.TOOL_PERSIST).isWrite()).isTrue();
         assertThat(service.registry().names()).containsExactlyInAnyOrder(
                 RequirementWorkflowToolService.TOOL_QUERY,
+                RequirementWorkflowToolService.TOOL_QUERY_BY_CODE,
                 RequirementWorkflowToolService.TOOL_WRITE_OPINION,
                 RequirementWorkflowToolService.TOOL_PERSIST);
     }
+
+    @Test
+    @DisplayName("按编号精准查询：命中返回详情且零写入")
+    void queryByReqCodeReturnsDetailWithoutWrite() {
+        Page<ReqRequirement> page = new Page<>();
+        ReqRequirement r = new ReqRequirement();
+        r.setReqCode("REQ-20261224-0001");
+        r.setTitle("登录改造");
+        r.setStatus("DRAFT");
+        r.setVersion(1);
+        page.setRecords(List.of(r));
+        Mockito.when(requirementService.page(isNull(), isNull(), isNull(), isNull(),
+                eq("REQ-20261224-0001"), eq(1), eq(1))).thenReturn(page);
+
+        Map<String, Object> result = service.queryByReqCode("REQ-20261224-0001", "tester", "trace-1");
+
+        assertThat(result).containsEntry("reqCode", "REQ-20261224-0001")
+                .containsEntry("title", "登录改造")
+                .containsEntry("status", "DRAFT")
+                .containsEntry("version", 1)
+                .containsEntry("found", true);
+        Mockito.verifyNoInteractions(commentMapper);
+        Mockito.verify(requirementService, Mockito.never()).create(anyString(), anyString(),
+                any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("按编号精准查询：未命中返回 found=false 且不报错")
+    void queryByReqCodeMissReturnsNotFound() {
+        Page<ReqRequirement> page = new Page<>();
+        page.setRecords(List.of());
+        Mockito.when(requirementService.page(isNull(), isNull(), isNull(), isNull(),
+                eq("REQ-NOPE"), eq(1), eq(1))).thenReturn(page);
+
+        Map<String, Object> result = service.queryByReqCode("REQ-NOPE", "tester", "trace-1");
+
+        assertThat(result).containsEntry("reqCode", "REQ-NOPE").containsEntry("found", false);
+        Mockito.verifyNoInteractions(commentMapper);
+    }
+
+    @Test
+    @DisplayName("按编号精准查询：缺少身份标识时默认拒绝且不触达服务")
+    void queryByReqCodeRejectsMissingIdentity() {
+        assertThatThrownBy(() -> service.queryByReqCode("REQ-20261224-0001", "", "trace-1"))
+                .isInstanceOf(ToolNotAuthorizedException.class)
+                .hasMessageContaining("身份");
+        Mockito.verifyNoInteractions(requirementService);
+    }
+
 }

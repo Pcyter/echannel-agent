@@ -28,6 +28,8 @@ public class RequirementWorkflowToolService {
 
     /** 查询工具名。 */
     public static final String TOOL_QUERY = "rdmp_requirement_search";
+    /** 按需求编号精准查询工具名。 */
+    public static final String TOOL_QUERY_BY_CODE = "rdmp_requirement_query_by_code";
     /** 审批意见写入工具名。 */
     public static final String TOOL_WRITE_OPINION = "rdmp_requirement_write_opinion";
     /** 需求落库工具名。 */
@@ -54,6 +56,9 @@ public class RequirementWorkflowToolService {
                 .register(new McpToolAuthorization.ToolDescriptor(TOOL_QUERY,
                         McpToolAuthorization.PERMISSION_READ_ONLY,
                         "按关键词查询历史需求标题，供需求分析阶段参考。只读。"))
+                .register(new McpToolAuthorization.ToolDescriptor(TOOL_QUERY_BY_CODE,
+                        McpToolAuthorization.PERMISSION_READ_ONLY,
+                        "按需求编号精准查询需求只读详情。只读。"))
                 .register(new McpToolAuthorization.ToolDescriptor(TOOL_WRITE_OPINION,
                         McpToolAuthorization.PERMISSION_WRITE,
                         "写入审批意见到指定需求。写操作，须显式授权。"))
@@ -82,6 +87,36 @@ public class RequirementWorkflowToolService {
                 .forEach(r -> titles.add(r.getTitle()));
         log.info("MCP 工具调用 {} traceId={} 命中 {} 条", TOOL_QUERY, traceId, titles.size());
         return titles;
+    }
+
+    /**
+     * 按需求编号精准查询需求只读详情（只读，零写入）。
+     *
+     * <p>命中返回编号、标题、当前状态与版本号；未命中返回 {@code found=false} 与入参编号，
+     * 不抛"详情不存在"类错误。缺 {@code userId}/{@code traceId} 时按默认拒绝口径抛异常。</p>
+     *
+     * @param reqCode 需求编号（精确匹配）
+     * @param userId  调用方用户标识
+     * @param traceId 链路追踪标识
+     */
+    public Map<String, Object> queryByReqCode(String reqCode, String userId, String traceId) {
+        McpToolAuthorization.ToolDescriptor descriptor = registry.require(TOOL_QUERY_BY_CODE);
+        McpToolAuthorization.authorize(descriptor, Set.of(), userId, traceId);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("reqCode", reqCode);
+        List<ReqRequirement> records = requirementService.page(null, null, null, null, reqCode, 1, 1).getRecords();
+        if (records.isEmpty()) {
+            data.put("found", false);
+            log.info("MCP 工具调用 {} reqCode={} traceId={} 未命中", TOOL_QUERY_BY_CODE, reqCode, traceId);
+            return data;
+        }
+        ReqRequirement r = records.get(0);
+        data.put("title", r.getTitle());
+        data.put("status", r.getStatus());
+        data.put("version", r.getVersion());
+        data.put("found", true);
+        log.info("MCP 工具调用 {} reqCode={} traceId={} 命中", TOOL_QUERY_BY_CODE, reqCode, traceId);
+        return data;
     }
 
     /**

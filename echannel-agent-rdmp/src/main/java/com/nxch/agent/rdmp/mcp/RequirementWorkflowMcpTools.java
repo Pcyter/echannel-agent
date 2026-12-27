@@ -35,6 +35,14 @@ public class RequirementWorkflowMcpTools {
         return service.searchSimilarTitles(keyword, context.userId(), context.traceId());
     }
 
+    /** 按需求编号精准查询（只读）。 */
+    @McpTool(name = RequirementWorkflowToolService.TOOL_QUERY_BY_CODE,
+            description = "按需求编号精准查询需求详情。只读，不产生写入。")
+    public Map<String, Object> queryByReqCode(
+            @McpToolParam(description = "需求编号（精确匹配）", required = true) String reqCode) {
+        return service.queryByReqCode(reqCode, context.userId(), context.traceId());
+    }
+
     /** 审批意见写入（写）。 */
     @McpTool(name = RequirementWorkflowToolService.TOOL_WRITE_OPINION,
             description = "向指定需求写入审批意见。写操作，须在 X-Allowed-Tools 中显式授权。")
