@@ -83,6 +83,8 @@ agent:
     read-timeout-ms: 3000
   a2a:
     base-url: ${A2A_BASE_URL:http://localhost:8082}
+    # 任务状态落盘目录：重启后仍能按同一任务标识取回结果，空值表示只保留进程内缓存
+    task-store-dir: ${A2A_TASK_STORE_DIR:./data/a2a-tasks}
   runtime:
     mode: embedded
 
