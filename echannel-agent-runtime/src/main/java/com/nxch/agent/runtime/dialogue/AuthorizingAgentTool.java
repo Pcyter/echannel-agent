@@ -80,6 +80,10 @@ public class AuthorizingAgentTool implements io.agentscope.core.tool.AgentTool {
         return delegate.permission() == Permission.READ_ONLY;
     }
 
+    // [9] 授权闸门：模型调工具的唯一入口。来源是 [8] 的 Toolkit 路由；去向是下面的 delegate.invoke
+    //（落到 [10] 工具实现、必要时由 [11] 改数据）；正常信号是 recorder.recordOk 记下「工具+入参+结果摘要」。
+    // 失败分界：只读直接放行，写工具必须在本轮 allowedTools 内；被拒时回一句中文说明而不抛异常
+    //（抛出会中断整轮，或把英文异常喂给模型）；同一「工具+入参」已成功执行过则复用首次结果，避免重复写入。
     @Override
     public Mono<ToolResultBlock> callAsync(ToolCallParam param) {
         return Mono.fromCallable(() -> {
@@ -116,6 +120,7 @@ public class AuthorizingAgentTool implements io.agentscope.core.tool.AgentTool {
 
     /** 授权判定：写操作必须显式列入 allowedTools。 */
     void checkPermission() {
+        // [9] 默认拒绝的判定点：只读放行，写工具必须出现在本轮授权清单里，否则调用方会得到「需要授权」。
         if (delegate.permission() == Permission.READ_ONLY) {
             return;
         }

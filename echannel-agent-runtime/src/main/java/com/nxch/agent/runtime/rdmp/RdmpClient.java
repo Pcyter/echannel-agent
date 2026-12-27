@@ -118,6 +118,11 @@ public class RdmpClient {
         }
     }
 
+    // [11] 数据面出口：整条对话链路真正改数据的位置，就是下面的创建/流转（含驳回）两个方法。
+    // 来源是 [10] 的工具实现与运行时审批编排；去向是需求平台 HTTP 接口；正常信号是解包出 RequirementView。
+    // 失败分界：4xx/5xx 包成 ToolException（带 code/msg/traceId），连不上包成 RdmpUnavailableException
+    //（文案必带「需求平台」，避免与「需求不存在」混淆）。
+    // 请求必须带同源 X-Trace-Id，数据面日志才能与对话侧按 traceId 串成一条链。
     /** U05 新增需求。 */
     public RequirementView create(CreateRequirementRequest body, String userId) {
         return call(TOOL_CREATE, () -> rest.post()
@@ -130,6 +135,7 @@ public class RdmpClient {
                 .body(VIEW_TYPE));
     }
 
+    // [11] 同属写出口：approve 与 reject 都经这一个方法，按 body.action 分流工具别名。
     /** U09 审批流转：approve 固定走审批工具别名，reject 走驳回工具别名。 */
     public RequirementView transition(long id, TransitionRequest body, String userId) {
         String tool = "reject".equals(body == null ? null : body.action()) ? TOOL_REJECT : TOOL_APPROVE;

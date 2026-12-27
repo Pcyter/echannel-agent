@@ -67,6 +67,13 @@ public class ChatStreamController {
      * 响应为 {@code text/event-stream}：阶段事件走 {@code thinking} 帧、最终结果走 {@code result} 帧
      * （与 {@code POST /api/v1/chat} 同构），仅传输或未预期异常才发 {@code error} 帧；
      * 业务降级仍由 {@code result} 帧承载。每 15 秒发送心跳注释，客户端断开或超时后心跳自动取消。
+     *
+     * <p><b>链路位置 [1]</b>（编号与其它跳转点互引）。来源：浏览器经网关进来的 POST，本方法不做
+     * 任何业务判断。去向：只把请求交给 {@link ChatTurnOrchestrator#prepare} 与
+     * {@link ChatTurnOrchestrator#streamReply}，自身不选工具、不碰数据面。正常信号：日志
+     * {@code chat.stream traceId=… taskId=… cached=}、每 15 秒一帧心跳注释、最后一个 {@code result}
+     * 帧。失败分界：只有传输或未预期异常才发 {@code error} 帧；业务降级（模型截断、写授权被拒）
+     * 仍走 {@code result}，因此「看到 error 帧」等价于「不是业务层的问题」。
      */
     @PostMapping(value = "/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@Valid @RequestBody ChatRequest request,

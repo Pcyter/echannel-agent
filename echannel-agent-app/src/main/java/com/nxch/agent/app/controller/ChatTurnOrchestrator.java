@@ -46,6 +46,15 @@ import java.util.function.Consumer;
 @RequiredArgsConstructor
 public class ChatTurnOrchestrator {
 
+    /**
+     * <b>[4] 运行时分岔点</b>：这里注入的实现由 {@code agent.runtime.mode} 决定，排查「工具到底跑在
+     * 哪台进程」只需看这个字段的实际类型。来源 {@link #streamReply}；去向由配置取值决定：
+     * {@code embedded}（配置默认值）→ 同 JVM 的
+     * {@code AgentScopeDialogueRuntime}，工具在本进程执行；{@code a2a} → {@code A2aAgentRuntime}，
+     * 请求转发到 :8082，由那边的同一套运行时执行工具。正常信号：两种模式都回 {@code AgentReply}，
+     * 上层代码不区分。失败分界：{@code a2a} 模式下工具动作只出现在 :8082 的日志里，本进程看不到
+     * 工具调用——排查时不能据此判断「工具没执行」。
+     */
     private final AgentRuntime agentRuntime;
     private final SessionStore sessionStore;
     private final AgentProperties properties;
@@ -77,6 +86,13 @@ public class ChatTurnOrchestrator {
         }
     }
 
+    /**
+     * <b>[2] 链路位置</b>：恢复会话 → 拼装本轮请求 → 计算幂等键。来源 {@link ChatStreamController}；
+     * 去向 {@link #streamReply}（流式）或 {@link #invokeSync}（同步）。正常信号：返回值里的
+     * {@code idempotencyKey} 非空即表示本次可幂等复用——它要求调用方带了 {@code X-Task-Id}，
+     * 且键为 {@code userId|sessionId|taskId}。失败分界：本方法只读会话、不执行工具，工具与模型的
+     * 问题一律发生在下游。
+     */
     public PreparedTurn prepare(ChatRequest request, boolean idempotent) {
         String traceId = TraceContext.traceIdOr("-");
         String taskId = TraceContext.taskId().orElse("-");
@@ -135,6 +151,12 @@ public class ChatTurnOrchestrator {
         return cached.response();
     }
 
+    /**
+     * <b>[3] 链路位置</b>：纯转发，本层没有业务分支。来源 {@link #prepare}；去向
+     * {@code AgentRuntime#invokeStream}，{@code progress} 就是 SSE「thinking」帧的出口。正常信号：
+     * 运行时的阶段回调逐帧回传。失败分界：本方法不捕获异常，模型或工具的问题在下游表现为降级
+     * 回复或异常，由调用方决定发 {@code result} 还是 {@code error} 帧。
+     */
     public AgentReply streamReply(PreparedTurn turn, Consumer<ThinkingEvent> progress) {
         return agentRuntime.invokeStream(turn.agentRequest(), turn.context(), progress);
     }

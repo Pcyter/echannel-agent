@@ -117,6 +117,13 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         return invokeStream(request, context, null);
     }
 
+    /**
+     * <b>[5] 链路位置</b>：一轮对话的运行时入口，同步 {@link #invoke} 也走这里。来源
+     * {@code ChatTurnOrchestrator#streamReply}；去向 {@link #buildAgent} 装配 agent，随后进入 ReAct
+     * 循环（见 [7]）。正常信号：会话按 {@code (userId, sessionId)} 复合键命中、续跑请求重放原输入、
+     * {@code maxIters} 被夹在 {@code [1, HARD_MAX_ROUNDS]}。失败分界：模型输出截断、出网内容被拦截、
+     * 通道异常都在本方法内降级为可读回复，不向上抛。
+     */
     @Override
     public AgentReply invokeStream(AgentRequest request, ToolContext context,
                                    Consumer<ThinkingEvent> progress) {
@@ -172,6 +179,12 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         // 用户原话事实抽取：只有这些值才允许以 user 来源落槽
         Map<String, String> userFacts = new UserInputFacts().extract(effectiveInput);
 
+        // [7] ReAct 循环本体：来源是 [6] 装配好的 agent；去向是循环内反复「想 → 调工具 → 看结果」；
+        // 正常信号是 thinking.result() 取到最终 reply（随后继续实体解析与审批编排）；maxIters 到顶收敛，
+        // 整个循环共用一个整体超时，输出截断与出网拦截在下面的 catch 降级，其它通道异常走兜底 catch。
+        // [8] 工具调用出口：来源是模型产出的 tool_call，去向是 [9] 的授权闸门（Toolkit 按名字路由）；
+        // 正常信号是工具结果回灌模型、进入下一轮；失败分界是工具名不在 [6] 注册集合（路由不到）、
+        // 参数不合法（schema 不声明 required，必填由工具自身校验并给中文提示）。
         Msg reply;
         try {
             agent.streamEvents(toMessages(session, request, effectiveInput), RuntimeContext.empty())
@@ -405,6 +418,12 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         }
     }
 
+    /**
+     * <b>[6] 装配本轮 agent</b>：{@code Toolkit} 只注册 {@code DIALOGUE_TOOLS} 里的 4 个工具（需求创建 /
+     * 查询 / 审批 / 驳回），每个都包一层
+     * {@link AuthorizingAgentTool}。模型能看到的工具面由这里决定——注册表里没有的工具，模型就算产出
+     * 同名 tool_call 也路由不到。每轮调用都重建 agent，因此写授权清单按轮独立，不会被上一轮放大。
+     */
     private ReActAgent buildAgent(AgentScopeModelAdapter adapter, ToolRunRecorder recorder,
                                   AgentRequest request, ToolContext context, int maxIters) {
         Toolkit toolkit = new Toolkit();

@@ -56,6 +56,10 @@ public class RequirementQueryTool implements AgentTool<RequirementQueryTool.Inpu
         return Permission.READ_ONLY;
     }
 
+    // [10] 工具实现落到数据面：来源是 [9] 放行后的 delegate.invoke；去向是 RdmpClient 的只读分页与写接口（见 [11]）；
+    // 正常信号是回一个 ToolResultBlock（text 或 data）；失败分界是数据面异常抛上去，由 [9] 包成中文 error 块，
+    // 不中断整轮。提醒：写操作并不只由模型 tool_call 触发，AgentScopeDialogueRuntime 的审批编排也会直接调写工具，
+    // 所以「模型没调工具」不能推断成「本次没有写入」。
     @Override
     public ToolResult invoke(Input input, ToolContext ctx) {
         Input in = input == null ? new Input(null, null, null, null, 1, 20) : input;
