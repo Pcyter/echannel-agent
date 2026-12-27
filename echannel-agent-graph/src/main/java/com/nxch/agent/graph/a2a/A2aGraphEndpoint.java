@@ -139,7 +139,8 @@ public class A2aGraphEndpoint {
                 return JsonRpcResponse.fail(id, A2aProtocol.ErrorCode.UNAUTHORIZED,
                         "未执行：该审批决策需要显式授权", traceId);
             }
-            view = service.decide(workflowId, decision, text(params.get("opinion")), traceId);
+            // 跨服务决策复用本地身份校验：调用方身份直接透传，不因「来自内部服务」而放宽（design D3）
+            view = service.decide(workflowId, decision, text(params.get("opinion")), traceId, userId);
         } else {
             String title = text(params.get("title"));
             String description = text(params.get("description"));
@@ -155,7 +156,8 @@ public class A2aGraphEndpoint {
                                 workflowId, title, description, text(params.get("priority")), traceId, userId),
                         new ApprovalWorkflowService.ReviewTarget(
                                 requirementId.isBlank() ? null : requirementId,
-                                reqCode.isBlank() ? null : reqCode));
+                                reqCode.isBlank() ? null : reqCode,
+                                intOrNull(params.get("version"))));
                 return JsonRpcResponse.ok(id, toTask(view));
             }
             if (title.isBlank()) {
@@ -242,5 +244,18 @@ public class A2aGraphEndpoint {
 
     private static String text(Object value) {
         return value == null ? "" : String.valueOf(value).trim();
+    }
+
+    /** 解析可选的版本号；非法或缺失按“未携带”处理，不参与版本比对。 */
+    private static Integer intOrNull(Object value) {
+        String raw = text(value);
+        if (!raw.matches("\\d+")) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(raw);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 }

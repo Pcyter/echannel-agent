@@ -102,6 +102,7 @@ public class AuthorizingAgentTool implements io.agentscope.core.tool.AgentTool {
                 return ToolResultBlock.text(previous.summary());
             }
             try {
+                //TODO  调用工具
                 Object result = delegate.invoke(bind(arguments), context);
                 String text = textOf(result);
                 recorder.recordOk(delegate.name(), arguments, text);

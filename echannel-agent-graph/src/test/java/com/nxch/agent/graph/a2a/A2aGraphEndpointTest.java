@@ -102,11 +102,31 @@ class A2aGraphEndpointTest {
     }
 
     @Test
+    @DisplayName("A2A 决策身份不匹配：拒绝、不恢复流程、零写入")
+    void decideWithMismatchedIdentityIsRejected() {
+        call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(
+                "action", "submit", "workflowId", "wf-a2a-mismatch",
+                "title", "标题", "description", "描述", "reviewer", "reviewer-a"),
+                "reporter-a", "trace-1", null);
+
+        JsonRpcResponse decided = call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(
+                "action", "decide", "workflowId", "wf-a2a-mismatch",
+                "decision", "APPROVE", "opinion", ""),
+                "reviewer-b", "trace-2", "rdmp_requirement_persist");
+
+        assertThat(decided.error()).isNull();
+        A2aTask task = (A2aTask) decided.result();
+        assertThat(task.status().state()).isEqualTo("input-required");
+        assertThat(String.valueOf(task.metadata().get("failure"))).contains("审批人");
+        assertThat(tools.persistCount).isZero();
+    }
+
+    @Test
     @DisplayName("跨进程 HITL：提交→等待审批→批准恢复→GetTask，仅落库一次")
     void hitlSubmitThenApproveThenGetTask() {
         JsonRpcResponse submitted = call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(
                 "action", "submit", "workflowId", "wf-a2a-1",
-                "title", "标题", "description", "描述", "priority", "P1"),
+                "title", "标题", "description", "描述", "priority", "P1", "reviewer", "user-1"),
                 "user-1", "trace-1", null);
         assertThat(submitted.error()).isNull();
         A2aTask task = (A2aTask) submitted.result();
@@ -156,7 +176,7 @@ class A2aGraphEndpointTest {
     void rejectTerminatesWithoutPersisting() {
         call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(
                 "action", "submit", "workflowId", "wf-a2a-reject",
-                "title", "标题", "description", "描述"),
+                "title", "标题", "description", "描述", "reviewer", "user-1"),
                 "user-1", "trace-1", null);
 
         // 空意见驳回：不推进，仍停在中断点等待补充
@@ -183,7 +203,7 @@ class A2aGraphEndpointTest {
     void unauthorizedWriteDecisionRejected() {
         call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(
                 "action", "submit", "workflowId", "wf-a2a-deny",
-                "title", "标题", "description", "描述"),
+                "title", "标题", "description", "描述", "reviewer", "user-1"),
                 "user-1", "trace-1", null);
 
         JsonRpcResponse decided = call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(

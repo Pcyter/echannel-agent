@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch, type Component } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { ChatDotRound, Edit, More, Plus, Right } from '@element-plus/icons-vue'
 import { ApiError } from '../api/http'
 import {
@@ -28,6 +28,15 @@ import {
   userOptions
 } from '../rdmp/store'
 import { errText } from '../rdmp/errors'
+import {
+  WORKFLOW_WRITE_ENABLED,
+  decideWorkflow,
+  releaseWorkflowId,
+  submitWorkflow,
+  workflowIdFor,
+  type WorkflowView
+} from '../api/graphWorkflow'
+import WorkflowApprovalCard from '../components/WorkflowApprovalCard.vue'
 
 /**
  * S2-S4：需求详情抽屉（内嵌于需求视图，ADR-20261213-12）。
@@ -171,9 +180,109 @@ function visibleActions(): ActionDef[] {
 const transitionRemark = ref('')
 const transiting = ref('')
 
+// ---------- 既有需求评审走工作流（开关开启时） ----------
+
+const reviewApprovalVisible = ref(false)
+const reviewApprovalView = ref<WorkflowView | null>(null)
+const reviewSubmitting = ref(false)
+let reviewIntent = ''
+let reviewAction = ''
+
+/** 通过/驳回先经工作流预检（状态 + 版本），再由中断卡确认，确认后才执行流转。 */
+async function startReviewWorkflow(action: string): Promise<void> {
+  const r = detail.value?.requirement
+  if (!r) return
+  transiting.value = action
+  const intent = `review:${r.id}:${action}`
+  try {
+    const confirmed = await ElMessageBox.confirm(
+      `将经审批流程执行「${ACTION_LABELS[action] ?? action}」，需要你在下一步确认。流程不会直接改写数据面。`,
+      '确认提交审批流程',
+      { confirmButtonText: '继续', cancelButtonText: '取消', type: 'warning' }
+    ).catch(() => false)
+    if (!confirmed) {
+      return
+    }
+    const view = await submitWorkflow(
+      {
+        workflowId: workflowIdFor(intent),
+        mode: 'existing',
+        requirementId: String(r.id),
+        reqCode: r.reqCode,
+        // 携带当前版本：停留期间被他人修改时预检会拒绝流转
+        version: r.version
+      },
+      { userId: currentUser(), timeoutMs: 120_000 }
+    )
+    if (view.status === 'AWAITING_APPROVAL') {
+      reviewIntent = intent
+      reviewAction = action
+      reviewApprovalView.value = view
+      reviewApprovalVisible.value = true
+      return
+    }
+    if (view.status === 'FAILED') {
+      releaseWorkflowId(intent)
+      ElMessage.error(view.failure || '评审未完成，请稍后重试')
+      return
+    }
+    if (view.status === 'NEEDS_INPUT') {
+      ElMessage.warning(`仍需补充：${view.missingFields.join('、') || '必填信息'}`)
+      return
+    }
+    ElMessage.warning(view.failure || `流程状态：${view.status}`)
+  } catch (err) {
+    ElMessage.error(errText(err))
+  } finally {
+    transiting.value = ''
+  }
+}
+
+/** 中断卡决策：批准/修改后执行流转，驳回按驳回处理并不写入。 */
+async function onReviewDecide(payload: {
+  decision: 'APPROVE' | 'MODIFY' | 'REJECT'
+  opinion: string
+}): Promise<void> {
+  const view = reviewApprovalView.value
+  if (!view || reviewSubmitting.value) return
+  reviewSubmitting.value = true
+  try {
+    const result = await decideWorkflow(
+      view.workflowId,
+      { decision: payload.decision, opinion: payload.opinion },
+      { userId: currentUser(), timeoutMs: 120_000 }
+    )
+    if (result.status === 'AWAITING_APPROVAL') {
+      reviewApprovalView.value = result
+      ElMessage.error(result.failure || '评审决策未被接受，请检查后重试')
+      return
+    }
+    reviewApprovalVisible.value = false
+    reviewApprovalView.value = null
+    releaseWorkflowId(reviewIntent)
+    if (result.status === 'PERSISTED' || result.status === 'REJECTED') {
+      ElMessage.success(`${ACTION_LABELS[reviewAction] ?? '评审'} 已提交`)
+      transitionRemark.value = ''
+      await loadDetail()
+      await loadHistory()
+      emit('changed')
+      return
+    }
+    ElMessage.error(result.failure || '评审未完成，请稍后重试')
+  } catch (err) {
+    ElMessage.error(errText(err))
+  } finally {
+    reviewSubmitting.value = false
+  }
+}
+
 async function doTransition(action: string): Promise<void> {
   const r = detail.value?.requirement
   if (!r || transiting.value !== '') return
+  if (WORKFLOW_WRITE_ENABLED && (action === 'approve' || action === 'reject')) {
+    await startReviewWorkflow(action)
+    return
+  }
   transiting.value = action
   const before = detail.value
   try {
@@ -489,6 +598,15 @@ const priorityItems = computed(() => dictItems(DICT_PRIORITY))
       </template>
     </div>
   </el-drawer>
+
+  <!-- 既有需求评审的人工中断确认 -->
+  <WorkflowApprovalCard
+    v-model="reviewApprovalVisible"
+    :view="reviewApprovalView"
+    :submitting="reviewSubmitting"
+    :initial-opinion="transitionRemark"
+    @decide="onReviewDecide"
+  />
 </template>
 
 <style scoped>

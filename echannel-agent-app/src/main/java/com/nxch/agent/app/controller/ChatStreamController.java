@@ -85,6 +85,7 @@ public class ChatStreamController {
 
         long timeoutMs = (properties.dialogue().effectiveTimeoutSeconds() + 30L) * 1000L;
         SseEmitter emitter = emitterFactory.apply(timeoutMs);
+        //TODO  恢复会话 → 拼装本轮请求 → 计算幂等键
         ChatTurnOrchestrator.PreparedTurn turn = orchestrator.prepare(request,
                 explicitTaskId != null && !explicitTaskId.isBlank());
 
@@ -114,8 +115,8 @@ public class ChatStreamController {
         executor.execute(() -> {
             TraceContext.set(traceId, taskId, userId);
             try {
-                ChatResponse result = orchestrator.finish(turn,
-                        orchestrator.streamReply(turn, event -> send(emitter, "thinking", event)));
+                //TODO 纯转发=>流式入口：在推理进行中逐条回调用户可见阶段进展，默认回退为阻塞调用
+                ChatResponse result = orchestrator.finish(turn, orchestrator.streamReply(turn, event -> send(emitter, "thinking", event)));
                 send(emitter, "result", result);
                 emitter.complete();
             } catch (Throwable e) {

@@ -26,8 +26,9 @@ agent:
     delegate-timeout-ms: ${A2A_DELEGATE_TIMEOUT_MS:15000}
     delegate-enabled: ${A2A_DELEGATE_ENABLED:true}
   workflow-tools:
-    # local：进程内实现，只跑流程不写业务库；rdmp：走需求平台真实接口（预检/流转真改库）
-    mode: ${WORKFLOW_TOOLS_MODE:local}
+    # local：进程内实现，只跑流程不写业务库；
+    # rdmp：走需求平台真实接口（预检/流转真改库）
+    mode: ${WORKFLOW_TOOLS_MODE:rdmp}
     rdmp-url: ${RDMP_URL:http://localhost:8084}
     timeout-ms: ${WORKFLOW_TOOLS_TIMEOUT_MS:5000}
     default-user-id: ${WORKFLOW_TOOLS_USER_ID:workflow-agent}

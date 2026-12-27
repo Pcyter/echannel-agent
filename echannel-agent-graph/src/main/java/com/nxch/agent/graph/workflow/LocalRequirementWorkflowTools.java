@@ -25,12 +25,20 @@ public class LocalRequirementWorkflowTools implements RequirementWorkflowTools {
     private final Map<String, PersistedRequirement> persisted = new ConcurrentHashMap<>();
     private final Map<String, TransitionResult> transitions = new ConcurrentHashMap<>();
 
+    /**
+     * 既有需求评审预检：桩实现不具备真实读取能力，直接拒绝而不是返回编造的状态与版本。
+     *
+     * <p>桩只能自造 {@code REVIEWING + version 1} 这类常量：一旦参与真实评审，版本乐观锁会
+     * 把正确的新版本误判成「已被他人修改」，状态校验也会拿假状态放行真实的驳回。让配置问题
+     * 以明确原因暴露在界面上，比返回假数据更安全。</p>
+     */
     @Override
     public ExistingRequirement precheckExisting(PrecheckCommand command) {
-        log.info("本地工具：既有需求预检 id={} reqCode={}", command.requirementId(), command.reqCode());
-        String id = command.requirementId() == null || command.requirementId().isBlank()
-                ? command.reqCode() : command.requirementId();
-        return new ExistingRequirement(id, command.reqCode(), "REVIEWING", 1);
+        log.warn("本地工具：拒绝既有需求预检 id={} reqCode={}，当前为进程内桩实现，需切换 agent.workflow-tools.mode=rdmp",
+                command.requirementId(), command.reqCode());
+        throw new WorkflowToolUnavailableException(
+                "当前服务使用进程内演示工具（agent.workflow-tools.mode=local），读不到需求平台的真实状态与版本，"
+                        + "无法执行既有需求评审；请把该服务切换为 mode=rdmp 并确认 RDMP_URL 指向需求平台后重试");
     }
 
     @Override

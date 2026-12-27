@@ -23,7 +23,9 @@ public final class RequirementWorkflowState {
     public static final String DELEGATED_TASK_ID = "delegatedTaskId";
     /** 调用方用户标识，委托 A2A 时透传。 */
     public static final String USER_ID = "userId";
-    /** 需求平台审批人；为空时由数据面默认或平台防自审兜底。 */
+    /**
+     * 需求平台审批人：新建提交时必填，并作为决策身份校验依据；既有需求评审不登记（由数据面判定审批人）。
+     */
     public static final String REVIEWER = "reviewer";
     /** 生成的审批意见。 */
     public static final String APPROVAL_OPINION = "approvalOpinion";
@@ -43,6 +45,8 @@ public final class RequirementWorkflowState {
     /** 预检取到的当前状态与版本，供流转做乐观锁。 */
     public static final String TARGET_STATUS = "targetStatus";
     public static final String TARGET_VERSION = "targetVersion";
+    /** 调用方提交评审时携带的版本；预检发现已变化时拒绝流转，避免覆盖他人修改。 */
+    public static final String EXPECTED_VERSION = "expectedVersion";
     public static final String TRACE_ID = "traceId";
     /** 流程当前状态，取值见下方 STATUS_* 常量。 */
     public static final String STATUS = "status";

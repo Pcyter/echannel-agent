@@ -248,7 +248,71 @@ function dispatchFrame(block: string, onEvent: (event: string, data: unknown) =>
   onEvent(event, parsed)
 }
 
+/**
+ * 原始响应请求：用于不经统一包装（{code,message,data}）的后端端点，如工作流视图。
+ *
+ * 复用同一网关出口、trace/user 头与超时语义；2xx 直接返回响应体，
+ * 非 2xx 优先取响应体 message，取不到时回退 HTTP 状态文案。
+ */
+export async function httpRaw<T>(path: string, options: HttpOptions = {}): Promise<T> {
+  const url = gatewayUrl(path)
+  const traceId = options.traceId ?? newTraceId()
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  const headers = commonHeaders({ ...options, traceId })
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+  }
+
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeoutMs)
+
+  let response: Response
+  try {
+    response = await fetch(url, {
+      method: options.method ?? 'GET',
+      headers,
+      credentials: 'omit',
+      cache: 'no-store',
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: controller.signal
+    })
+  } catch (err) {
+    if (timedOut) {
+      throw new ApiError(-1, `请求超时（${timeoutMs / 1000} 秒无响应），请稍后重试`, traceId)
+    }
+    throw new ApiError(
+      -1,
+      `网关请求失败（${path} → ${url}）：${err instanceof Error ? err.message : String(err)}`,
+      traceId
+    )
+  } finally {
+    clearTimeout(timer)
+  }
+
+  const raw = await response.text()
+  let body: unknown = raw
+  try {
+    body = raw ? JSON.parse(raw) : null
+  } catch {
+    // 非 JSON 响应体：保留原文
+  }
+
+  if (!response.ok) {
+    const message =
+      body != null && typeof body === 'object' && 'message' in body
+        ? String((body as { message: unknown }).message)
+        : `请求失败（HTTP ${response.status}）`
+    throw new ApiError(-1, message, traceId)
+  }
+  return body as T
+}
+
 export const httpGet = <T>(path: string, options?: HttpOptions) => http<T>(path, { ...options, method: 'GET' })
+
 export const httpPost = <T>(path: string, body?: unknown, options?: HttpOptions) =>
   http<T>(path, { ...options, method: 'POST', body })
 export const httpPut = <T>(path: string, body?: unknown, options?: HttpOptions) =>

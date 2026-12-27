@@ -16,7 +16,7 @@
 | `echannel-agent-graph` | 需求审批工作流服务（:8085）：四节点 `StateGraph`、HITL 中断恢复、文件检查点、A2A 1.0 服务端 | core + graph-core |
 | `echannel-agent-rdmp` | 需求平台管理（RDMP）：需求/评论/历史/统计/字典与受控 MCP 工具面，自有 MySQL（:8084）；项目管理能力已下线（`t_req_project` 为历史遗留表） | 独立（编译不依赖 app/core） |
 | `echannel-agent-gateway` | 后端网关：统一出口、yml 路由、前缀剥离、Agent/Graph/Runtime 路由限流（:8080） | 独立 |
-| `echannel-agent-web` | 前端控制台（Vue 3 + Vite + TS，:5173），默认 SSE `/chat/stream`，`VITE_AGUI_ENABLED=true` 切 AG-UI | 独立构建 |
+| `echannel-agent-web` | 前端控制台（Vue 3 + Vite + TS，:5173），默认 SSE `/chat/stream`，`VITE_AGUI_ENABLED=true` 切 AG-UI；需求的写入口由 `VITE_WORKFLOW_WRITE_PATH=on` 切到 Graph 工作流 | 独立构建 |
 
 依赖方向：`app -> runtime -> {model, tools} -> core`，`graph -> core`，`app -> graph 走 A2A`。core 不依赖任何上层；rdmp 与 gateway 不反向依赖。
 
@@ -221,6 +221,57 @@ curl -s -X DELETE -H "X-User-Id: web-console" "http://localhost:8081/api/v1/conv
 
 历史保存在 Redis（未起 Redis 时对话仍可用，历史接口降级为空列表）。
 
+## 对话流式调用链（:8081 → 运行时）
+
+前端默认入口 `POST /api/v1/chat/stream`（网关 `/api/agent/api/v1/chat/stream`，`StripPrefix=2` 后到 app `:8081`），链路固定为：
+
+`ChatPanel` → `ChatStreamController.stream` → `ChatTurnOrchestrator.prepare` / `streamReply` → `AgentRuntime`（`agent.runtime.mode` 决定实现）→ `AgentScopeDialogueRuntime.invokeStream` → `buildAgent`（`ReActAgent` + `Toolkit`）→ 循环内 `tool_call` → `AuthorizingAgentTool`（授权闸门）→ 工具实现 → `RdmpClient`（唯一写出口）→ 需求平台 `:8084`
+
+源码按 `[1]`–`[11]` 编号就近注释了每个跳转点，每块写明「来源 → 去向 → 正常信号 → 失败分界」，锚定方法/字段名、不写行号；全仓搜 `[1]`–`[11]` 即可定位（变更记录：`openspec/changes/archive/2026-12-27-annotate-chat-stream-call-chain`，含逐点对照清单）。
+
+| 编号 | 代码位置 | 交接（来源 → 去向） | 正常信号 | 失败分界 |
+| --- | --- | --- | --- | --- |
+| `[1]` | `ChatStreamController#stream` | 网关 POST → `ChatTurnOrchestrator#prepare` + `#streamReply` | `chat.stream` 日志、15 秒心跳注释帧、末尾 `result` 帧 | 只有传输/未预期异常发 `error` 帧；业务降级仍走 `result` |
+| `[2]` | `ChatTurnOrchestrator#prepare` | 控制器 → `#streamReply`（流式）或 `#invokeSync`（同步） | 返回的 `idempotencyKey` 非空（需带 `X-Task-Id`，键为 `userId\|sessionId\|taskId`） | 只读会话、不执行工具，工具与模型问题全在下游 |
+| `[3]` | `#streamReply` | `#prepare` → `AgentRuntime#invokeStream` | 运行时阶段回调逐帧回传（`progress` 即 `thinking` 帧出口） | 不捕获异常，由调用方决定发 `result` 还是 `error` |
+| `[4]` | `ChatTurnOrchestrator.agentRuntime` 字段 | 由 `agent.runtime.mode` 决定：`embedded` 本进程 / `a2a` 转发 `:8082` | 两种模式都回 `AgentReply`，上层不区分 | `a2a` 模式下工具日志只在 `:8082`，本进程看不到工具调用 |
+| `[5]` | `AgentScopeDialogueRuntime#invokeStream` | `#streamReply` → `buildAgent` → ReAct 循环 | 会话按 `(userId, sessionId)` 复合键命中、续跑重放原输入、`maxIters` 夹在 `[1, 16]` | 输出截断 / 出网拦截 / 通道异常都在本方法内降级为可读回复，不向上抛 |
+| `[6]` | `#buildAgent` | `invokeStream` → `Toolkit` 注册 4 个 `DIALOGUE_TOOLS` | 每轮重建，写授权清单按轮独立 | 注册表外的工具，模型产出同名 `tool_call` 也路由不到 |
+| `[7]` | `#invokeStream` 内 `streamEvents(...)` 上方 | 装配好的 agent → 循环内「想 → 调工具 → 看结果」 | `thinking.result()` 取到最终 `reply`，随后进实体解析与审批编排 | `maxIters` 到顶收敛 + 整体超时；截断/出网拦截降级，其它异常走兜底 `catch` |
+| `[8]` | 同上（紧随 `[7]`） | 模型 `tool_call` → `[9]` 授权闸门 | 工具结果回灌模型、进入下一轮 | 工具名不在注册表（路由不到）；参数不合法由工具自身校验给中文提示 |
+| `[9]` | `AuthorizingAgentTool#callAsync`（+ `checkPermission` 判定点一行） | `[8]` 的 `Toolkit` → `delegate.invoke`（→ `[10]` / `[11]`） | `recorder.recordOk` 记下工具+入参+结果摘要 | 只读放行；写工具不在 `allowedTools` 即拒绝并回中文说明、不抛异常；同「工具+入参」复用首次结果 |
+| `[10]` | `RequirementQueryTool#invoke` | `[9]` 放行后 → `RdmpClient` 只读分页与写接口 | 回 `ToolResultBlock`（text 或 data） | 数据面异常抛上去由 `[9]` 包成中文 `error` 块，不中断整轮 |
+| `[11]` | `RdmpClient#create` / `#transition` | `[10]` 与运行时审批编排 → 需求平台 HTTP | 解包出 `RequirementView` | 4xx/5xx → `ToolException`（带 code/msg/traceId）；连不上 → `RdmpUnavailableException`（文案带「需求平台」，不与「不存在」混淆） |
+
+### 运行归属与前端分支
+
+- **运行时归属**：`agent.runtime.mode` 默认 `embedded`，工具就在 `:8081` 进程内执行；改 `a2a` 则由 `A2aAgentRuntime` 转发 `:8082`，工具动作只出现在 `:8082` 日志里——排查「工具没执行」时先确认这一项。
+- **前端两个入口**：`ChatPanel.vue` 按 `VITE_AGUI_ENABLED === 'true'` 分支，默认走 `src/api/client.ts` 的 `chatStream`（`/api/agent/api/v1/chat/stream`）；置 `true` 才走 `src/api/agui.ts` 的 `/api/runtime/agui`（网关 → `:8082`）。`.env.development` 未定义该变量，即默认关闭。
+- **会话与轮次**：会话按 `(userId, sessionId)` 复合键隔离；单轮 ReAct 轮数上限默认 8、硬上限 16（`AgentRequest.DEFAULT_MAX_ROUNDS` / `HARD_MAX_ROUNDS`）。
+- **回退口径**：仅在「零 `thinking` 帧」的连接失败时回退同步 `/chat`，复用同一 `taskId`；已收到阶段帧后中断不自动重放写操作。
+
+### 写操作口径
+
+- **对话链路中唯一改数据的位置**：`RdmpClient#create`（新建需求）与 `#transition`（审批 / 驳回，按 `body.action` 分流别名），请求带同源 `X-Trace-Id`，数据面日志才能与对话侧串成一条链。Graph 侧的写入走自己的 MCP 工具面（`rdmp_requirement_persist`，见下文），不经过这里。
+- **写操作不只由模型触发**：`AgentScopeDialogueRuntime#resolveAndReview` 的审批编排会直接调写工具，所以「模型没调工具」不能推断成「本次没有写入」。
+- **授权**：`READ_ONLY` 直接放行；写工具必须在本轮 `allowedTools` 内，默认拒绝，被拒返回中文「需要授权」而不抛异常；参数 schema 不声明 `required`，必填由工具自身校验并给中文提示。
+
+### 与 Graph 的边界（两条链并列，别混）
+
+- `echannel-agent-app` 与 `echannel-agent-runtime` 对 `ApprovalWorkflowService` / `RequirementApprovalGraph` **零引用**（全模块检索计数为 0）；Graph 只在自己 `:8085` 进程内被 REST / A2A 调用。
+- 对话链不进入 Graph，Graph 也不调用 app 的对话接口；唯一交点是 **Graph → runtime 的单向 A2A 只读分析委托**（`analyze` / `review_precheck` 节点，见下文）。因此「Graph 编排对话链路」不成立，Graph 的编排只在需求审批四节点之内。
+- 查流程标识：`workflowId` 形如 `wf-<uuid>`，由前端生成并随提交带上；落盘位置为 `data/graph-checkpoints/thread-<workflowId>.saver`（检查点，msgpack）与 `data/a2a-tasks/a2a-analyze-<workflowId>.json`（委托任务，可直接读）。
+
+```bash
+# 对话链路（不进 Graph）：网关 → app:8081 → 运行时 → 工具
+curl -N -X POST -H "Content-Type: application/json" -H "X-User-Id: web-console" \
+  -d '{"sessionId":"sess-chain-1","input":"查一下评审中的需求"}' \
+  "http://localhost:8080/api/agent/api/v1/chat/stream"
+
+# 工具面与授权口径
+curl -s -H "X-User-Id: web-console" "http://localhost:8080/api/agent/api/v1/admin/tools"
+```
+
 ## 需求审批 Graph 工作流（:8085）
 
 用 Spring AI Alibaba Graph Core `StateGraph` 落地四阶段确定性流程，与 RDMP 数据同源：
@@ -233,19 +284,36 @@ curl -s -X DELETE -H "X-User-Id: web-console" "http://localhost:8081/api/v1/conv
 - **MCP 工具面（rdmp :8084）**：`rdmp_requirement_search`（只读）、`rdmp_requirement_write_opinion`（写）、`rdmp_requirement_persist`（写，事务 + 幂等）。`McpToolAuthorization` 校验 `X-User-Id`、`X-Trace-Id` 必填，写工具须 `X-Allowed-Tools` 显式包含工具名；Graph 侧 `NodeToolPermissions` 按节点最小化绑定（分析节点只读，落库节点仅写工具），形成双侧默认拒绝。
 - **编排式分析委托**：`analyze` 与 `review_precheck` 节点经 A2A 1.0 按 runtime AgentCard 的 `requirement_analysis` 技能委托独立 AgentScope 问答服务产出结构化分析（`status`/`summary`/`risks`/`suggestions`/`taskId`），以 `workflowId` 派生确定性任务标识、空写授权，委托前先 `GetTask` 复用已完成结果（runtime 任务状态落 `agent.a2a.task-store-dir`，默认 `./data/a2a-tasks`），再按需轮询；委托成功后仍补一条本地历史需求参考。失败时进入可读 `FAILED` 并保留检查点与任务标识，写工具被拒返回 `auth-required` 并提示「需要写操作授权」。`agent.a2a.delegate-enabled=false` 回退本地只读查询，`agent.a2a.runtime-url`（默认 `http://localhost:8082`）与 `agent.a2a.delegate-timeout-ms`（默认 `15000`）可覆盖。
 - **失败口径**：查询/落库/委托失败返回可读中文与 `traceId`，不暴露异常类名或内部地址，不声称已创建需求。
+- **审批人与决策身份**：新建提交必须显式指定 `reviewer`，为空直接返回 `NEEDS_INPUT`（`missingFields=["需求审批人"]`）且不创建检查点；`reviewer` 纳入状态键策略、随快照持久化。`POST .../decision` 与 A2A `action=decide` 都必须携带 `X-User-Id`，与快照登记的审批人比对，缺失或不一致返回可读失败并保持中断态、零写入；既有需求评审的审批人由数据面流转规则判定，工作流只要求身份存在。对话链路的新建工具在未指定审批人时默认取当前操作人。
 
 ```bash
-# A2A 提交并触发 HITL 中断
-curl -s -X POST -H "Content-Type: application/json" -H "X-User-Id: reviewer" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"SendMessage","params":{"protocolVersion":"1.0","action":"submit","workflowId":"wf-demo-1","title":"渠道酬金对账需求","description":"新增对账审批流程"}}' \
+# A2A 提交并触发 HITL 中断（新建必须带审批人）
+curl -s -X POST -H "Content-Type: application/json" -H "X-User-Id: reporter" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"SendMessage","params":{"protocolVersion":"1.0","action":"submit","workflowId":"wf-demo-1","title":"渠道酬金对账需求","description":"新增对账审批流程","reviewer":"reviewer"}}' \
   http://localhost:8085/a2a
 
-# 批准落库（WRITE 默认拒绝，需显式授权）
+# 批准落库（身份须为快照登记的审批人；WRITE 默认拒绝，需显式授权）
 curl -s -X POST -H "Content-Type: application/json" -H "X-User-Id: reviewer" \
   -H "X-Allowed-Tools: rdmp_requirement_persist" \
   -d '{"jsonrpc":"2.0","id":2,"method":"SendMessage","params":{"protocolVersion":"1.0","action":"decide","workflowId":"wf-demo-1","decision":"APPROVE","opinion":"同意"}}' \
   http://localhost:8085/a2a
 ```
+
+### 前端调用通道（web → :8085）
+
+前端打到 graph 的请求分两类：一类是始终启用的只读流程视图，一类是受构建开关控制的写入口。触发时机不同：
+
+| 通道 | 触发时机 | 请求 | 后端 |
+| --- | --- | --- | --- |
+| **只读流程视图**（始终启用） | 顶栏切到「流程视图」，或 `?view=graph&workflowId=xxx` 深链；切 Mermaid / PlantUML；点「查询轨迹」 | `GET /api/graph/api/v1/workflows/debug/diagram?type=mermaid`、`GET /api/graph/api/v1/workflows/debug/trace/{workflowId}` | `GraphViewerController` |
+| **新建写入口**（开关开启） | 需求页点「提交」且表单校验通过 | `POST /api/graph/api/v1/workflows/requirements` | `RequirementWorkflowController` |
+| **中断确认**（开关开启） | 中断卡上点批准 / 修改后批准 / 驳回 | `POST /api/graph/api/v1/workflows/requirements/{workflowId}/decision` | 同上 |
+| **既有需求评审**（开关开启） | 抽屉「流转」页点通过 / 驳回（仅状态为评审中且当前用户为审批人时可见）→ 二次确认 → 中断卡确认 | `POST .../workflows/requirements`（`mode=existing`，带 `requirementId` 与 `version`）+ `POST .../{workflowId}/decision` | 同上 |
+
+- **开关**：写入口由构建期变量 `VITE_WORKFLOW_WRITE_PATH=on` 打开，未设置即为关闭（`.env.development` 当前为 `on`，即本机开发默认走工作流写入口），关闭时新建与评审仍直连 `/api/rdmp`，工作流不被调用。
+- **流程标识**：`wf-<uuid>` 由前端生成并随提交带上，同一意图重提复用同一标识，命中既有检查点保证幂等。
+- **版本校验**：抽屉提交携带当前 `version`，预检发现需求已被他人修改时拒绝流转并提示复核。
+- **只读与写入口分离**：流程视图不受开关影响、也不推进流程；`getWorkflow`（`GET .../{workflowId}`）虽已在 `src/api/graphWorkflow.ts` 暴露，但页面当前未调用，查流程状态仍走只读流程视图。
 
 ## A2A / AG-UI 协议分工
 

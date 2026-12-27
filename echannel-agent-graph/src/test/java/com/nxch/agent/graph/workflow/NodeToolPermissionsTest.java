@@ -62,8 +62,8 @@ class NodeToolPermissionsTest {
                 MemorySaver.builder().build(), restrictive);
         ApprovalWorkflowService service = new ApprovalWorkflowService(graph, Duration.ofSeconds(30));
 
-        service.submit(new ApprovalWorkflowService.SubmitCommand("wf-no-auth", "标题", "描述", "P1", "trace"));
-        WorkflowView view = service.decide("wf-no-auth", ApprovalDecision.APPROVE, "", "trace-2");
+        service.submit(new ApprovalWorkflowService.SubmitCommand("wf-no-auth", "标题", "描述", "P1", "trace", "reporter-1", "reviewer-1"));
+        WorkflowView view = service.decide("wf-no-auth", ApprovalDecision.APPROVE, "", "trace-2", "reviewer-1");
 
         assertThat(view.status()).isEqualTo(RequirementWorkflowState.STATUS_FAILED);
         assertThat(view.failure()).contains("未被授权").doesNotContain("Exception");

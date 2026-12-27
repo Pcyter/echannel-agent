@@ -88,11 +88,12 @@ public class RequirementApprovalGraph {
             for (String key : List.of(
                     RequirementWorkflowState.WORKFLOW_ID, TITLE, DESCRIPTION, PRIORITY, ANALYSIS,
                     RequirementWorkflowState.ANALYSIS_SUMMARY, RequirementWorkflowState.DELEGATED_TASK_ID,
-                    RequirementWorkflowState.USER_ID,
+                    RequirementWorkflowState.USER_ID, RequirementWorkflowState.REVIEWER,
                     APPROVAL_OPINION, DECISION, DECIDED_OPINION, REQUIREMENT_ID, TRACE_ID,
                     STATUS, FAILURE, RequirementWorkflowState.TARGET_REQUIREMENT_ID,
                     RequirementWorkflowState.TARGET_REQ_CODE, RequirementWorkflowState.REVIEW_MODE,
-                    RequirementWorkflowState.TARGET_STATUS, RequirementWorkflowState.TARGET_VERSION)) {
+                    RequirementWorkflowState.TARGET_STATUS, RequirementWorkflowState.TARGET_VERSION,
+                    RequirementWorkflowState.EXPECTED_VERSION)) {
                 strategies.put(key, new ReplaceStrategy());
             }
             strategies.put(MISSING_FIELDS, new ReplaceStrategy());
@@ -211,6 +212,12 @@ public class RequirementApprovalGraph {
             if (!"REVIEWING".equals(existing.status())) {
                 return failed("该需求当前状态是「" + existing.status() + "」，不在评审中，无法执行评审流转");
             }
+            // 版本乐观锁：界面停留期间需求已被他人修改时，按旧版本提交的评审必须被拦下（design D9）
+            int expected = expectedVersionOf(state);
+            if (expected > 0 && expected != existing.version()) {
+                return failed("该需求已被他人修改（当前版本 " + existing.version()
+                        + "），请复核最新内容后重新提交评审");
+            }
             Map<String, Object> update = new LinkedHashMap<>();
             update.put(RequirementWorkflowState.TARGET_REQUIREMENT_ID, existing.requirementId());
             update.put(RequirementWorkflowState.TARGET_REQ_CODE, existing.reqCode());
@@ -252,6 +259,11 @@ public class RequirementApprovalGraph {
             update.put(ANALYSIS, base);
             update.put(STATUS, RequirementWorkflowState.STATUS_ANALYZED);
             return update;
+        } catch (WorkflowToolUnavailableException e) {
+            // 工具与部署形态不匹配（如桩模式做真实评审）：原因原样带到界面，别被兜底文案盖掉
+            log.warn("既有需求预检工具不可用 traceId={} reason={}",
+                    text(state, TRACE_ID), e.getMessage());
+            return failed(e.getMessage());
         } catch (RuntimeException e) {
             log.warn("既有需求预检失败 traceId={} err={}", text(state, TRACE_ID), e.getMessage(), e);
             return failed("需求状态核对暂不可用，请稍后重试");
@@ -488,6 +500,15 @@ public class RequirementApprovalGraph {
 
     private static int versionOf(OverAllState state) {
         return state.value(RequirementWorkflowState.TARGET_VERSION)
+                .map(String::valueOf)
+                .filter(s -> s.matches("\\d+"))
+                .map(Integer::parseInt)
+                .orElse(0);
+    }
+
+    /** 调用方携带的版本；未携带（0）表示不参与版本比对。 */
+    private static int expectedVersionOf(OverAllState state) {
+        return state.value(RequirementWorkflowState.EXPECTED_VERSION)
                 .map(String::valueOf)
                 .filter(s -> s.matches("\\d+"))
                 .map(Integer::parseInt)

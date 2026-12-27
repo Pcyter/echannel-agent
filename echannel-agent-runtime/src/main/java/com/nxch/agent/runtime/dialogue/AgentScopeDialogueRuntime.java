@@ -173,6 +173,7 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         ToolRunRecorder recorder = new ToolRunRecorder();
         AgentScopeModelAdapter adapter = new AgentScopeModelAdapter(modelGateway, modelName,
                 properties.model().maxTokens());
+        //TODO 装配本轮 agent</b>：{@code Toolkit} 只注册 {@code DIALOGUE_TOOLS} 里的 4 个工具
         ReActAgent agent = buildAgent(adapter, recorder, request, context, maxIters);
         ThinkingRecorder thinking = new ThinkingRecorder(progress);
 
@@ -187,6 +188,7 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         // 参数不合法（schema 不声明 required，必填由工具自身校验并给中文提示）。
         Msg reply;
         try {
+            //TODO ReAct 循环本体
             agent.streamEvents(toMessages(session, request, effectiveInput), RuntimeContext.empty())
                     .timeout(timeout)
                     .doOnNext(thinking::accept)
@@ -209,7 +211,7 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
             return degradeTurn(taskId, "模型通道异常：" + rootMessage(e), usageOf(adapter),
                     request.input(), intent.withKind(currentIntent), recorder, thinking, exchange, pendingTurnEnabled);
         }
-        // Graph 委托的只读分析：绕过对话意图路由与追问编排，直接把 ReActAgent 的最终回答作为分析产物
+        //TODO Graph 委托的只读分析：绕过对话意图路由与追问编排，直接把 ReActAgent 的最终回答作为分析产物
         if (A2aProtocol.SKILL_REQUIREMENT_ANALYSIS.equals(
                 String.valueOf(request.variables().getOrDefault(
                         A2aProtocol.PARAM_ANALYSIS_MODE, "")))) {

@@ -6,6 +6,7 @@ import com.nxch.agent.runtime.rdmp.RdmpDtos.CreateRequirementRequest;
 import com.nxch.agent.runtime.rdmp.RdmpDtos.PageResult;
 import com.nxch.agent.runtime.rdmp.RdmpDtos.RequirementView;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.time.LocalDate;
@@ -121,5 +122,37 @@ class RequirementCreateToolTest {
         Map<String, Object> data = (Map<String, Object>) second.data();
         assertThat(data).containsEntry("duplicate", true).containsEntry("id", 43L);
         Mockito.verify(client, Mockito.times(1)).create(any(CreateRequirementRequest.class), anyString());
+    }
+
+    @Test
+    void reviewerDefaultsToCurrentOperatorWhenNotSpecified() {
+        Mockito.when(client.page(any(), any(), any(), anyString(), any(), Mockito.anyInt(), Mockito.anyInt()))
+                .thenReturn(new PageResult<>(0L, 1, 20, List.of()));
+        Mockito.when(client.create(any(CreateRequirementRequest.class), anyString()))
+                .thenReturn(view(43L, "REQ-20260101-0002", "全新需求标题", "DRAFT"));
+
+        tool.invoke(new RequirementCreateTool.Input(
+                "全新需求标题", null, null, null, null, null, null), ctx);
+
+        ArgumentCaptor<CreateRequirementRequest> captor =
+                ArgumentCaptor.forClass(CreateRequirementRequest.class);
+        Mockito.verify(client).create(captor.capture(), anyString());
+        assertThat(captor.getValue().reviewer()).isEqualTo("op1");
+    }
+
+    @Test
+    void explicitReviewerIsNotOverwritten() {
+        Mockito.when(client.page(any(), any(), any(), anyString(), any(), Mockito.anyInt(), Mockito.anyInt()))
+                .thenReturn(new PageResult<>(0L, 1, 20, List.of()));
+        Mockito.when(client.create(any(CreateRequirementRequest.class), anyString()))
+                .thenReturn(view(44L, "REQ-20260101-0003", "全新需求标题", "DRAFT"));
+
+        tool.invoke(new RequirementCreateTool.Input(
+                "全新需求标题", null, null, null, null, "reviewer-x", null), ctx);
+
+        ArgumentCaptor<CreateRequirementRequest> captor =
+                ArgumentCaptor.forClass(CreateRequirementRequest.class);
+        Mockito.verify(client).create(captor.capture(), anyString());
+        assertThat(captor.getValue().reviewer()).isEqualTo("reviewer-x");
     }
 }

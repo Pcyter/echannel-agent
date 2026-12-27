@@ -62,6 +62,7 @@ public class RequirementApproveTool implements AgentTool<RequirementApproveTool.
         Integer version = input.version();
         String before = "UNKNOWN";
         if (version == null) {
+            //TODO 调用client 实现
             RequirementDetail detail = rdmpClient.detail(id);
             if (detail == null || detail.requirement() == null) {
                 throw new ToolException(name(), "需求不存在: " + id);

@@ -2,5 +2,5 @@
 # 单测与无业务库场景不激活本剖面，仍用进程内实现。
 agent:
   workflow-tools:
-    mode: rdmp
+    mode: local
     rdmp-url: ${RDMP_URL:http://localhost:8084}

@@ -81,8 +81,7 @@ class GraphViewQueryTest {
         RequirementApprovalGraph graph = new RequirementApprovalGraph(new StubTools(), MemorySaver.builder().build());
         GraphViewQuery query = new GraphViewQuery(graph);
         ApprovalWorkflowService service = new ApprovalWorkflowService(graph, Duration.ofSeconds(30));
-        service.submit(new ApprovalWorkflowService.SubmitCommand(
-                "wf-readonly", "标题", "描述", "P1", "trace-readonly"));
+        service.submit(new ApprovalWorkflowService.SubmitCommand("wf-readonly", "标题", "描述", "P1", "trace-readonly", "reporter-1", "reviewer-1"));
 
         RunnableConfig config = RunnableConfig.builder().threadId("wf-readonly").build();
         String nextBefore = graph.compiled().stateOf(config).orElseThrow().next();
