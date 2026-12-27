@@ -45,7 +45,11 @@ public class A2aGraphEndpoint {
         this.baseUrl = baseUrl;
     }
 
-    /** A2A 1.0 AgentCard。 */
+    /**
+     * A2A 1.0 AgentCard。
+     *
+     * <p>仅声明已实现的 JSONRPC 绑定；调用方按声明选择传输，不得尝试未实现的端点。</p>
+     */
     @GetMapping("/.well-known/agent-card.json")
     public AgentCard agentCard() {
         String rpcUrl = baseUrl + "/a2a";
@@ -57,9 +61,7 @@ public class A2aGraphEndpoint {
                 A2aProtocol.PROTOCOL_VERSION,
                 "JSONRPC",
                 List.of(
-                        new AgentInterface("JSONRPC", A2aProtocol.PROTOCOL_VERSION, rpcUrl),
-                        new AgentInterface("HTTP+JSON", A2aProtocol.PROTOCOL_VERSION,
-                                baseUrl + "/a2a/v1/message:send")),
+                        new AgentInterface("JSONRPC", A2aProtocol.PROTOCOL_VERSION, rpcUrl)),
                 Map.of("streaming", false, "stateTransitionHistory", true),
                 List.of(new AgentSkill("requirement_approval_workflow", "需求审批工作流",
                         "确定性四阶段审批流程，审批意见生成后暂停等待人工批准/修改/驳回",
@@ -99,7 +101,7 @@ public class A2aGraphEndpoint {
         try {
             return switch (request.method()) {
                 case A2aProtocol.METHOD_SEND_MESSAGE -> ResponseEntity.ok(
-                        sendMessage(id, params, trace, allowedTools));
+                        sendMessage(id, params, trace, userId, allowedTools));
                 case A2aProtocol.METHOD_GET_TASK -> ResponseEntity.ok(getTask(id, params, trace));
                 default -> ResponseEntity.ok(JsonRpcResponse.fail(id,
                         A2aProtocol.ErrorCode.METHOD_NOT_FOUND,
@@ -115,7 +117,7 @@ public class A2aGraphEndpoint {
     }
 
     private JsonRpcResponse sendMessage(String id, Map<String, Object> params,
-                                        String traceId, String allowedTools) {
+                                        String traceId, String userId, String allowedTools) {
         String action = text(params.get("action"));
         String workflowId = text(params.get("workflowId"));
         if (workflowId.isBlank()) {
@@ -156,7 +158,7 @@ public class A2aGraphEndpoint {
                 }
             }
             view = service.submit(new ApprovalWorkflowService.SubmitCommand(
-                    workflowId, title, description, text(params.get("priority")), traceId));
+                    workflowId, title, description, text(params.get("priority")), traceId, userId));
         }
         return JsonRpcResponse.ok(id, toTask(view));
     }

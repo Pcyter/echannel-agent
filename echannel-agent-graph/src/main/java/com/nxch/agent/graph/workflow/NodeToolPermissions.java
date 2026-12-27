@@ -20,6 +20,8 @@ public final class NodeToolPermissions {
     /** 既有需求评审：只读预检与状态流转（流转工具仅授予 review_persist 节点）。 */
     public static final String TOOL_PRECHECK_EXISTING = "rdmp_requirement_precheck_existing";
     public static final String TOOL_TRANSITION = "rdmp_requirement_transition";
+    /** 经 A2A 委托问答服务执行只读需求分析的能力许可。 */
+    public static final String TOOL_AGENT_ANALYZE = "a2a_requirement_analysis";
 
     private final Map<String, Set<String>> nodeTools;
 
@@ -31,8 +33,9 @@ public final class NodeToolPermissions {
     public static NodeToolPermissions defaults() {
         return new NodeToolPermissions(Map.of(
                 RequirementApprovalGraph.NODE_SUBMIT, Set.of(),
-                RequirementApprovalGraph.NODE_ANALYZE, Set.of(TOOL_QUERY),
-                RequirementApprovalGraph.NODE_REVIEW_PRECHECK, Set.of(TOOL_PRECHECK_EXISTING),
+                RequirementApprovalGraph.NODE_ANALYZE, Set.of(TOOL_QUERY, TOOL_AGENT_ANALYZE),
+                RequirementApprovalGraph.NODE_REVIEW_PRECHECK,
+                Set.of(TOOL_PRECHECK_EXISTING, TOOL_AGENT_ANALYZE),
                 RequirementApprovalGraph.NODE_APPROVAL_OPINION, Set.of(),
                 RequirementApprovalGraph.NODE_PERSIST, Set.of(TOOL_PERSIST),
                 RequirementApprovalGraph.NODE_REVIEW_PERSIST, Set.of(TOOL_TRANSITION)));

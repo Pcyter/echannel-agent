@@ -58,14 +58,18 @@ class A2aGraphEndpointTest {
     }
 
     @Test
-    @DisplayName("AgentCard 声明 A2A 1.0 与审批工作流技能")
+    @DisplayName("AgentCard 声明 A2A 1.0 与审批工作流技能，且仅声明已实现的传输绑定")
     void agentCardDeclaresA2aVersion() {
         AgentCard card = endpoint.agentCard();
 
         assertThat(card.protocolVersion()).isEqualTo("1.0");
-        assertThat(card.supportedInterfaces()).hasSize(2);
+        // 仅 JSONRPC 绑定已实现；声明必须与实际可用端点一致（未实现的 HTTP+JSON 端点不得声明）
+        assertThat(card.supportedInterfaces()).hasSize(1);
         assertThat(card.supportedInterfaces())
                 .allSatisfy(i -> assertThat(i.protocolVersion()).isEqualTo("1.0"));
+        assertThat(card.supportedInterfaces().get(0).protocolBinding()).isEqualTo("JSONRPC");
+        // 声明的绑定必须存在对应的可调用端点（POST /a2a JSON-RPC handler）
+        assertThat(card.supportedInterfaces().get(0).url()).isEqualTo("http://localhost:8085/a2a");
         assertThat(card.skills().get(0).id()).isEqualTo("requirement_approval_workflow");
     }
 

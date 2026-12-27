@@ -39,12 +39,19 @@ public class RequirementWorkflowController {
      * 写操作，返回 {@code code=0} 与待确认的 {@link WorkflowView}（不落库，落库发生在审批通过后）；
      * 标题/描述原文不写入日志。
      */
-    @PostMapping
+    /** 兼容既有两参调用（测试与内部调用）；HTTP 入口走下方三参重载以透传用户标识。 */
     public WorkflowView submit(@Valid @RequestBody SubmitRequest request,
                                @RequestHeader(value = "X-Trace-Id", required = false) String traceId) {
+        return submit(request, traceId, null);
+    }
+
+    @PostMapping
+    public WorkflowView submit(@Valid @RequestBody SubmitRequest request,
+                               @RequestHeader(value = "X-Trace-Id", required = false) String traceId,
+                               @RequestHeader(value = "X-User-Id", required = false) String userId) {
         WorkflowView view = service.submit(new ApprovalWorkflowService.SubmitCommand(
                 request.workflowId(), request.title(), request.description(),
-                request.priority(), traceId));
+                request.priority(), traceId, userId));
         log.info("workflow.submit traceId={} workflowId={} status={}",
                 traceId == null ? "-" : traceId, view.workflowId(), view.status());
         return view;

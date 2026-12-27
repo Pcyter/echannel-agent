@@ -21,7 +21,14 @@ class NodeToolPermissionsTest {
 
         assertThat(permissions.toolsFor(RequirementApprovalGraph.NODE_SUBMIT)).isEmpty();
         assertThat(permissions.toolsFor(RequirementApprovalGraph.NODE_ANALYZE))
-                .containsExactly(NodeToolPermissions.TOOL_QUERY);
+                .containsExactlyInAnyOrder(NodeToolPermissions.TOOL_QUERY,
+                        NodeToolPermissions.TOOL_AGENT_ANALYZE);
+        // 既有需求评审与新建链路同口径：预检只读 + 只读分析委托，不含任何流转/写工具
+        assertThat(permissions.toolsFor(RequirementApprovalGraph.NODE_REVIEW_PRECHECK))
+                .containsExactlyInAnyOrder(NodeToolPermissions.TOOL_PRECHECK_EXISTING,
+                        NodeToolPermissions.TOOL_AGENT_ANALYZE);
+        assertThat(permissions.allows(RequirementApprovalGraph.NODE_REVIEW_PRECHECK,
+                NodeToolPermissions.TOOL_TRANSITION)).isFalse();
         assertThat(permissions.toolsFor(RequirementApprovalGraph.NODE_APPROVAL_OPINION)).isEmpty();
         assertThat(permissions.toolsFor(RequirementApprovalGraph.NODE_PERSIST))
                 .containsExactly(NodeToolPermissions.TOOL_PERSIST);

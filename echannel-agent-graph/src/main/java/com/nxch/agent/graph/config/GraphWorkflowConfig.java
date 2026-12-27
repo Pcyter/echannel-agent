@@ -4,6 +4,8 @@ import com.alibaba.cloud.ai.graph.checkpoint.BaseCheckpointSaver;
 import com.alibaba.cloud.ai.graph.checkpoint.savers.MemorySaver;
 import com.alibaba.cloud.ai.graph.checkpoint.savers.file.FileSystemSaver;
 import com.alibaba.cloud.ai.graph.exception.GraphStateException;
+import com.nxch.agent.graph.workflow.NodeToolPermissions;
+import com.nxch.agent.graph.workflow.RequirementAnalysisDelegator;
 import com.nxch.agent.graph.workflow.RequirementApprovalGraph;
 import com.nxch.agent.graph.workflow.RequirementWorkflowTools;
 import lombok.extern.slf4j.Slf4j;
@@ -40,7 +42,8 @@ public class GraphWorkflowConfig {
     @Bean
     public RequirementApprovalGraph requirementApprovalGraph(
             RequirementWorkflowTools tools,
-            BaseCheckpointSaver saver) throws GraphStateException {
-        return new RequirementApprovalGraph(tools, saver);
+            BaseCheckpointSaver saver,
+            RequirementAnalysisDelegator delegator) throws GraphStateException {
+        return new RequirementApprovalGraph(tools, saver, NodeToolPermissions.defaults(), delegator);
     }
 }

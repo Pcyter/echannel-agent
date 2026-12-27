@@ -62,20 +62,31 @@ public class RequirementApprovalGraph {
 
     private final CompiledGraph compiled;
     private final NodeToolPermissions permissions;
+    private final RequirementAnalysisDelegator delegator;
 
     public RequirementApprovalGraph(RequirementWorkflowTools tools, BaseCheckpointSaver saver)
             throws GraphStateException {
-        this(tools, saver, NodeToolPermissions.defaults());
+        this(tools, saver, NodeToolPermissions.defaults(), RequirementAnalysisDelegator.disabled());
     }
 
     public RequirementApprovalGraph(RequirementWorkflowTools tools, BaseCheckpointSaver saver,
                                     NodeToolPermissions permissions)
             throws GraphStateException {
+        this(tools, saver, permissions, RequirementAnalysisDelegator.disabled());
+    }
+
+    public RequirementApprovalGraph(RequirementWorkflowTools tools, BaseCheckpointSaver saver,
+                                    NodeToolPermissions permissions,
+                                    RequirementAnalysisDelegator delegator)
+            throws GraphStateException {
         this.permissions = permissions == null ? NodeToolPermissions.defaults() : permissions;
+        this.delegator = delegator == null ? RequirementAnalysisDelegator.disabled() : delegator;
         KeyStrategyFactory keyStrategyFactory = () -> {
             Map<String, KeyStrategy> strategies = new HashMap<>();
             for (String key : List.of(
                     RequirementWorkflowState.WORKFLOW_ID, TITLE, DESCRIPTION, PRIORITY, ANALYSIS,
+                    RequirementWorkflowState.ANALYSIS_SUMMARY, RequirementWorkflowState.DELEGATED_TASK_ID,
+                    RequirementWorkflowState.USER_ID,
                     APPROVAL_OPINION, DECISION, DECIDED_OPINION, REQUIREMENT_ID, TRACE_ID,
                     STATUS, FAILURE, RequirementWorkflowState.TARGET_REQUIREMENT_ID,
                     RequirementWorkflowState.TARGET_REQ_CODE, RequirementWorkflowState.REVIEW_MODE,
@@ -88,9 +99,11 @@ public class RequirementApprovalGraph {
 
         StateGraph graph = new StateGraph(keyStrategyFactory)
                 .addNode(NODE_SUBMIT, AsyncNodeAction.node_async(state -> submit(state)))
-                .addNode(NODE_ANALYZE, AsyncNodeAction.node_async(state -> analyze(state, tools, permissions)))
+                .addNode(NODE_ANALYZE,
+                        AsyncNodeAction.node_async(state -> analyze(state, tools, permissions, delegator)))
                 .addNode(NODE_REVIEW_PRECHECK,
-                        AsyncNodeAction.node_async(state -> reviewPrecheck(state, tools, permissions)))
+                        AsyncNodeAction.node_async(state ->
+                                reviewPrecheck(state, tools, permissions, delegator)))
                 .addNode(NODE_APPROVAL_OPINION,
                         AsyncNodeAction.node_async(state -> approvalOpinion(state)))
                 .addNode(NODE_PERSIST, AsyncNodeAction.node_async(state -> persist(state, tools, permissions)))
@@ -170,10 +183,16 @@ public class RequirementApprovalGraph {
         return update;
     }
 
-    /** 既有需求评审预检：只读取当前状态与版本；不在评审中或版本过期则失败停留。 */
+    /**
+     * 既有需求评审预检：只读取当前状态与版本；不在评审中或版本过期则失败停留。
+     *
+     * <p>预检通过后与新建链路同口径委托一次只读分析（design D3）：委托未启用时沿用
+     * 预检结论，委托失败则诚实降级并保留任务标识，不在评审分支另建需求记录。</p>
+     */
     private static Map<String, Object> reviewPrecheck(OverAllState state,
                                                       RequirementWorkflowTools tools,
-                                                      NodeToolPermissions permissions) {
+                                                      NodeToolPermissions permissions,
+                                                      RequirementAnalysisDelegator delegator) {
         if (!permissions.allows(NODE_REVIEW_PRECHECK, NodeToolPermissions.TOOL_PRECHECK_EXISTING)) {
             return failed("既有需求评审预检工具未被授权，请检查节点工具许可清单");
         }
@@ -194,8 +213,40 @@ public class RequirementApprovalGraph {
             update.put(RequirementWorkflowState.TARGET_REQ_CODE, existing.reqCode());
             update.put(RequirementWorkflowState.TARGET_STATUS, existing.status());
             update.put(RequirementWorkflowState.TARGET_VERSION, existing.version());
-            update.put(ANALYSIS, "既有需求评审：目标 " + existing.reqCode()
-                    + "，当前状态 " + existing.status() + "，版本 " + existing.version() + "。");
+            String base = "既有需求评审：目标 " + existing.reqCode()
+                    + "，当前状态 " + existing.status() + "，版本 " + existing.version() + "。";
+            boolean delegationAllowed = permissions.allows(
+                    NODE_REVIEW_PRECHECK, NodeToolPermissions.TOOL_AGENT_ANALYZE);
+            if (delegationAllowed && delegator != null) {
+                try {
+                    com.nxch.agent.core.a2a.A2aProtocol.RequirementAnalysis analysis = delegator.analyze(
+                            new RequirementAnalysisDelegator.AnalysisCommand(
+                                    text(state, RequirementWorkflowState.WORKFLOW_ID),
+                                    "既有需求评审 " + safe(existing.reqCode()),
+                                    base + "请给出评审关注点、风险点与处理建议。",
+                                    "",
+                                    text(state, TRACE_ID),
+                                    text(state, RequirementWorkflowState.USER_ID)));
+                    if (analysis != null) {
+                        update.put(RequirementWorkflowState.DELEGATED_TASK_ID, safe(analysis.taskId()));
+                        update.put(RequirementWorkflowState.ANALYSIS_SUMMARY, safe(analysis.summary()));
+                        update.put(ANALYSIS, delegatedAnalysisText(analysis) + "（" + base + "）");
+                        update.put(STATUS, RequirementWorkflowState.STATUS_ANALYZED);
+                        return update;
+                    }
+                } catch (A2aDelegationException e) {
+                    log.warn("既有需求评审委托失败 traceId={} workflowId={} taskId={} reason={}",
+                            text(state, TRACE_ID), text(state, RequirementWorkflowState.WORKFLOW_ID),
+                            e.taskId(), e.getMessage());
+                    Map<String, Object> failure = failed(e.getMessage());
+                    failure.put(RequirementWorkflowState.DELEGATED_TASK_ID, e.taskId());
+                    return failure;
+                } catch (RuntimeException e) {
+                    log.warn("既有需求评审委托异常 traceId={}", text(state, TRACE_ID), e);
+                    return failed("需求分析暂不可用，请稍后重试");
+                }
+            }
+            update.put(ANALYSIS, base);
             update.put(STATUS, RequirementWorkflowState.STATUS_ANALYZED);
             return update;
         } catch (RuntimeException e) {
@@ -204,14 +255,51 @@ public class RequirementApprovalGraph {
         }
     }
 
-    /** 需求分析：只读查询可参考的历史需求。 */
+    /**
+     * 需求分析：校验节点许可后优先经 A2A 委托问答服务产出结构化分析结论；
+     * 委托未启用或返回空时回退本地只读查询。
+     */
     private static Map<String, Object> analyze(OverAllState state,
                                                RequirementWorkflowTools tools,
-                                               NodeToolPermissions permissions) {
-        if (!permissions.allows(NODE_ANALYZE, NodeToolPermissions.TOOL_QUERY)) {
-            return failed("需求分析所需的查询工具未被授权，请检查节点工具许可清单");
+                                               NodeToolPermissions permissions,
+                                               RequirementAnalysisDelegator delegator) {
+        boolean delegationAllowed = permissions.allows(NODE_ANALYZE, NodeToolPermissions.TOOL_AGENT_ANALYZE);
+        boolean localAllowed = permissions.allows(NODE_ANALYZE, NodeToolPermissions.TOOL_QUERY);
+        if (!delegationAllowed && !localAllowed) {
+            return failed("需求分析所需的工具未被授权，请检查节点工具许可清单");
         }
         String title = text(state, TITLE);
+        String workflowId = text(state, RequirementWorkflowState.WORKFLOW_ID);
+        String traceId = text(state, TRACE_ID);
+        if (delegationAllowed && delegator != null) {
+            try {
+                com.nxch.agent.core.a2a.A2aProtocol.RequirementAnalysis analysis = delegator.analyze(
+                        new RequirementAnalysisDelegator.AnalysisCommand(
+                                workflowId, title, text(state, DESCRIPTION), text(state, PRIORITY),
+                                traceId, text(state, RequirementWorkflowState.USER_ID)));
+                if (analysis != null) {
+                    Map<String, Object> update = new LinkedHashMap<>();
+                    update.put(RequirementWorkflowState.DELEGATED_TASK_ID, safe(analysis.taskId()));
+                    update.put(RequirementWorkflowState.ANALYSIS_SUMMARY, safe(analysis.summary()));
+                    update.put(ANALYSIS, delegatedAnalysisText(analysis)
+                            + localSupplement(tools, localAllowed, title, traceId));
+                    update.put(STATUS, RequirementWorkflowState.STATUS_ANALYZED);
+                    return update;
+                }
+            } catch (A2aDelegationException e) {
+                log.warn("需求分析委托失败 traceId={} workflowId={} taskId={} reason={}",
+                        traceId, workflowId, e.taskId(), e.getMessage());
+                Map<String, Object> update = failed(e.getMessage());
+                update.put(RequirementWorkflowState.DELEGATED_TASK_ID, e.taskId());
+                return update;
+            } catch (RuntimeException e) {
+                log.warn("需求分析委托异常 traceId={} workflowId={}", traceId, workflowId, e);
+                return failed("需求分析暂不可用，请稍后重试");
+            }
+        }
+        if (!localAllowed) {
+            return failed("需求分析所需的查询工具未被授权，请检查节点工具许可清单");
+        }
         try {
             List<String> similar = tools.findSimilarRequirements(title);
             Map<String, Object> update = new LinkedHashMap<>();
@@ -223,17 +311,60 @@ public class RequirementApprovalGraph {
             update.put(STATUS, RequirementWorkflowState.STATUS_ANALYZED);
             return update;
         } catch (RuntimeException e) {
-            log.warn("需求分析阶段查询历史需求失败 traceId={}", text(state, TRACE_ID), e);
+            log.warn("需求分析阶段查询历史需求失败 traceId={}", traceId, e);
             return failed("需求分析所需的查询暂不可用，请稍后重试");
         }
     }
 
-    /** 审批意见生成：产出待人工确认的审批意见。 */
+    /**
+     * 本地只读补充：委托成功后仍把历史需求参考拼进分析结论，避免委托结论脱离既有需求脉络。
+     *
+     * <p>只读辅助，失败不影响主链路，降级为一句说明。</p>
+     */
+    private static String localSupplement(RequirementWorkflowTools tools, boolean localAllowed,
+                                          String title, String traceId) {
+        if (!localAllowed) {
+            return "";
+        }
+        try {
+            List<String> similar = tools.findSimilarRequirements(title);
+            if (similar == null || similar.isEmpty()) {
+                return " 未匹配到可参考的历史需求。";
+            }
+            return " 参考历史需求：" + String.join("、", similar) + "。";
+        } catch (RuntimeException e) {
+            log.warn("委托成功后补充历史需求失败 traceId={}", traceId, e);
+            return " 历史需求查询暂不可用。";
+        }
+    }
+
+    /** 将结构化分析产物拼成中文分析结论，供落库与审批意见引用。 */
+    private static String delegatedAnalysisText(
+            com.nxch.agent.core.a2a.A2aProtocol.RequirementAnalysis analysis) {
+        StringBuilder sb = new StringBuilder(safe(analysis.summary()));
+        if (!analysis.risks().isEmpty()) {
+            sb.append(" 风险点：").append(String.join("；", analysis.risks()));
+        }
+        if (!analysis.suggestions().isEmpty()) {
+            sb.append(" 建议：").append(String.join("；", analysis.suggestions()));
+        }
+        return sb.toString();
+    }
+
+    /** 审批意见生成：基于分析摘要产出待人工确认的审批意见。 */
     private static Map<String, Object> approvalOpinion(OverAllState state) {
+        String basis = text(state, RequirementWorkflowState.ANALYSIS_SUMMARY);
+        if (basis.isBlank()) {
+            basis = text(state, ANALYSIS);
+        }
         Map<String, Object> update = new LinkedHashMap<>();
-        update.put(APPROVAL_OPINION, "同意立项。" + text(state, ANALYSIS));
+        update.put(APPROVAL_OPINION, "同意立项。" + basis);
         update.put(STATUS, STATUS_AWAITING_APPROVAL);
         return update;
+    }
+
+    private static String safe(String value) {
+        return value == null ? "" : value;
     }
 
     /** 落库：按人工决策写入需求与审批意见；驳回不写入。 */

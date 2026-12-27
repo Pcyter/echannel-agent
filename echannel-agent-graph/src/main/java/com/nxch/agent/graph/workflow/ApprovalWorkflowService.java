@@ -68,6 +68,7 @@ public class ApprovalWorkflowService {
         Map<String, Object> input = new LinkedHashMap<>();
         input.put(WORKFLOW_ID, workflowId);
         input.put(TRACE_ID, nullToEmpty(command.traceId()));
+        input.put(RequirementWorkflowState.USER_ID, nullToEmpty(command.userId()));
         if (target != null) {
             input.put(RequirementWorkflowState.REVIEW_MODE, RequirementWorkflowState.MODE_EXISTING);
             input.put(RequirementWorkflowState.TARGET_REQUIREMENT_ID,
@@ -210,7 +211,14 @@ public class ApprovalWorkflowService {
             String title,
             String description,
             String priority,
-            String traceId) {
+            String traceId,
+            String userId) {
+
+        /** 兼容既有五参调用：缺省身份由调用方在入口层透传。 */
+        public SubmitCommand(String workflowId, String title, String description,
+                             String priority, String traceId) {
+            this(workflowId, title, description, priority, traceId, "");
+        }
     }
 
     /** 既有需求评审入口：数字标识与编码至少一个。 */

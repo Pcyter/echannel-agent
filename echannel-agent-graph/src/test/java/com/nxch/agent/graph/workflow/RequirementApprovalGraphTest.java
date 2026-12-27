@@ -156,6 +156,58 @@ class RequirementApprovalGraphTest {
     }
 
     @Test
+    @DisplayName("既有需求评审：预检后同口径委托分析，意见引用委托结论且不落需求")
+    void existingRequirementReviewDelegatesAnalysis() throws Exception {
+        RecordingTools tools = new RecordingTools();
+        int[] calls = {0};
+        RequirementAnalysisDelegator delegator = command -> {
+            calls[0]++;
+            assertThat(command.title()).contains("REQ-20261223-0001");
+            assertThat(command.description()).contains("REVIEWING");
+            return new com.nxch.agent.core.a2a.A2aProtocol.RequirementAnalysis(
+                    "COMPLETED", "既有需求范围与验收口径需确认", List.of("验收口径缺失"),
+                    List.of("补充验收标准"), "a2a-analyze-wf-exist-delegate");
+        };
+        ApprovalWorkflowService service = delegatedService(
+                tools, MemorySaver.builder().build(), delegator);
+
+        WorkflowView submitted = service.submit(
+                new ApprovalWorkflowService.SubmitCommand(
+                        "wf-exist-delegate", null, null, null, "t", "user-1"),
+                new ApprovalWorkflowService.ReviewTarget("8", "REQ-20261223-0001"));
+
+        assertThat(submitted.status()).isEqualTo(RequirementWorkflowState.STATUS_AWAITING_APPROVAL);
+        assertThat(submitted.analysis()).contains("验收口径缺失").contains("补充验收标准");
+        assertThat(submitted.approvalOpinion()).contains("既有需求范围与验收口径需确认");
+        assertThat(calls[0]).isEqualTo(1);
+        assertThat(tools.calls).containsExactly("precheck");
+        assertThat(tools.persisted).isEmpty();
+    }
+
+    @Test
+    @DisplayName("既有需求评审委托失败：FAILED 可读、保留任务标识且零流转")
+    void existingRequirementReviewDelegationFailure() throws Exception {
+        RecordingTools tools = new RecordingTools();
+        RequirementAnalysisDelegator delegator = command -> {
+            throw new A2aDelegationException(
+                    "需求分析需要写操作授权，已停止本次委托，请确认只读授权配置后重试",
+                    "a2a-analyze-wf-exist-fail");
+        };
+        ApprovalWorkflowService service = delegatedService(
+                tools, MemorySaver.builder().build(), delegator);
+
+        WorkflowView view = service.submit(
+                new ApprovalWorkflowService.SubmitCommand("wf-exist-fail", null, null, null, "t"),
+                new ApprovalWorkflowService.ReviewTarget("8", "REQ-20261223-0001"));
+
+        assertThat(view.status()).isEqualTo(RequirementWorkflowState.STATUS_FAILED);
+        assertThat(view.failure()).contains("需要写操作授权").doesNotContain("Exception");
+        assertThat(view.approvalOpinion()).isEmpty();
+        assertThat(tools.calls).containsExactly("precheck");
+        assertThat(tools.transitions).isEmpty();
+    }
+
+    @Test
     @DisplayName("既有需求非 REVIEWING：预检拒绝且零流转")
     void existingRequirementNotReviewingIsRejected() throws Exception {
         RecordingTools tools = new RecordingTools();
@@ -362,5 +414,119 @@ class RequirementApprovalGraphTest {
         assertThat(view.workflowId()).isEqualTo("wf-not-exist");
         assertThat(view.status()).isEmpty();
         assertThat(view.approvalOpinion()).isEmpty();
+    }
+
+    private ApprovalWorkflowService delegatedService(
+            RequirementWorkflowTools tools,
+            com.alibaba.cloud.ai.graph.checkpoint.BaseCheckpointSaver saver,
+            RequirementAnalysisDelegator delegator) throws GraphStateException {
+        return new ApprovalWorkflowService(
+                new RequirementApprovalGraph(tools, saver, NodeToolPermissions.defaults(), delegator),
+                java.time.Duration.ofSeconds(30));
+    }
+
+    @Test
+    @DisplayName("委托分析成功：审批意见基于分析摘要、断点批准落库且不重复委托")
+    void delegatedAnalysisFlow() throws Exception {
+        RecordingTools tools = new RecordingTools();
+        int[] calls = {0};
+        RequirementAnalysisDelegator delegator = command -> {
+            calls[0]++;
+            assertThat(command.workflowId()).isEqualTo("wf-delegate");
+            assertThat(command.userId()).isEqualTo("user-1");
+            return new com.nxch.agent.core.a2a.A2aProtocol.RequirementAnalysis(
+                    "COMPLETED", "渠道酬金对账建议补充对账周期", List.of("口径不齐"),
+                    List.of("明确字段"), "a2a-analyze-wf-delegate");
+        };
+        ApprovalWorkflowService service = delegatedService(
+                tools, MemorySaver.builder().build(), delegator);
+
+        WorkflowView submitted = service.submit(new ApprovalWorkflowService.SubmitCommand(
+                "wf-delegate", "标题", "描述", "P1", "trace-1", "user-1"));
+        assertThat(submitted.status()).isEqualTo(RequirementWorkflowState.STATUS_AWAITING_APPROVAL);
+        assertThat(submitted.analysis()).contains("渠道酬金对账建议补充对账周期")
+                .contains("口径不齐").contains("明确字段")
+                // 本地历史需求作为只读补充拼在委托结论之后
+                .contains("参考历史需求：历史需求A");
+        assertThat(submitted.approvalOpinion()).contains("渠道酬金对账建议补充对账周期");
+        assertThat(tools.calls).containsExactly("analyze");
+        assertThat(calls[0]).isEqualTo(1);
+
+        WorkflowView persisted = service.decide("wf-delegate", ApprovalDecision.APPROVE, "", "trace-2");
+        assertThat(persisted.status()).isEqualTo(RequirementWorkflowState.STATUS_PERSISTED);
+        assertThat(tools.persisted).hasSize(1);
+        assertThat(calls[0]).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("委托失败：FAILED 可读、保留任务标识、不生成审批意见且不落库")
+    void delegationFailureDegradesHonestly() throws Exception {
+        RecordingTools tools = new RecordingTools();
+        RequirementAnalysisDelegator delegator = command -> {
+            throw new A2aDelegationException("需求分析能力暂不可用，请稍后重试",
+                    "a2a-analyze-wf-fail");
+        };
+        RequirementApprovalGraph graph = new RequirementApprovalGraph(
+                tools, MemorySaver.builder().build(), NodeToolPermissions.defaults(), delegator);
+        ApprovalWorkflowService service = new ApprovalWorkflowService(graph, java.time.Duration.ofSeconds(30));
+
+        WorkflowView view = service.submit(new ApprovalWorkflowService.SubmitCommand(
+                "wf-fail", "标题", "描述", "P1", "trace-1"));
+
+        assertThat(view.status()).isEqualTo(RequirementWorkflowState.STATUS_FAILED);
+        assertThat(view.failure()).contains("需求分析能力暂不可用").doesNotContain("Exception");
+        assertThat(view.approvalOpinion()).isEmpty();
+        assertThat(tools.persisted).isEmpty();
+        assertThat(tools.calls).doesNotContain("persist");
+
+        // 检查点保留委托任务标识与分析摘要字段，便于排查且不推进流程
+        GraphViewQuery query = new GraphViewQuery(graph);
+        assertThat(query.trace("wf-fail"))
+                .anySatisfy(step -> assertThat(step.state())
+                        .containsEntry(RequirementWorkflowState.DELEGATED_TASK_ID, "a2a-analyze-wf-fail")
+                        .containsEntry(RequirementWorkflowState.STATUS, RequirementWorkflowState.STATUS_FAILED));
+    }
+
+    @Test
+    @DisplayName("委托失败后按同一 workflowId 重提：流程会再调一次委托端口，由适配器先 GetTask 复用远端结果")
+    void delegationFailureRecoversOnSameWorkflowId() throws Exception {
+        RecordingTools tools = new RecordingTools();
+        int[] calls = {0};
+        RequirementAnalysisDelegator delegator = command -> {
+            calls[0]++;
+            if (calls[0] == 1) {
+                throw new A2aDelegationException("需求分析能力暂不可用，请稍后重试",
+                        "a2a-analyze-wf-recover");
+            }
+            return new com.nxch.agent.core.a2a.A2aProtocol.RequirementAnalysis(
+                    "COMPLETED", "重试后分析完成", List.of(), List.of(), "a2a-analyze-wf-recover");
+        };
+        ApprovalWorkflowService service = delegatedService(
+                tools, MemorySaver.builder().build(), delegator);
+
+        WorkflowView failed = service.submit(new ApprovalWorkflowService.SubmitCommand(
+                "wf-recover", "标题", "描述", "P1", "trace-1"));
+        assertThat(failed.status()).isEqualTo(RequirementWorkflowState.STATUS_FAILED);
+
+        WorkflowView recovered = service.submit(new ApprovalWorkflowService.SubmitCommand(
+                "wf-recover", "标题", "描述", "P1", "trace-2"));
+        assertThat(recovered.status()).isEqualTo(RequirementWorkflowState.STATUS_AWAITING_APPROVAL);
+        assertThat(recovered.approvalOpinion()).contains("重试后分析完成");
+        assertThat(calls[0]).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("委托关闭时回退本地只读分析")
+    void disabledDelegatorFallsBackToLocalQuery() throws Exception {
+        RecordingTools tools = new RecordingTools();
+        ApprovalWorkflowService service = delegatedService(
+                tools, MemorySaver.builder().build(), RequirementAnalysisDelegator.disabled());
+
+        WorkflowView view = service.submit(new ApprovalWorkflowService.SubmitCommand(
+                "wf-local", "标题", "描述", "P1", "trace-1"));
+
+        assertThat(view.status()).isEqualTo(RequirementWorkflowState.STATUS_AWAITING_APPROVAL);
+        assertThat(view.analysis()).contains("历史需求A");
+        assertThat(tools.calls).contains("analyze");
     }
 }

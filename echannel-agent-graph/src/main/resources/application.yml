@@ -21,6 +21,10 @@ graph:
 agent:
   a2a:
     base-url: ${A2A_BASE_URL:http://localhost:8085}
+    # 委托独立 AgentScope 问答运行时执行只读需求分析（零写授权）
+    runtime-url: ${A2A_RUNTIME_URL:http://localhost:8082}
+    delegate-timeout-ms: ${A2A_DELEGATE_TIMEOUT_MS:15000}
+    delegate-enabled: ${A2A_DELEGATE_ENABLED:true}
 
 management:
   endpoints:

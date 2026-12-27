@@ -17,6 +17,12 @@ public final class RequirementWorkflowState {
     public static final String MISSING_FIELDS = "missingFields";
     /** 需求分析结论。 */
     public static final String ANALYSIS = "analysis";
+    /** 面向用户的需求分析中文摘要（来自远端委托或本地补充）。 */
+    public static final String ANALYSIS_SUMMARY = "analysisSummary";
+    /** 委托问答服务执行需求分析的 A2A 任务标识，用于幂等与排查。 */
+    public static final String DELEGATED_TASK_ID = "delegatedTaskId";
+    /** 调用方用户标识，委托 A2A 时透传。 */
+    public static final String USER_ID = "userId";
     /** 生成的审批意见。 */
     public static final String APPROVAL_OPINION = "approvalOpinion";
     /** 人工决策：APPROVE / MODIFY / REJECT。 */
