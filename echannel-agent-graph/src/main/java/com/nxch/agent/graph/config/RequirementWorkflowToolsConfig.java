@@ -24,6 +24,7 @@ public class RequirementWorkflowToolsConfig {
     @ConditionalOnProperty(name = "agent.workflow-tools.mode", havingValue = "rdmp")
     public RequirementWorkflowTools rdmpRequirementWorkflowTools(RequirementWorkflowToolsProperties properties) {
         return new RdmpRequirementWorkflowTools(properties.rdmpUrl(),
-                Duration.ofMillis(properties.timeoutMs()), properties.defaultUserId());
+                Duration.ofMillis(properties.timeoutMs()), properties.defaultUserId(),
+                properties.afterPersist());
     }
 }

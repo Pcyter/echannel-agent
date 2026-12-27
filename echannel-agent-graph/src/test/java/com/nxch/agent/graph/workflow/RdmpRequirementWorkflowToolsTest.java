@@ -136,18 +136,54 @@ class RdmpRequirementWorkflowToolsTest {
     }
 
     @Test
-    @DisplayName("落库创建需求并写审批意见，返回需求编号")
-    void persistCreatesRequirementAndOpinion() {
+    @DisplayName("落库创建需求、写审批意见并交回评审队列，返回需求编号")
+    void persistCreatesRequirementAndSubmitsReview() {
         responses.put("POST /api/v1/requirements",
                 "{\"code\":0,\"message\":\"ok\",\"data\":" + record(300, "REQ-20261227-0100", "DRAFT", 1) + "}");
         responses.put("POST /api/v1/requirements/300/comments", "{\"code\":0,\"message\":\"ok\",\"data\":null}");
+        responses.put("POST /api/v1/requirements/300/transitions",
+                "{\"code\":0,\"message\":\"ok\",\"data\":" + record(300, "REQ-20261227-0100", "REVIEWING", 2) + "}");
 
         RequirementWorkflowTools.PersistedRequirement persisted = tools.persistRequirement(
                 new RequirementWorkflowTools.PersistCommand("wf-new-1", "标题", "描述", "P1", "分析结论",
                         "审批意见", "trace-1", "u-1"));
 
         assertThat(persisted.requirementId()).isEqualTo("REQ-20261227-0100");
-        assertThat(requests).hasSize(2);
+        assertThat(requests).hasSize(3);
         assertThat(requests.get(1)).contains("POST /api/v1/requirements/300/comments").contains("审批意见");
+        assertThat(requests.get(2))
+                .contains("POST /api/v1/requirements/300/transitions")
+                .contains("\"action\":\"submit_review\"")
+                .contains("\"version\":1");
+    }
+
+    @Test
+    @DisplayName("after-persist=none 时只创建不流转，保留 DRAFT")
+    void persistWithoutSubmitReviewKeepsDraft() {
+        responses.put("POST /api/v1/requirements",
+                "{\"code\":0,\"message\":\"ok\",\"data\":" + record(301, "REQ-20261227-0101", "DRAFT", 1) + "}");
+        RdmpRequirementWorkflowTools plain = new RdmpRequirementWorkflowTools(
+                "http://127.0.0.1:" + server.getAddress().getPort(), Duration.ofSeconds(5), "u-1", "none");
+
+        plain.persistRequirement(new RequirementWorkflowTools.PersistCommand(
+                "wf-new-2", "标题", "描述", "P1", "", "", "trace-2", "u-1"));
+
+        assertThat(requests).hasSize(1);
+        assertThat(requests.get(0)).startsWith("POST /api/v1/requirements?");
+    }
+
+    @Test
+    @DisplayName("交回评审失败时如实报「已创建但未进评审」，不让上层误以为整条链路成功")
+    void persistSubmitReviewFailureIsSurfaced() {
+        responses.put("POST /api/v1/requirements",
+                "{\"code\":0,\"message\":\"ok\",\"data\":" + record(302, "REQ-20261227-0102", "DRAFT", 1) + "}");
+        responses.put("POST /api/v1/requirements/302/transitions",
+                "{\"code\":1002,\"message\":\"非法流转动作: submit_review（当前 DRAFT）\"}");
+
+        assertThatThrownBy(() -> tools.persistRequirement(new RequirementWorkflowTools.PersistCommand(
+                "wf-new-3", "标题", "描述", "P1", "", "", "trace-3", "u-1")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("REQ-20261227-0102")
+                .hasMessageContaining("未能进入评审");
     }
 }

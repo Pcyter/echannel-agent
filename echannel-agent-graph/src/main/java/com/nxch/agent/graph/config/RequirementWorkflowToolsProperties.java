@@ -12,13 +12,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param rdmpUrl    需求平台基地址
  * @param timeoutMs  单次调用超时（毫秒）
  * @param defaultUserId 调用方未提供身份时的兜底操作人
+ * @param afterPersist 新建需求落库后的动作：{@code submit-review}（默认，交回评审队列）或 {@code none}（保持 DRAFT）
  */
 @ConfigurationProperties(prefix = "agent.workflow-tools")
 public record RequirementWorkflowToolsProperties(
         String mode,
         String rdmpUrl,
         long timeoutMs,
-        String defaultUserId) {
+        String defaultUserId,
+        String afterPersist) {
 
     public RequirementWorkflowToolsProperties {
         mode = (mode == null || mode.isBlank()) ? "local" : mode.trim().toLowerCase();
@@ -26,6 +28,8 @@ public record RequirementWorkflowToolsProperties(
         timeoutMs = timeoutMs <= 0 ? 5000L : timeoutMs;
         defaultUserId = (defaultUserId == null || defaultUserId.isBlank())
                 ? "workflow-agent" : defaultUserId.trim();
+        afterPersist = (afterPersist == null || afterPersist.isBlank())
+                ? "submit-review" : afterPersist.trim().toLowerCase();
     }
 
     public boolean rdmp() {

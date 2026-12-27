@@ -464,7 +464,14 @@ public class RequirementApprovalGraph {
     /** 取可给用户看的原因：仅透出中文业务提示，其余统一为稍后重试，避免泄露内部细节（主机、类名等）。 */
     private static String reasonOf(RuntimeException e) {
         String message = e.getMessage();
-        if (message == null || message.isBlank() || message.length() > 40) {
+        if (message == null || message.isBlank()) {
+            return "请稍后重试";
+        }
+        // 「已创建但未进评审」这类事实必须让用户看到，不能退化成「稍后重试」
+        if (message.startsWith("需求已创建") && message.length() <= 120) {
+            return message;
+        }
+        if (message.length() > 40) {
             return "请稍后重试";
         }
         if (!message.matches("^[\\u4e00-\\u9fa5，。、：；！？（）()0-9A-Za-z\\-— ]+$")) {

@@ -34,15 +34,27 @@ public class RdmpRequirementWorkflowTools implements RequirementWorkflowTools {
     private static final String HEADER_USER_ID = "X-User-Id";
     private static final String HEADER_TRACE_ID = "X-Trace-Id";
 
+    /** 落库后处理口径：交回评审（默认）或保持 DRAFT。 */
+    public static final String AFTER_PERSIST_SUBMIT_REVIEW = "submit-review";
+    public static final String AFTER_PERSIST_NONE = "none";
+
     private final String baseUrl;
     private final Duration timeout;
     private final String defaultUserId;
+    private final String afterPersist;
     private final HttpClient http;
 
     public RdmpRequirementWorkflowTools(String baseUrl, Duration timeout, String defaultUserId) {
+        this(baseUrl, timeout, defaultUserId, AFTER_PERSIST_SUBMIT_REVIEW);
+    }
+
+    public RdmpRequirementWorkflowTools(String baseUrl, Duration timeout, String defaultUserId,
+                                        String afterPersist) {
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.timeout = timeout;
         this.defaultUserId = defaultUserId == null || defaultUserId.isBlank() ? "workflow-agent" : defaultUserId;
+        this.afterPersist = AFTER_PERSIST_NONE.equalsIgnoreCase(afterPersist == null ? "" : afterPersist.trim())
+                ? AFTER_PERSIST_NONE : AFTER_PERSIST_SUBMIT_REVIEW;
         this.http = HttpClient.newBuilder().connectTimeout(timeout).build();
     }
 
@@ -110,6 +122,7 @@ public class RdmpRequirementWorkflowTools implements RequirementWorkflowTools {
                 userId(command.userId()), command.traceId(), false);
         long id = view.path("id").asLong();
         String reqCode = view.path("reqCode").asText("");
+        int version = view.path("version").asInt(1);
         if (command.approvalOpinion() != null && !command.approvalOpinion().isBlank()) {
             Map<String, Object> comment = new LinkedHashMap<>();
             comment.put("content", command.approvalOpinion());
@@ -117,7 +130,29 @@ public class RdmpRequirementWorkflowTools implements RequirementWorkflowTools {
                     userId(command.userId()), command.traceId(), true);
         }
         log.info("rdmp.persist workflowId={} reqCode={} id={}", command.workflowId(), reqCode, id);
+        if (AFTER_PERSIST_SUBMIT_REVIEW.equals(afterPersist)) {
+            // 需求平台创建即 DRAFT；图内审批通过后交回平台评审队列，走平台自己的评审人约束
+            submitReview(id, reqCode, version, command);
+        }
         return new PersistedRequirement(reqCode);
+    }
+
+    /** DRAFT → REVIEWING：把图内已批准的新需求交回需求平台评审队列。 */
+    private void submitReview(long id, String reqCode, int version, PersistCommand command) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("action", "submit_review");
+        body.put("remark", "流程审批通过，转入需求评审");
+        body.put("version", version);
+        try {
+            JsonNode view = call("POST", "/api/v1/requirements/" + id + "/transitions", body,
+                    userId(command.userId()), command.traceId(), false);
+            log.info("rdmp.persist.submit-review workflowId={} reqCode={} status={} version={}",
+                    command.workflowId(), reqCode, view.path("status").asText(""),
+                    view.path("version").asInt(0));
+        } catch (RuntimeException e) {
+            // 需求已真实创建，不能假装整条链路成功：把「已创建但未进评审」如实抛给上层
+            throw new IllegalStateException("需求已创建 " + reqCode + "，但未能进入评审：" + e.getMessage(), e);
+        }
     }
 
     /** 按标识或编号定位需求视图；找不到返回 {@code null}，数据面不可达抛异常（与「不存在」区分）。 */
