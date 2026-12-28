@@ -137,6 +137,19 @@ const createRules = computed(() => ({
     { required: true, message: '标题不能为空', trigger: 'blur' },
     { max: 200, message: '标题长度≤200', trigger: 'blur' }
   ],
+  description: [
+    { required: true, message: '需求描述不能为空', trigger: 'blur' },
+    { max: 2000, message: '需求描述长度≤2000', trigger: 'blur' }
+  ],
+  type: [
+    { required: true, message: '类型不能为空', trigger: 'blur' }
+  ],
+  priority: [
+    { required: true, message: '优先级不能为空', trigger: 'blur' }
+  ],
+  reviewer: [
+    { required: true, message: '审批人不能为空', trigger: 'blur' }
+  ],
   ...(WORKFLOW_WRITE_ENABLED
     ? { reviewer: [{ required: true, message: '审批人不能为空', trigger: 'blur' }] }
     : {})
@@ -423,21 +436,21 @@ onMounted(() => {
         <el-form-item label="标题" prop="title">
           <el-input v-model="createForm.title" maxlength="200" show-word-limit placeholder="一句话说明需求" />
         </el-form-item>
-        <el-form-item label="描述">
-          <el-input v-model="createForm.description" type="textarea" :rows="3" placeholder="详细描述（可空）" />
+        <el-form-item label="描述" prop="description">
+          <el-input v-model="createForm.description" type="textarea" :rows="3" placeholder="详细描述" />
         </el-form-item>
-        <el-form-item label="类型">
-          <el-select v-model="createForm.type" clearable placeholder="可空" style="width: 100%">
+        <el-form-item label="类型" prop="type">
+          <el-select v-model="createForm.type" clearable placeholder="选择类型" style="width: 100%">
             <el-option v-for="i in dictItems(DICT_TYPE)" :key="i.itemCode" :value="i.itemCode" :label="i.itemLabel" />
           </el-select>
         </el-form-item>
-        <el-form-item label="优先级">
-          <el-select v-model="createForm.priority" clearable placeholder="可空" style="width: 100%">
+        <el-form-item label="优先级" prop="priority">
+          <el-select v-model="createForm.priority" clearable placeholder="选择优先级" style="width: 100%">
             <el-option v-for="i in dictItems(DICT_PRIORITY)" :key="i.itemCode" :value="i.itemCode" :label="i.itemLabel" />
           </el-select>
         </el-form-item>
         <el-form-item label="负责人">
-          <el-input v-model="createForm.owner" maxlength="64" placeholder="可空" />
+          <el-input v-model="createForm.owner" maxlength="64" placeholder="选择负责人" />
         </el-form-item>
         <el-form-item label="审批人" prop="reviewer" :required="WORKFLOW_WRITE_ENABLED">
           <el-input v-model="createForm.reviewer" maxlength="64" placeholder="写入口走工作流时必填；通过/驳回仅审批人可见" />

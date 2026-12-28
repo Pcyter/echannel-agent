@@ -42,7 +42,7 @@ class RequirementCreateToolTest {
                                 LocalDateTime.now().toString()))));
 
         ToolResult result = tool.invoke(new RequirementCreateTool.Input(
-                "登录失败重试", null, null, null, null, null, null), ctx);
+                "登录失败重试", "登录失败重试场景描述", null, null, null, null, null), ctx);
 
         Map<String, Object> data = (Map<String, Object>) result.data();
         assertThat(data).containsEntry("duplicate", true)
@@ -68,7 +68,7 @@ class RequirementCreateToolTest {
                 .thenReturn(view(43L, "REQ-20260101-0002", "全新需求标题", "DRAFT"));
 
         ToolResult result = tool.invoke(new RequirementCreateTool.Input(
-                "全新需求标题", null, null, null, null, null, null), ctx);
+                "全新需求标题", "全新需求场景描述", null, null, null, null, null), ctx);
 
         Map<String, Object> data = (Map<String, Object>) result.data();
         assertThat(data).containsEntry("reqCode", "REQ-20260101-0002").doesNotContainKey("duplicate");
@@ -84,7 +84,7 @@ class RequirementCreateToolTest {
                 .thenReturn(view(43L, "REQ-20260101-0002", "登录失败重试", "DRAFT", "2026-01-01T10:05:00"));
 
         ToolResult result = tool.invoke(new RequirementCreateTool.Input(
-                "登录失败重试", null, null, null, null, null, null), ctx);
+                "登录失败重试", "登录失败重试场景描述", null, null, null, null, null), ctx);
 
         Map<String, Object> data = (Map<String, Object>) result.data();
         assertThat(data).containsEntry("reqCode", "REQ-20260101-0002").doesNotContainKey("duplicate");
@@ -99,7 +99,7 @@ class RequirementCreateToolTest {
                         List.of(view(42L, "REQ-20260101-0001", "登录失败重试", "DRAFT", recent))));
 
         ToolResult result = tool.invoke(new RequirementCreateTool.Input(
-                "登录失败重试", null, null, null, null, null, null), ctx);
+                "登录失败重试", "登录失败重试场景描述", null, null, null, null, null), ctx);
 
         Map<String, Object> data = (Map<String, Object>) result.data();
         assertThat(data).containsEntry("duplicate", true).containsEntry("id", 42L);
@@ -115,7 +115,7 @@ class RequirementCreateToolTest {
                 .thenReturn(view(43L, "REQ-20260101-0002", "全新需求标题", "DRAFT", recent));
 
         RequirementCreateTool.Input input = new RequirementCreateTool.Input(
-                "全新需求标题", null, null, null, null, null, null);
+                "全新需求标题", "全新需求场景描述", null, null, null, null, null);
         tool.invoke(input, ctx);
         ToolResult second = tool.invoke(input, ctx);
 
@@ -132,7 +132,7 @@ class RequirementCreateToolTest {
                 .thenReturn(view(43L, "REQ-20260101-0002", "全新需求标题", "DRAFT"));
 
         tool.invoke(new RequirementCreateTool.Input(
-                "全新需求标题", null, null, null, null, null, null), ctx);
+                "全新需求标题", "全新需求场景描述", null, null, null, null, null), ctx);
 
         ArgumentCaptor<CreateRequirementRequest> captor =
                 ArgumentCaptor.forClass(CreateRequirementRequest.class);
@@ -148,7 +148,7 @@ class RequirementCreateToolTest {
                 .thenReturn(view(44L, "REQ-20260101-0003", "全新需求标题", "DRAFT"));
 
         tool.invoke(new RequirementCreateTool.Input(
-                "全新需求标题", null, null, null, null, "reviewer-x", null), ctx);
+                "全新需求标题", "全新需求场景描述", null, null, null, "reviewer-x", null), ctx);
 
         ArgumentCaptor<CreateRequirementRequest> captor =
                 ArgumentCaptor.forClass(CreateRequirementRequest.class);

@@ -61,7 +61,7 @@ public class RequirementCreateTool implements AgentTool<RequirementCreateTool.In
     @Override
     public String description() {
         return "在需求平台(RDMP)新建一个需求，返回编号(reqCode)与状态(DRAFT)。"
-                + "必填参数：title；reviewer 不填时默认指定为当前操作人，便于后续审批。"
+                + "必填参数：title（需求名称）、description（需求描述）；reviewer 不填时默认指定为当前操作人，便于后续审批。"
                 + "仅在用户明确要求新增/创建需求时调用；"
                 + "不要用于修改已有需求，也不要在用户只是查询时调用。";
     }
@@ -80,6 +80,9 @@ public class RequirementCreateTool implements AgentTool<RequirementCreateTool.In
     public ToolResult invoke(Input input, ToolContext ctx) {
         if (input == null || input.title() == null || input.title().isBlank()) {
             throw new ToolException(name(), "title 必填");
+        }
+        if (input == null || input.description() == null || input.description().isBlank()){
+            throw new ToolException(name(), "description 必填");
         }
         // IDEM-01：写前查重（会话内近期窗口）。同义改写（标题规范化后同键）已创建等价需求时，返回既有结果，不再写入第二条。
         String intentScope = intentScope(ctx, normalizeTitle(input.title()));

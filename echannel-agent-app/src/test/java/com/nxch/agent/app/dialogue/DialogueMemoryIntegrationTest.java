@@ -61,7 +61,7 @@ class DialogueMemoryIntegrationTest {
             }
             if (lastUser.contains("标题")) {
                 return ModelResponse.ok("""
-                        {"tool":"rdmp_requirement_create","arguments":{"title":"登录失败重试"},"reason":"用户给了标题"}
+                        {"tool":"rdmp_requirement_create","arguments":{"title":"登录失败重试","description":"登录相关问题"},"reason":"用户给了标题"}
                         """, 70, 25, "test");
             }
             return ModelResponse.ok("""
