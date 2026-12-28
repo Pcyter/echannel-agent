@@ -575,6 +575,32 @@ class RequirementApprovalGraphTest {
     }
 
     @Test
+    @DisplayName("委托超时：失败文案原样透传并保留任务标识，不推进审批")
+    void delegationTimeoutMessagePassthrough() throws Exception {
+        RecordingTools tools = new RecordingTools();
+        RequirementAnalysisDelegator delegator = command -> {
+            throw new A2aDelegationException("需求分析超时，任务已保留，可重试取回",
+                    "a2a-analyze-wf-timeout");
+        };
+        RequirementApprovalGraph graph = new RequirementApprovalGraph(
+                tools, MemorySaver.builder().build(), NodeToolPermissions.defaults(), delegator);
+        ApprovalWorkflowService service = new ApprovalWorkflowService(graph, Duration.ofSeconds(30));
+
+        WorkflowView view = service.submit(newCmd(
+                "wf-timeout", "标题", "描述", "P1", "trace-1"));
+
+        assertThat(view.status()).isEqualTo(RequirementWorkflowState.STATUS_FAILED);
+        assertThat(view.failure()).isEqualTo("需求分析超时，任务已保留，可重试取回");
+        assertThat(view.approvalOpinion()).isEmpty();
+        assertThat(tools.persisted).isEmpty();
+        GraphViewQuery query = new GraphViewQuery(graph);
+        assertThat(query.trace("wf-timeout"))
+                .anySatisfy(step -> assertThat(step.state())
+                        .containsEntry(RequirementWorkflowState.DELEGATED_TASK_ID, "a2a-analyze-wf-timeout")
+                        .containsEntry(RequirementWorkflowState.STATUS, RequirementWorkflowState.STATUS_FAILED));
+    }
+
+    @Test
     @DisplayName("委托失败后按同一 workflowId 重提：流程会再调一次委托端口，由适配器先 GetTask 复用远端结果")
     void delegationFailureRecoversOnSameWorkflowId() throws Exception {
         RecordingTools tools = new RecordingTools();

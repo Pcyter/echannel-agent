@@ -5,6 +5,7 @@ import com.nxch.agent.core.a2a.A2aProtocol.A2aTask;
 import com.nxch.agent.core.a2a.A2aProtocol.AgentCard;
 import com.nxch.agent.core.a2a.A2aProtocol.JsonRpcRequest;
 import com.nxch.agent.core.a2a.A2aProtocol.JsonRpcResponse;
+import com.nxch.agent.core.guard.TraceContext;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
 import com.nxch.agent.core.runtime.AgentRuntime;
@@ -21,6 +22,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -54,6 +59,32 @@ class A2aRuntimeEndpointTest {
         return new JsonRpcRequest(A2aProtocol.JSONRPC_VERSION, "req-1", method, params);
     }
 
+    private Map<String, Object> delegationParams(String taskId) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put(A2aProtocol.PARAM_ANALYSIS_MODE, A2aProtocol.SKILL_REQUIREMENT_ANALYSIS);
+        params.put("taskId", taskId);
+        params.put("message", Map.of("role", "user", "parts", List.of(Map.of("kind", "text", "text", "需求分析"))));
+        return params;
+    }
+
+    private A2aTask awaitTerminal(A2aRuntimeEndpoint target, String taskId,
+                                  String userId, String traceId) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 3000;
+        A2aTask last = null;
+        while (System.currentTimeMillis() < deadline) {
+            JsonRpcResponse fetched = target.jsonRpc(request(A2aProtocol.METHOD_GET_TASK,
+                    Map.of("id", taskId)), userId, traceId, null, null).getBody();
+            if (fetched != null && fetched.error() == null) {
+                last = (A2aTask) fetched.result();
+                if (!A2aProtocol.TASK_STATE_WORKING.equals(last.status().state())) {
+                    return last;
+                }
+            }
+            Thread.sleep(20);
+        }
+        return last;
+    }
+
     @Test
     @DisplayName("AgentCard 声明 A2A 协议版本 1.0、已实现的传输绑定与委托技能")
     void agentCardDeclaresA2aVersionAndBindings() {
@@ -71,7 +102,7 @@ class A2aRuntimeEndpointTest {
     }
 
     @Test
-    @DisplayName("SendMessage 后可用 GetTask 查到同一任务，重复发送不重复执行")
+    @DisplayName("对话链路 SendMessage 保持同步：可用 GetTask 查到同一任务，重复发送不重复执行")
     void sendMessageAndGetTask() {
         Map<String, Object> params = Map.of(
                 "message", Map.of("role", "user", "parts", List.of(Map.of("kind", "text", "text", "你好"))),
@@ -112,8 +143,8 @@ class A2aRuntimeEndpointTest {
     }
 
     @Test
-    @DisplayName("需求分析委托返回结构化产物，强制空写授权并复用已完成 task")
-    void delegationReturnsStructuredAnalysisAndDeniesWrites() {
+    @DisplayName("需求分析委托异步执行：先返回 working，轮询取回结构化产物，空写授权并复用完成 task")
+    void delegationReturnsStructuredAnalysisAndDeniesWrites() throws Exception {
         List<AgentRequest> received = new ArrayList<>();
         A2aRuntimeEndpoint delegating = endpointWith(new AgentRuntime() {
             @Override
@@ -140,8 +171,13 @@ class A2aRuntimeEndpointTest {
         JsonRpcResponse first = delegating.jsonRpc(request(A2aProtocol.METHOD_SEND_MESSAGE, params),
                 "user-1", "trace-1", "a2a-analyze-wf-1", "rdmp_requirement_create").getBody();
         assertThat(first.error()).isNull();
-        A2aTask task = (A2aTask) first.result();
-        assertThat(task.status().state()).isEqualTo("completed");
+        A2aTask accepted = (A2aTask) first.result();
+        assertThat(accepted.status().state()).isEqualTo(A2aProtocol.TASK_STATE_WORKING);
+        assertThat(accepted.id()).isEqualTo("a2a-analyze-wf-1");
+
+        A2aTask task = awaitTerminal(delegating, "a2a-analyze-wf-1", "user-1", "trace-1");
+        assertThat(task).isNotNull();
+        assertThat(task.status().state()).isEqualTo(A2aProtocol.TASK_STATE_COMPLETED);
         assertThat(received).hasSize(1);
         assertThat(received.get(0).allowedTools()).isEmpty();
         assertThat(received.get(0).variables())
@@ -161,12 +197,13 @@ class A2aRuntimeEndpointTest {
         JsonRpcResponse repeated = delegating.jsonRpc(request(A2aProtocol.METHOD_SEND_MESSAGE, params),
                 "user-1", "trace-2", "a2a-analyze-wf-1", "rdmp_requirement_create").getBody();
         assertThat(repeated.error()).isNull();
+        assertThat(((A2aTask) repeated.result()).status().state()).isEqualTo(A2aProtocol.TASK_STATE_COMPLETED);
         assertThat(received).hasSize(1);
     }
 
     @Test
     @DisplayName("委托产物不暴露异常类名、内部地址与系统提示词")
-    void delegationSummaryExcludesInternalDetails() {
+    void delegationSummaryExcludesInternalDetails() throws Exception {
         A2aRuntimeEndpoint delegating = endpointWith(new AgentRuntime() {
             @Override
             public AgentReply invoke(AgentRequest request, ToolContext context) {
@@ -178,13 +215,11 @@ class A2aRuntimeEndpointTest {
                         TurnStatus.COMPLETED, List.of(), null);
             }
         });
-        Map<String, Object> params = Map.of(
-                A2aProtocol.PARAM_ANALYSIS_MODE, A2aProtocol.SKILL_REQUIREMENT_ANALYSIS,
-                "taskId", "a2a-analyze-wf-2",
-                "message", Map.of("role", "user", "parts", List.of(Map.of("kind", "text", "text", "需求分析"))));
 
-        A2aTask task = (A2aTask) delegating.jsonRpc(request(A2aProtocol.METHOD_SEND_MESSAGE, params),
-                "user-1", "trace-1", "a2a-analyze-wf-2", null).getBody().result();
+        delegating.jsonRpc(request(A2aProtocol.METHOD_SEND_MESSAGE,
+                        delegationParams("a2a-analyze-wf-2")),
+                "user-1", "trace-1", "a2a-analyze-wf-2", null);
+        A2aTask task = awaitTerminal(delegating, "a2a-analyze-wf-2", "user-1", "trace-1");
         A2aProtocol.RequirementAnalysis analysis = A2aProtocol.analysisFromMetadata(task.metadata());
 
         assertThat(analysis).isNotNull();
@@ -194,7 +229,7 @@ class A2aRuntimeEndpointTest {
 
     @Test
     @DisplayName("写工具被守门拒绝时单独返回 auth-required 与需授权结论，不产生业务写入")
-    void delegationWriteDeniedReturnsAuthRequired() {
+    void delegationWriteDeniedReturnsAuthRequired() throws Exception {
         A2aRuntimeEndpoint delegating = endpointWith(new AgentRuntime() {
             @Override
             public AgentReply invoke(AgentRequest request, ToolContext context) {
@@ -202,20 +237,111 @@ class A2aRuntimeEndpointTest {
                         "ToolNotAllowed: rdmp_requirement_create");
             }
         });
-        Map<String, Object> params = Map.of(
-                A2aProtocol.PARAM_ANALYSIS_MODE, A2aProtocol.SKILL_REQUIREMENT_ANALYSIS,
-                A2aProtocol.PARAM_REQUIREMENT_TITLE, "渠道酬金对账",
-                "taskId", "a2a-analyze-wf-auth",
-                "message", Map.of("role", "user", "parts", List.of(Map.of("kind", "text", "text", "需求分析"))));
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put(A2aProtocol.PARAM_ANALYSIS_MODE, A2aProtocol.SKILL_REQUIREMENT_ANALYSIS);
+        params.put(A2aProtocol.PARAM_REQUIREMENT_TITLE, "渠道酬金对账");
+        params.put("taskId", "a2a-analyze-wf-auth");
+        params.put("message", Map.of("role", "user", "parts", List.of(Map.of("kind", "text", "text", "需求分析"))));
 
-        A2aTask task = (A2aTask) delegating.jsonRpc(request(A2aProtocol.METHOD_SEND_MESSAGE, params),
-                "user-1", "trace-auth", "a2a-analyze-wf-auth", null).getBody().result();
+        delegating.jsonRpc(request(A2aProtocol.METHOD_SEND_MESSAGE, params),
+                "user-1", "trace-auth", "a2a-analyze-wf-auth", null);
+        A2aTask task = awaitTerminal(delegating, "a2a-analyze-wf-auth", "user-1", "trace-auth");
 
         assertThat(task.status().state()).isEqualTo(A2aProtocol.TASK_STATE_AUTH_REQUIRED);
         A2aProtocol.RequirementAnalysis analysis = A2aProtocol.analysisFromMetadata(task.metadata());
         assertThat(analysis).isNotNull();
         assertThat(analysis.status()).isEqualTo(A2aProtocol.ANALYSIS_AUTHORIZATION_REQUIRED);
         assertThat(analysis.summary()).contains("授权");
+    }
+
+    @Test
+    @DisplayName("同一委托任务并发 SendMessage 只发起一次分析并返回进行中状态")
+    void concurrentDelegationIsDeduplicated() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger invocations = new AtomicInteger();
+        A2aRuntimeEndpoint delegating = endpointWith(new AgentRuntime() {
+            @Override
+            public AgentReply invoke(AgentRequest request, ToolContext context) {
+                invocations.incrementAndGet();
+                started.countDown();
+                try {
+                    release.await(2, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return new AgentReply("t-1", "摘要：并发分析完成\n风险点：无\n建议：无", List.of(),
+                        Confidence.HIGH, List.of(), Usage.unavailable(), false, null,
+                        TurnStatus.COMPLETED, List.of(), null);
+            }
+        });
+        Map<String, Object> params = delegationParams("a2a-analyze-wf-concurrent");
+
+        A2aTask first = (A2aTask) delegating.jsonRpc(request(A2aProtocol.METHOD_SEND_MESSAGE, params),
+                "user-1", "trace-1", "a2a-analyze-wf-concurrent", null).getBody().result();
+        assertThat(first.status().state()).isEqualTo(A2aProtocol.TASK_STATE_WORKING);
+        assertThat(started.await(2, TimeUnit.SECONDS)).isTrue();
+
+        A2aTask second = (A2aTask) delegating.jsonRpc(request(A2aProtocol.METHOD_SEND_MESSAGE, params),
+                "user-1", "trace-2", "a2a-analyze-wf-concurrent", null).getBody().result();
+        assertThat(second.status().state()).isEqualTo(A2aProtocol.TASK_STATE_WORKING);
+        assertThat(invocations.get()).isEqualTo(1);
+
+        release.countDown();
+        A2aTask done = awaitTerminal(delegating, "a2a-analyze-wf-concurrent", "user-1", "trace-1");
+        assertThat(done.status().state()).isEqualTo(A2aProtocol.TASK_STATE_COMPLETED);
+        assertThat(invocations.get()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("委托后台任务重建 TraceContext：用户、追踪与任务标识与请求一致")
+    void delegationBackgroundCarriesTraceContext() throws Exception {
+        AtomicReference<String> trace = new AtomicReference<>();
+        AtomicReference<String> task = new AtomicReference<>();
+        AtomicReference<String> user = new AtomicReference<>();
+        A2aRuntimeEndpoint delegating = endpointWith(new AgentRuntime() {
+            @Override
+            public AgentReply invoke(AgentRequest request, ToolContext context) {
+                trace.set(TraceContext.traceId().orElse(""));
+                task.set(TraceContext.taskId().orElse(""));
+                user.set(TraceContext.userId().orElse(""));
+                return new AgentReply("t-1", "摘要：完成\n风险点：无\n建议：无", List.of(),
+                        Confidence.HIGH, List.of(), Usage.unavailable(), false, null,
+                        TurnStatus.COMPLETED, List.of(), null);
+            }
+        });
+
+        delegating.jsonRpc(request(A2aProtocol.METHOD_SEND_MESSAGE,
+                        delegationParams("a2a-analyze-wf-trace")),
+                "user-bg", "trace-bg", "a2a-analyze-wf-trace", null);
+        A2aTask done = awaitTerminal(delegating, "a2a-analyze-wf-trace", "user-bg", "trace-bg");
+
+        assertThat(done.status().state()).isEqualTo(A2aProtocol.TASK_STATE_COMPLETED);
+        assertThat(trace.get()).isEqualTo("trace-bg");
+        assertThat(task.get()).isEqualTo("a2a-analyze-wf-trace");
+        assertThat(user.get()).isEqualTo("user-bg");
+    }
+
+    @Test
+    @DisplayName("委托后台执行异常时任务落为 failed 终态，不永久停在 working")
+    void delegationFailureWritesFailedTerminalState() throws Exception {
+        A2aRuntimeEndpoint delegating = endpointWith(new AgentRuntime() {
+            @Override
+            public AgentReply invoke(AgentRequest request, ToolContext context) {
+                throw new IllegalStateException("boom");
+            }
+        });
+
+        delegating.jsonRpc(request(A2aProtocol.METHOD_SEND_MESSAGE,
+                        delegationParams("a2a-analyze-wf-failed")),
+                "user-1", "trace-failed", "a2a-analyze-wf-failed", null);
+        A2aTask failed = awaitTerminal(delegating, "a2a-analyze-wf-failed", "user-1", "trace-failed");
+
+        assertThat(failed.status().state()).isEqualTo(A2aProtocol.TASK_STATE_FAILED);
+        assertThat(failed.status().message().text()).contains("暂不可用");
+        A2aProtocol.RequirementAnalysis analysis = A2aProtocol.analysisFromMetadata(failed.metadata());
+        assertThat(analysis).isNotNull();
+        assertThat(analysis.status()).isEqualTo(A2aProtocol.ANALYSIS_DEGRADED);
     }
 
     @Test

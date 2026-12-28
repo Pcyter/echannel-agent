@@ -49,4 +49,42 @@ class A2aTaskStoreTest {
         assertThat(memory.findCompleted("task-1")).isPresent();
         assertThat(new A2aTaskStore(folder.toString()).find("task-1")).isEmpty();
     }
+
+    @Test
+    @DisplayName("beginTask 对同一任务标识只登记一次；进行中仅内存，终态落盘后可继续复用")
+    void beginTaskDeduplicatesAndPersistsTerminal(@TempDir Path folder) {
+        A2aTaskStore store = new A2aTaskStore(folder.toString());
+        A2aTask working = A2aTask.of("a2a-analyze-wf-1", "wf-1", "working", "进行中", Map.of());
+
+        assertThat(store.beginTask("a2a-analyze-wf-1", working)).isEmpty();
+        A2aTask duplicate = A2aTask.of("a2a-analyze-wf-1", "wf-1", "working", "重复", Map.of());
+        assertThat(store.beginTask("a2a-analyze-wf-1", duplicate))
+                .isPresent()
+                .get()
+                .satisfies(existing -> assertThat(existing.status().message().text()).isEqualTo("进行中"));
+        // 进行中任务不落盘：新实例读不到，不会留下永远 working 的磁盘记录
+        assertThat(new A2aTaskStore(folder.toString()).find("a2a-analyze-wf-1")).isEmpty();
+
+        store.save("a2a-analyze-wf-1", task());
+        A2aTaskStore restarted = new A2aTaskStore(folder.toString());
+        assertThat(restarted.beginTask("a2a-analyze-wf-1", working))
+                .isPresent()
+                .get()
+                .satisfies(existing -> assertThat(existing.status().state()).isEqualTo("completed"));
+        assertThat(restarted.findCompleted("a2a-analyze-wf-1")).isPresent();
+    }
+
+    @Test
+    @DisplayName("failed 任务允许重新发起并替换为新的进行中任务")
+    void failedTaskCanBeRetried(@TempDir Path folder) {
+        A2aTaskStore store = new A2aTaskStore(folder.toString());
+        store.save("a2a-analyze-wf-2", A2aTask.of("a2a-analyze-wf-2", "wf-2", "failed", "失败", Map.of()));
+
+        A2aTask retry = A2aTask.of("a2a-analyze-wf-2", "wf-2", "working", "重试中", Map.of());
+        assertThat(store.beginTask("a2a-analyze-wf-2", retry)).isEmpty();
+        assertThat(store.find("a2a-analyze-wf-2"))
+                .isPresent()
+                .get()
+                .satisfies(existing -> assertThat(existing.status().state()).isEqualTo("working"));
+    }
 }

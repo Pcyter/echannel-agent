@@ -19,6 +19,7 @@ public class GraphA2aClientConfig {
     @Bean
     public A2aClient runtimeA2aClient(GraphA2aProperties properties) {
         return new HttpJsonRpcA2aClient(properties.runtimeUrl(),
+                Duration.ofMillis(properties.connectTimeoutMs()),
                 Duration.ofMillis(properties.delegateTimeoutMs()));
     }
 }

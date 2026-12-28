@@ -68,5 +68,10 @@ class A2aProtocolTest {
         assertThat(A2aProtocol.analysisFromMetadata(Map.of())).isNull();
         assertThat(A2aProtocol.analysisFromMetadata(Map.of(A2aProtocol.METADATA_ANALYSIS,
                 Map.of("status", "COMPLETED")))).isNull();
+        assertThat(A2aProtocol.TASK_STATE_WORKING).isEqualTo("working");
+        assertThat(A2aProtocol.TASK_STATE_COMPLETED).isEqualTo("completed");
+        assertThat(A2aProtocol.TASK_STATE_INPUT_REQUIRED).isEqualTo("input-required");
+        assertThat(A2aProtocol.TASK_STATE_FAILED).isEqualTo("failed");
+        assertThat(A2aProtocol.TASK_STATE_AUTH_REQUIRED).isEqualTo("auth-required");
     }
 }

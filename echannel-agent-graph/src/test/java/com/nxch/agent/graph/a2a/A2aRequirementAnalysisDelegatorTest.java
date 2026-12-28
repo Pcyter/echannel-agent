@@ -7,6 +7,7 @@ import com.nxch.agent.core.a2a.A2aProtocol.AgentInterface;
 import com.nxch.agent.core.a2a.A2aProtocol.AgentSkill;
 import com.nxch.agent.core.a2a.A2aProtocol.JsonRpcResponse;
 import com.nxch.agent.core.a2a.A2aProtocol.RequirementAnalysis;
+import com.nxch.agent.core.a2a.A2aTransportException;
 import com.nxch.agent.graph.config.GraphA2aProperties;
 import com.nxch.agent.graph.workflow.A2aDelegationException;
 import com.nxch.agent.graph.workflow.RequirementAnalysisDelegator.AnalysisCommand;
@@ -53,8 +54,29 @@ class A2aRequirementAnalysisDelegatorTest {
         return new AnalysisCommand("wf-1", "标题", "描述", "P1", "trace-1", "user-1");
     }
 
-    private static GraphA2aProperties properties(boolean enabled, long timeoutMs) {
-        return new GraphA2aProperties("http://localhost:8085", "http://localhost:8082", timeoutMs, enabled);
+    private static GraphA2aProperties properties(boolean enabled, long pollTimeoutMs) {
+        return new GraphA2aProperties("http://localhost:8085", "http://localhost:8082",
+                1000L, 5000L, pollTimeoutMs, enabled);
+    }
+
+    private static A2aClient clientFailingSend(RuntimeException failure) {
+        return new A2aClient() {
+            @Override
+            public AgentCard discover() {
+                return card(true);
+            }
+
+            @Override
+            public JsonRpcResponse sendMessage(String text, Map<String, Object> extraParams,
+                                               A2aCallContext context) {
+                throw failure;
+            }
+
+            @Override
+            public JsonRpcResponse getTask(String taskId, A2aCallContext context) {
+                return JsonRpcResponse.fail("1", -32602, "任务不存在", "trace-1");
+            }
+        };
     }
 
     @Test
@@ -175,6 +197,81 @@ class A2aRequirementAnalysisDelegatorTest {
     }
 
     @Test
+    @DisplayName("对端已有在跑任务：继续轮询取回结果，不重复 SendMessage")
+    void reusesInFlightTaskWithoutSending() {
+        AtomicInteger sends = new AtomicInteger();
+        AtomicInteger polls = new AtomicInteger();
+        A2aClient client = new A2aClient() {
+            @Override
+            public AgentCard discover() {
+                return card(true);
+            }
+
+            @Override
+            public JsonRpcResponse sendMessage(String text, Map<String, Object> extraParams,
+                                               A2aCallContext context) {
+                sends.incrementAndGet();
+                return JsonRpcResponse.ok("1", task("completed", new RequirementAnalysis(
+                        "COMPLETED", "不应重新发起", List.of(), List.of(), "a2a-analyze-wf-1")));
+            }
+
+            @Override
+            public JsonRpcResponse getTask(String taskId, A2aCallContext context) {
+                int round = polls.incrementAndGet();
+                if (round == 1) {
+                    return JsonRpcResponse.ok("1", task("working", null));
+                }
+                return JsonRpcResponse.ok("1", task("completed", new RequirementAnalysis(
+                        "COMPLETED", "复用进行中任务结论", List.of(), List.of(), taskId)));
+            }
+        };
+
+        RequirementAnalysis analysis = new A2aRequirementAnalysisDelegator(
+                client, properties(true, 1000)).analyze(command());
+
+        assertThat(analysis.summary()).isEqualTo("复用进行中任务结论");
+        assertThat(sends.get()).isZero();
+        assertThat(polls.get()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("预检既有任务异常不再静默：记录 taskId 与原因后回退 SendMessage 正常委托")
+    void precheckFailureFallsBackToSend() {
+        AtomicInteger sends = new AtomicInteger();
+        AtomicInteger polls = new AtomicInteger();
+        A2aClient client = new A2aClient() {
+            @Override
+            public AgentCard discover() {
+                return card(true);
+            }
+
+            @Override
+            public JsonRpcResponse sendMessage(String text, Map<String, Object> extraParams,
+                                               A2aCallContext context) {
+                sends.incrementAndGet();
+                return JsonRpcResponse.ok("1", task("working", null));
+            }
+
+            @Override
+            public JsonRpcResponse getTask(String taskId, A2aCallContext context) {
+                int round = polls.incrementAndGet();
+                if (round == 1) {
+                    throw new A2aTransportException("A2A 请求超时", A2aTransportException.Kind.TIMEOUT);
+                }
+                return JsonRpcResponse.ok("1", task("completed", new RequirementAnalysis(
+                        "COMPLETED", "预检失败后委托成功", List.of(), List.of(), taskId)));
+            }
+        };
+
+        RequirementAnalysis analysis = new A2aRequirementAnalysisDelegator(
+                client, properties(true, 1000)).analyze(command());
+
+        assertThat(analysis.summary()).isEqualTo("预检失败后委托成功");
+        assertThat(sends.get()).isEqualTo(1);
+        assertThat(polls.get()).isEqualTo(2);
+    }
+
+    @Test
     @DisplayName("需授权与信息不足分开报：写授权被拒时不谎称描述不清")
     void authorizationRequiredIsReportedSeparately() {
         A2aClient authRequired = new A2aClient() {
@@ -229,7 +326,7 @@ class A2aRequirementAnalysisDelegatorTest {
     }
 
     @Test
-    @DisplayName("AgentCard 不可达、缺技能、产物非法与超时均返回可读中文且保留任务标识")
+    @DisplayName("AgentCard 不可达、缺技能与产物非法均返回可读中文且保留任务标识")
     void failuresAreReadableAndCarryTaskId() {
         A2aClient unreachable = new A2aClient() {
             @Override
@@ -299,7 +396,11 @@ class A2aRequirementAnalysisDelegatorTest {
                 badArtifact, properties(true, 1000)).analyze(command()))
                 .isInstanceOf(A2aDelegationException.class)
                 .hasMessageContaining("产物暂不可用");
+    }
 
+    @Test
+    @DisplayName("轮询总预算耗尽按超时口径返回：任务已保留、可重试取回")
+    void pollingBudgetExhaustedIsReportedAsTimeout() {
         A2aClient neverCompletes = new A2aClient() {
             @Override
             public AgentCard discover() {
@@ -320,7 +421,112 @@ class A2aRequirementAnalysisDelegatorTest {
         assertThatThrownBy(() -> new A2aRequirementAnalysisDelegator(
                 neverCompletes, properties(true, 30)).analyze(command()))
                 .isInstanceOf(A2aDelegationException.class)
-                .hasMessageContaining("暂未返回");
+                .hasMessage("需求分析超时，任务已保留，可重试取回")
+                .hasMessageNotContaining("不可达")
+                .extracting(e -> ((A2aDelegationException) e).taskId())
+                .isEqualTo("a2a-analyze-wf-1");
+    }
+
+    @Test
+    @DisplayName("失败按原因分类：超时不写不可达，不可达附状态码，不可用单独提示")
+    void failuresAreClassifiedByReason() {
+        assertThatThrownBy(() -> new A2aRequirementAnalysisDelegator(
+                clientFailingSend(new A2aTransportException("A2A 请求超时",
+                        A2aTransportException.Kind.TIMEOUT)),
+                properties(true, 1000)).analyze(command()))
+                .isInstanceOf(A2aDelegationException.class)
+                .hasMessage("需求分析超时，任务已保留，可重试取回")
+                .hasMessageNotContaining("不可达")
+                .extracting(e -> ((A2aDelegationException) e).taskId())
+                .isEqualTo("a2a-analyze-wf-1");
+
+        assertThatThrownBy(() -> new A2aRequirementAnalysisDelegator(
+                clientFailingSend(new A2aTransportException("A2A 调用失败，状态码 503",
+                        A2aTransportException.Kind.UNREACHABLE, 503)),
+                properties(true, 1000)).analyze(command()))
+                .isInstanceOf(A2aDelegationException.class)
+                .hasMessageContaining("不可达")
+                .hasMessageContaining("503")
+                .hasMessageNotContaining("超时");
+
+        assertThatThrownBy(() -> new A2aRequirementAnalysisDelegator(
+                clientFailingSend(new A2aTransportException("A2A 服务暂不可达，请稍后重试",
+                        A2aTransportException.Kind.UNREACHABLE)),
+                properties(true, 1000)).analyze(command()))
+                .isInstanceOf(A2aDelegationException.class)
+                .hasMessage("需求分析服务暂不可达，请稍后重试");
+
+        assertThatThrownBy(() -> new A2aRequirementAnalysisDelegator(
+                clientFailingSend(new A2aTransportException("boom", A2aTransportException.Kind.UNAVAILABLE)),
+                properties(true, 1000)).analyze(command()))
+                .isInstanceOf(A2aDelegationException.class)
+                .hasMessage("需求分析服务暂不可用，请稍后重试")
+                .hasMessageNotContaining("不可达");
+
+        assertThatThrownBy(() -> new A2aRequirementAnalysisDelegator(
+                clientFailingSend(new IllegalStateException("unexpected")),
+                properties(true, 1000)).analyze(command()))
+                .isInstanceOf(A2aDelegationException.class)
+                .hasMessage("需求分析服务暂不可达，请稍后重试");
+    }
+
+    @Test
+    @DisplayName("轮询中 GetTask 超时按超时口径返回而非不可达")
+    void pollingTransportTimeoutIsReportedAsTimeout() {
+        AtomicInteger polls = new AtomicInteger();
+        A2aClient client = new A2aClient() {
+            @Override
+            public AgentCard discover() {
+                return card(true);
+            }
+
+            @Override
+            public JsonRpcResponse sendMessage(String text, Map<String, Object> extraParams,
+                                               A2aCallContext context) {
+                return JsonRpcResponse.ok("1", task("working", null));
+            }
+
+            @Override
+            public JsonRpcResponse getTask(String taskId, A2aCallContext context) {
+                if (polls.incrementAndGet() == 1) {
+                    return JsonRpcResponse.fail("1", -32602, "任务不存在", "trace-1");
+                }
+                throw new A2aTransportException("A2A 请求超时", A2aTransportException.Kind.TIMEOUT);
+            }
+        };
+
+        assertThatThrownBy(() -> new A2aRequirementAnalysisDelegator(
+                client, properties(true, 1000)).analyze(command()))
+                .isInstanceOf(A2aDelegationException.class)
+                .hasMessage("需求分析超时，任务已保留，可重试取回")
+                .hasMessageNotContaining("不可达");
+    }
+
+    @Test
+    @DisplayName("JSON-RPC 错误报不可用，不表述为超时或不可达")
+    void jsonRpcErrorIsUnavailable() {
+        A2aClient client = new A2aClient() {
+            @Override
+            public AgentCard discover() {
+                return card(true);
+            }
+
+            @Override
+            public JsonRpcResponse sendMessage(String text, Map<String, Object> extraParams,
+                                               A2aCallContext context) {
+                return JsonRpcResponse.fail("1", -32603, "内部错误", "trace-1");
+            }
+
+            @Override
+            public JsonRpcResponse getTask(String taskId, A2aCallContext context) {
+                return JsonRpcResponse.fail("1", -32602, "任务不存在", "trace-1");
+            }
+        };
+
+        assertThatThrownBy(() -> new A2aRequirementAnalysisDelegator(
+                client, properties(true, 1000)).analyze(command()))
+                .isInstanceOf(A2aDelegationException.class)
+                .hasMessage("需求分析服务暂不可用，请稍后重试");
     }
 
     @Test

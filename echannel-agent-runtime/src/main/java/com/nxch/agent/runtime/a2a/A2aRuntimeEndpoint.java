@@ -28,13 +28,20 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * 独立问答运行时的 A2A 1.0 服务端：发布 AgentCard 并提供 SendMessage / GetTask。
  *
  * <p>调用方身份与追踪头（{@code X-User-Id}、{@code X-Trace-Id}、{@code X-Task-Id}）
  * 由网关透传，运行时在自身守门链路重新校验；不把「来自内部服务」视为已授权。</p>
+ *
+ * <p>需求分析委托异步执行：SendMessage 登记任务后立即返回 working 状态，
+ * 后台线程完成分析并落盘终态，调用方按同一任务标识经 GetTask 轮询取回结果；
+ * 同一任务标识已有在跑分析时不重复发起第二轮。对话链路仍保持同步返回。</p>
  */
 @RestController
 @RequestMapping
@@ -44,6 +51,7 @@ public class A2aRuntimeEndpoint {
     private final AgentRuntime runtime;
     private final A2aTaskStore tasks;
     private final String baseUrl;
+    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     public A2aRuntimeEndpoint(AgentRuntime runtime,
                               A2aTaskStore tasks,
@@ -146,15 +154,74 @@ public class A2aRuntimeEndpoint {
         String sessionId = firstText(params.get("sessionId"), firstText(raw.get("contextId"), ""));
         String resolvedTaskId = firstText(params.get("taskId"),
                 TraceContext.taskId().orElse("a2a-" + UUID.randomUUID()));
+        if (delegation) {
+            return sendDelegationAsync(id, resolvedTaskId, sessionId, input, userId, traceId);
+        }
+
         A2aTask existing = tasks.findCompleted(resolvedTaskId).orElse(null);
         if (existing != null) {
             return JsonRpcResponse.ok(id, existing);
         }
-
-        // 委托链路强制只读：忽略调用方透传的写授权清单，写工具保持默认拒绝
-        List<String> allowed = delegation || allowedTools == null || allowedTools.isBlank()
+        List<String> allowed = allowedTools == null || allowedTools.isBlank()
                 ? List.of()
                 : List.of(allowedTools.split(",")).stream().map(String::trim).filter(s -> !s.isEmpty()).toList();
+        A2aTask task = executeTask(resolvedTaskId, sessionId, input, userId, traceId, allowed, false);
+        tasks.save(resolvedTaskId, task);
+        return JsonRpcResponse.ok(id, task);
+    }
+
+    /**
+     * 需求分析委托：登记进行中任务后立即返回 working，后台执行完整分析；
+     * 同一任务标识已有非 failed 任务时直接复用，不重复发起分析。
+     */
+    private JsonRpcResponse sendDelegationAsync(String id, String taskId, String sessionId,
+                                                String input, String userId, String traceId) {
+        Map<String, Object> workingMetadata = new LinkedHashMap<>(A2aTaskStore.currentMetadata());
+        String contextId = sessionId == null || sessionId.isBlank() ? taskId : sessionId;
+        A2aTask working = A2aTask.of(taskId, contextId, A2aProtocol.TASK_STATE_WORKING,
+                "需求分析进行中", workingMetadata);
+        Optional<A2aTask> existing = tasks.beginTask(taskId, working);
+        if (existing.isPresent()) {
+            log.info("A2A 委托任务复用 taskId={} state={} traceId={}", taskId,
+                    existing.get().status() == null ? "" : existing.get().status().state(), traceId);
+            return JsonRpcResponse.ok(id, existing.get());
+        }
+        long startedNanos = System.nanoTime();
+        try {
+            executor.execute(() -> runDelegation(taskId, sessionId, input, userId, traceId, startedNanos));
+        } catch (RuntimeException e) {
+            log.warn("A2A 委托任务提交失败 taskId={} traceId={}", taskId, traceId, e);
+            A2aTask failed = failedTask(taskId, sessionId, userId, traceId, "问答服务暂不可用，请稍后重试");
+            tasks.save(taskId, failed);
+            return JsonRpcResponse.ok(id, failed);
+        }
+        log.info("A2A 委托任务已登记并返回进行中 taskId={} traceId={}", taskId, traceId);
+        return JsonRpcResponse.ok(id, working);
+    }
+
+    private void runDelegation(String taskId, String sessionId, String input,
+                               String userId, String traceId, long startedNanos) {
+        TraceContext.set(traceId, taskId, userId);
+        try {
+            A2aTask task = executeTask(taskId, sessionId, input, userId, traceId, List.of(), true);
+            tasks.save(taskId, task);
+            log.info("A2A 委托任务完成 taskId={} state={} elapsedMs={}", taskId,
+                    task.status() == null ? "" : task.status().state(), elapsedMillis(startedNanos));
+        } catch (RuntimeException e) {
+            log.warn("A2A 委托任务执行异常 taskId={} elapsedMs={}", taskId,
+                    elapsedMillis(startedNanos), e);
+            try {
+                tasks.save(taskId, failedTask(taskId, sessionId, userId, traceId, "问答服务暂不可用，请稍后重试"));
+            } catch (RuntimeException persistError) {
+                log.warn("A2A 委托任务失败状态保存失败 taskId={}", taskId, persistError);
+            }
+        } finally {
+            TraceContext.clear();
+        }
+    }
+
+    private A2aTask executeTask(String resolvedTaskId, String sessionId, String input,
+                                String userId, String traceId, List<String> allowed, boolean delegation) {
         Map<String, Object> variables = new LinkedHashMap<>();
         variables.put("traceId", traceId);
         variables.put("taskId", resolvedTaskId);
@@ -170,34 +237,42 @@ public class A2aRuntimeEndpoint {
         AgentReply reply = runtime.invoke(agentRequest, toolContext);
         boolean denied = authorizationDenied(reply);
         String state = switch (reply.status()) {
-            case NEEDS_CLARIFICATION -> "input-required";
-            case DEGRADED -> denied ? A2aProtocol.TASK_STATE_AUTH_REQUIRED : "failed";
-            default -> "completed";
+            case NEEDS_CLARIFICATION -> A2aProtocol.TASK_STATE_INPUT_REQUIRED;
+            case DEGRADED -> denied ? A2aProtocol.TASK_STATE_AUTH_REQUIRED : A2aProtocol.TASK_STATE_FAILED;
+            default -> A2aProtocol.TASK_STATE_COMPLETED;
         };
         String output = reply.text() == null ? "" : reply.text();
-        if (reply.degraded() && (output.isBlank() || !"completed".equals(state))) {
+        if (reply.degraded() && (output.isBlank() || !A2aProtocol.TASK_STATE_COMPLETED.equals(state))) {
             output = "问答服务暂不可用，请稍后重试";
         }
         Map<String, Object> metadata = new LinkedHashMap<>(A2aTaskStore.currentMetadata());
         if (delegation) {
             RequirementAnalysisParser.Parsed parsed = reply.degraded()
                     ? new RequirementAnalysisParser.Parsed(
-                            UserFacingText.reason(
-                                    reply.degradeReason(), traceId), List.of(), List.of())
+                            UserFacingText.reason(reply.degradeReason(), traceId), List.of(), List.of())
                     : RequirementAnalysisParser.parse(output);
             String analysisStatus = switch (state) {
-                case "input-required" -> A2aProtocol.ANALYSIS_NEEDS_CLARIFICATION;
+                case A2aProtocol.TASK_STATE_INPUT_REQUIRED -> A2aProtocol.ANALYSIS_NEEDS_CLARIFICATION;
                 case A2aProtocol.TASK_STATE_AUTH_REQUIRED -> A2aProtocol.ANALYSIS_AUTHORIZATION_REQUIRED;
-                case "failed" -> A2aProtocol.ANALYSIS_DEGRADED;
+                case A2aProtocol.TASK_STATE_FAILED -> A2aProtocol.ANALYSIS_DEGRADED;
                 default -> A2aProtocol.ANALYSIS_COMPLETED;
             };
             metadata.putAll(A2aProtocol.analysisMetadata(new A2aProtocol.RequirementAnalysis(
                     analysisStatus, parsed.summary(), parsed.risks(), parsed.suggestions(),
                     resolvedTaskId)));
         }
-        A2aTask task = A2aTask.of(resolvedTaskId, agentRequest.sessionId(), state, output, metadata);
-        tasks.save(resolvedTaskId, task);
-        return JsonRpcResponse.ok(id, task);
+        return A2aTask.of(resolvedTaskId, agentRequest.sessionId(), state, output, metadata);
+    }
+
+    private A2aTask failedTask(String taskId, String sessionId, String userId, String traceId, String message) {
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("userId", userId == null ? "" : userId);
+        metadata.put("traceId", traceId == null ? "" : traceId);
+        metadata.put("taskId", taskId);
+        metadata.putAll(A2aProtocol.analysisMetadata(new A2aProtocol.RequirementAnalysis(
+                A2aProtocol.ANALYSIS_DEGRADED, message, List.of(), List.of(), taskId)));
+        String contextId = sessionId == null || sessionId.isBlank() ? taskId : sessionId;
+        return A2aTask.of(taskId, contextId, A2aProtocol.TASK_STATE_FAILED, message, metadata);
     }
 
     /** 写工具未获授权而被守门拒绝：单独成态，调用方据此提示「需授权」而不是笼统失败。 */
@@ -236,6 +311,10 @@ public class A2aRuntimeEndpoint {
                 .map(task -> JsonRpcResponse.ok(id, task))
                 .orElseGet(() -> JsonRpcResponse.fail(id, A2aProtocol.ErrorCode.INVALID_PARAMS,
                         "任务不存在：" + taskId, traceId));
+    }
+
+    private static long elapsedMillis(long startedNanos) {
+        return (System.nanoTime() - startedNanos) / 1_000_000L;
     }
 
     private static String extractText(Object partsObj) {

@@ -4,6 +4,23 @@
 
 需求与变更记录见 `openspec/`：`openspec/specs/` 是当前能力基线，`openspec/changes/` 是在途变更（提案 / 规格增量 / 设计 / 任务）。产品化说明与历史方案见 `docs/`。
 
+## 版本说明
+
+以下按版本汇总已交付能力；接口、命令与配置细节以对应章节为准。
+
+### graph-v1.0
+
+`graph-v1.0` 交付面向需求审批的 Graph 工作流能力：
+
+- **Graph 工作流服务**：`echannel-agent-graph`（:8085）以 Spring AI Alibaba Graph Core `StateGraph` 承载确定性需求审批流程。新建链路为 `submit → analyze → approval_opinion → [人工中断（HITL）] → persist`，既有需求评审链路为 `submit(mode=existing) → review_precheck → approval_opinion → [人工中断（HITL）] → review_persist`；落库前通过 `interruptBefore` 暂停并等待人工决策，文件检查点以 `workflowId` 作为 threadId 与幂等键，服务重启后可恢复，重复提交返回既有结果。流程双入口：REST 与 A2A 1.0（`SendMessage` / `GetTask`，AgentCard 发布于 `/.well-known/agent-card.json`）。
+- **需求提交**：新建提交校验标题与描述，缺失时返回待补充字段清单且不推进流程；必须显式指定审批人（`reviewer`），审批人随流程快照持久化。既有需求评审以 `mode=existing` 提交，预检需求当前状态与版本；需求不在评审中或已被他人修改时拒绝流转，不另建需求记录。
+- **审批与驳回**：中断点支持 `APPROVE` / `MODIFY` / `REJECT` 三种决策。批准按审批意见落库（既有评审执行通过流转）；修改后批准使用修改后的意见落库或流转；驳回必须填写意见，流程进入已驳回终态且不写入需求记录。决策须携带调用方身份（`X-User-Id`）并与快照登记的审批人一致，缺失或不一致时拒绝且零写入。
+- **节点对接 AgentScope 实现 ReAct 分析**：`analyze` 与 `review_precheck` 节点经 A2A 1.0 按对端 AgentCard 的 `requirement_analysis` 技能委托独立问答运行时（:8082）；运行时以 AgentScope `ReActAgent` 承载多轮「理解—决策—执行—复核」循环，只做只读分析并返回结构化分析结论（`status` / `summary` / `risks` / `suggestions` / `taskId`），写入流程状态供 `approval_opinion` 节点生成待人工确认的审批意见。委托请求不携带写授权，按确定性任务标识先 `GetTask` 复用已完成或在跑任务；运行时对委托任务登记 `working` 后立即返回，分析在后台执行，调用方轮询 `GetTask` 取回终态，同一任务并发不会重复发起分析；对端不可达、超时或产物不合规时进入可读失败态并保留任务标识与检查点，超时提示「需求分析超时，任务已保留，可重试取回」，与不可达、不可用分开呈现；`agent.a2a.delegate-enabled=false` 可回退本地只读查询。
+- **辅助完成节点任务**：审批意见与落库等节点通过受控 MCP 工具面访问需求平台数据（`rdmp_requirement_search` 只读查询、`rdmp_requirement_write_opinion` 写审批意见、`rdmp_requirement_persist` 事务幂等落库；既有评审使用 `rdmp_requirement_precheck_existing`、`rdmp_requirement_transition`），`NodeToolPermissions` 按节点最小化绑定工具，与需求平台侧 `McpToolAuthorization` 形成双侧默认拒绝。控制台可只读查看流程结构图与执行轨迹（含分析摘要），新建需求与既有评审经工作流中断确认后写入（`VITE_WORKFLOW_WRITE_PATH=on`）。
+- **本版本不包含**：审计落库、脱敏可逆映射表、审批落库与消息通知（见[尚未实现（按 P0 清单）](#尚未实现按-p0-清单)）。
+
+接口、命令与配置细节见[需求审批 Graph 工作流（:8085）](#需求审批-graph-工作流8085)与 [A2A / AG-UI 协议分工](#a2a--ag-ui-协议分工)；相关变更记录见 `openspec/changes/archive/` 下的 `2026-12-27-graph-orchestrates-agentscope`、`2026-12-27-wire-console-to-requirement-workflow`。
+
 ## 模块结构
 
 | 模块 | 职责 | 依赖 |
@@ -282,7 +299,7 @@ curl -s -H "X-User-Id: web-console" "http://localhost:8080/api/agent/api/v1/admi
 - **中断点**：`approval_opinion` 之后 `interruptBefore("persist")`，审批人可 `APPROVE` / `MODIFY` / `REJECT`；恢复仅执行中断后阶段，`REJECT` 不写业务库。
 - **检查点**：`graph.checkpoint.type=file`（默认 `./data/graph-checkpoints`），可切 `memory`；以流程实例标识 `workflowId` 作为 checkpoint `threadId` 与落库幂等键，服务重启后仍可恢复。
 - **MCP 工具面（rdmp :8084）**：`rdmp_requirement_search`（只读）、`rdmp_requirement_write_opinion`（写）、`rdmp_requirement_persist`（写，事务 + 幂等）。`McpToolAuthorization` 校验 `X-User-Id`、`X-Trace-Id` 必填，写工具须 `X-Allowed-Tools` 显式包含工具名；Graph 侧 `NodeToolPermissions` 按节点最小化绑定（分析节点只读，落库节点仅写工具），形成双侧默认拒绝。
-- **编排式分析委托**：`analyze` 与 `review_precheck` 节点经 A2A 1.0 按 runtime AgentCard 的 `requirement_analysis` 技能委托独立 AgentScope 问答服务产出结构化分析（`status`/`summary`/`risks`/`suggestions`/`taskId`），以 `workflowId` 派生确定性任务标识、空写授权，委托前先 `GetTask` 复用已完成结果（runtime 任务状态落 `agent.a2a.task-store-dir`，默认 `./data/a2a-tasks`），再按需轮询；委托成功后仍补一条本地历史需求参考。失败时进入可读 `FAILED` 并保留检查点与任务标识，写工具被拒返回 `auth-required` 并提示「需要写操作授权」。`agent.a2a.delegate-enabled=false` 回退本地只读查询，`agent.a2a.runtime-url`（默认 `http://localhost:8082`）与 `agent.a2a.delegate-timeout-ms`（默认 `15000`）可覆盖。
+- **编排式分析委托**：`analyze` 与 `review_precheck` 节点经 A2A 1.0 按 runtime AgentCard 的 `requirement_analysis` 技能委托独立 AgentScope 问答服务产出结构化分析（`status`/`summary`/`risks`/`suggestions`/`taskId`），以 `workflowId` 派生确定性任务标识、空写授权，委托前先 `GetTask` 复用已完成或在跑任务（runtime 任务状态落 `agent.a2a.task-store-dir`，默认 `./data/a2a-tasks`）；`SendMessage` 返回 `working` 后按任务标识轮询至终态，同一委托任务并发重复发送只发起一次分析。委托成功后仍补一条本地历史需求参考。失败时进入可读 `FAILED` 并保留检查点与任务标识，文案按原因区分：超时提示「需求分析超时，任务已保留，可重试取回」，连接失败/未知主机/非 200 报不可达（非 200 附状态码），JSON-RPC 错误报不可用；写工具被拒返回 `auth-required` 并提示「需要写操作授权」。`agent.a2a.delegate-enabled=false` 回退本地只读查询。超时配置拆分：`agent.a2a.connect-timeout-ms`（默认 `2000`，建连）、`agent.a2a.delegate-timeout-ms`（默认 `30000`，单次 HTTP 请求上限）、`agent.a2a.poll-timeout-ms`（默认 `120000`，委托轮询总预算，与 Web 控制台 120s 对齐）；`agent.a2a.runtime-url`（默认 `http://localhost:8082`）可覆盖。
 - **失败口径**：查询/落库/委托失败返回可读中文与 `traceId`，不暴露异常类名或内部地址，不声称已创建需求。
 - **审批人与决策身份**：新建提交必须显式指定 `reviewer`，为空直接返回 `NEEDS_INPUT`（`missingFields=["需求审批人"]`）且不创建检查点；`reviewer` 纳入状态键策略、随快照持久化。`POST .../decision` 与 A2A `action=decide` 都必须携带 `X-User-Id`，与快照登记的审批人比对，缺失或不一致返回可读失败并保持中断态、零写入；既有需求评审的审批人由数据面流转规则判定，工作流只要求身份存在。对话链路的新建工具在未指定审批人时默认取当前操作人。
 
@@ -317,7 +334,7 @@ curl -s -X POST -H "Content-Type: application/json" -H "X-User-Id: reviewer" \
 
 ## A2A / AG-UI 协议分工
 
-- **服务间 A2A 1.0**：`echannel-agent-app` 通过统一 `A2aClient`（`HttpJsonRpcA2aClient`）调用独立问答运行时；`echannel-agent-graph` 同样经 `A2aClient` 按对端 AgentCard 委托运行时做只读需求分析，app 不直接调用 graph。请求透传 `X-User-Id` / `X-Trace-Id` / `X-Task-Id` / `X-Allowed-Tools`；被调服务在自身守门链路重新校验，不因「来自内部服务」放宽写授权。两侧 AgentCard 仅声明已实现的 `JSONRPC` 绑定；实现位于 `echannel-agent-core` 的 `A2aProtocol` / `A2aClient`，无第三方 SDK 依赖，后续可只替换适配层。
+- **服务间 A2A 1.0**：`echannel-agent-app` 通过统一 `A2aClient`（`HttpJsonRpcA2aClient`）调用独立问答运行时；`echannel-agent-graph` 同样经 `A2aClient` 按对端 AgentCard 委托运行时做只读需求分析，app 不直接调用 graph。请求透传 `X-User-Id` / `X-Trace-Id` / `X-Task-Id` / `X-Allowed-Tools`；被调服务在自身守门链路重新校验，不因「来自内部服务」放宽写授权。委托任务的 `SendMessage` 登记后立即返回 `working`，调用方按 `GetTask` 轮询取回终态，单次 HTTP 请求超时不决定任务成败；连接超时与请求超时分离，失败文案区分超时、不可达与不可用。两侧 AgentCard 仅声明已实现的 `JSONRPC` 绑定；实现位于 `echannel-agent-core` 的 `A2aProtocol` / `A2aClient`，无第三方 SDK 依赖，后续可只替换适配层。
 - **前端 AG-UI**：`POST /api/runtime/agui`（网关转发至 :8082 `/agui`）输出 SSE 帧 `RUN_*` / `REASONING_MESSAGE_*` / `TOOL_CALL_*` / `TEXT_MESSAGE_*` / `CUSTOM` / `RUN_FINISHED`，仅推送面向用户的中文摘要；写操作待确认通过 `RUN_FINISHED.outcome.interrupts[]` 呈现，前端展示批准/驳回控件并以同一 `threadId` 带 `resume[]` 恢复。
 - **开关与回滚**：前端 `VITE_AGUI_ENABLED=true` 切 AG-UI，默认保持既有 `/api/v1/chat/stream`；后端 `agent.runtime.mode=embedded` 回退到 app 内嵌运行时，配合 `scripts/demo-up.ps1 -Embedded` 回退三进程。
 

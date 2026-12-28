@@ -36,6 +36,14 @@ public final class A2aProtocol {
     public static final String ANALYSIS_DEGRADED = "DEGRADED";
     /** 结构化分析产物的结论状态：缺少写授权被拦，需授权后重试。 */
     public static final String ANALYSIS_AUTHORIZATION_REQUIRED = "AUTHORIZATION_REQUIRED";
+    /** A2A 1.0 任务状态：进行中（异步委托已登记，后台执行未完成）。 */
+    public static final String TASK_STATE_WORKING = "working";
+    /** A2A 1.0 任务状态：已完成。 */
+    public static final String TASK_STATE_COMPLETED = "completed";
+    /** A2A 1.0 任务状态：等待补充信息。 */
+    public static final String TASK_STATE_INPUT_REQUIRED = "input-required";
+    /** A2A 1.0 任务状态：失败。 */
+    public static final String TASK_STATE_FAILED = "failed";
     /** A2A 1.0 任务状态：等待授权（写操作未获授权而被拒）。 */
     public static final String TASK_STATE_AUTH_REQUIRED = "auth-required";
 

@@ -1,6 +1,7 @@
 package com.nxch.agent.runtime.a2a;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nxch.agent.core.a2a.A2aProtocol;
 import com.nxch.agent.core.a2a.A2aProtocol.A2aTask;
 import com.nxch.agent.core.guard.TraceContext;
 import lombok.extern.slf4j.Slf4j;
@@ -74,6 +75,27 @@ public class A2aTaskStore {
     public Optional<A2aTask> findCompleted(String taskId) {
         return find(taskId).filter(t -> "completed".equals(t.status().state())
                 || "input-required".equals(t.status().state()));
+    }
+
+    /**
+     * 原子登记进行中任务：同一任务标识已有非 failed 任务（进行中、已完成、等待输入、需授权）
+     * 时直接返回既有任务，不重复发起分析；failed 任务允许重新发起并替换。
+     *
+     * <p>进行中状态只放进程内缓存，不落盘；终态仍由 {@link #save} 落盘。</p>
+     *
+     * @return 既有可复用任务；空表示登记成功，{@code inFlight} 已写入缓存
+     */
+    public synchronized Optional<A2aTask> beginTask(String taskId, A2aTask inFlight) {
+        Optional<A2aTask> existing = find(taskId);
+        if (existing.isPresent() && !isFailed(existing.get())) {
+            return existing;
+        }
+        tasks.put(taskId, inFlight);
+        return Optional.empty();
+    }
+
+    private static boolean isFailed(A2aTask task) {
+        return task.status() != null && A2aProtocol.TASK_STATE_FAILED.equals(task.status().state());
     }
 
     public int size() {

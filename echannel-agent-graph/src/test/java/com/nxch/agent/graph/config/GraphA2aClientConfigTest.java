@@ -26,24 +26,30 @@ class GraphA2aClientConfigTest {
             assertThat(context).hasNotFailed();
             GraphA2aProperties properties = context.getBean(GraphA2aProperties.class);
             assertThat(properties.runtimeUrl()).isEqualTo("http://localhost:8082");
-            assertThat(properties.delegateTimeoutMs()).isEqualTo(15000L);
+            assertThat(properties.connectTimeoutMs()).isEqualTo(2000L);
+            assertThat(properties.delegateTimeoutMs()).isEqualTo(30000L);
+            assertThat(properties.pollTimeoutMs()).isEqualTo(120000L);
             assertThat(properties.delegateEnabled()).isTrue();
             assertThat(context.getBean(A2aClient.class)).isInstanceOf(HttpJsonRpcA2aClient.class);
         });
     }
 
     @Test
-    @DisplayName("环境变量可覆盖运行时地址、超时与开关")
+    @DisplayName("环境变量可覆盖运行时地址、三类超时与开关")
     void overridesTakeEffect() {
         runner.withPropertyValues(
                 "agent.a2a.runtime-url=http://localhost:18082",
+                "agent.a2a.connect-timeout-ms=1500",
                 "agent.a2a.delegate-timeout-ms=3000",
+                "agent.a2a.poll-timeout-ms=45000",
                 "agent.a2a.delegate-enabled=false"
         ).run(context -> {
             assertThat(context).hasNotFailed();
             GraphA2aProperties properties = context.getBean(GraphA2aProperties.class);
             assertThat(properties.runtimeUrl()).isEqualTo("http://localhost:18082");
+            assertThat(properties.connectTimeoutMs()).isEqualTo(1500L);
             assertThat(properties.delegateTimeoutMs()).isEqualTo(3000L);
+            assertThat(properties.pollTimeoutMs()).isEqualTo(45000L);
             assertThat(properties.delegateEnabled()).isFalse();
         });
     }

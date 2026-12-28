@@ -23,7 +23,10 @@ agent:
     base-url: ${A2A_BASE_URL:http://localhost:8085}
     # 委托独立 AgentScope 问答运行时执行只读需求分析（零写授权）
     runtime-url: ${A2A_RUNTIME_URL:http://localhost:8082}
-    delegate-timeout-ms: ${A2A_DELEGATE_TIMEOUT_MS:15000}
+    # 建连超时、单次 HTTP 请求上限与委托轮询总预算三者分离
+    connect-timeout-ms: ${A2A_CONNECT_TIMEOUT_MS:2000}
+    delegate-timeout-ms: ${A2A_DELEGATE_TIMEOUT_MS:30000}
+    poll-timeout-ms: ${A2A_POLL_TIMEOUT_MS:120000}
     delegate-enabled: ${A2A_DELEGATE_ENABLED:true}
   workflow-tools:
     # local：进程内实现，只跑流程不写业务库；
