@@ -102,6 +102,23 @@ bash scripts/demo-up.sh down
 mvn -q -DskipTests package
 ```
 
+### 启动完成标识（五个服务一致）
+
+`gateway`、`app`、`runtime`、`rdmp`、`graph` 启动成功后都输出同一个方框与一行固定字段（由 `common` 的自动配置统一提供，各服务无需配置）：
+
+```text
++------------------------------------------------------------+
+|  echannel-agent-runtime 启动成功 (Started in 8.9s)         |
+|  Profile : newland                                         |
+|  Port    : 18082                                           |
++------------------------------------------------------------+
+service.started name=echannel-agent-runtime port=18082 profiles=newland costMs=8948
+```
+
+- `port` 是进程**实际监听**端口：`--server.port` 覆盖、随机端口都按真实值输出，不取 `application.yml` 的配置值；
+- `costMs` 是到应用就绪（`ApplicationReadyEvent`）的耗时，**不等于接口可用时间**；
+- 多进程排查时 `grep service.started` 一行即可分辨谁起来了、占哪个端口；某个服务需要纯 Boot 原始输出时，用 `--agent.startup.report.enabled=false` 关闭（缺省开启）。
+
 ### 后端各模型通道
 
 每个通道一个 Spring profile（`application-<profile>.yml`），用 `--spring.profiles.active=<profile>` 切换；密钥一律走环境变量，不写入配置文件。**`application.yml` 默认 `active: newland`，即无参启动即内部模型。**

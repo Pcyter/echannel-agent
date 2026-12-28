@@ -44,7 +44,7 @@ flowchart TB
 
 | 模块 | 职责 | 关键包 / 类 |
 | --- | --- | --- |
-| `echannel-agent-common` | 无业务语义叶子。配置资源（`application-*.yml`、`config/*.yml`、`logback-spring.xml`）、日志脱敏、统一信封与分页、唯一链路上下文 | `common.api`、`common.trace`、`common.log`、`src/main/resources/config/` |
+| `echannel-agent-common` | 无业务语义叶子。配置资源（`application-*.yml`、`config/*.yml`、`logback-spring.xml`）、日志脱敏、统一信封与分页、唯一链路上下文、启动报告（`common.startup`，自动配置注册，五个服务共用） | `common.api`、`common.trace`、`common.log`、`common.startup`、`src/main/resources/config/` |
 | `echannel-agent-core` | 契约 + 能力实现。工具接口与注册表、运行时端口与 DTO、数据分级/脱敏/守门、会话、审批状态机、审计；并入原 `model`（`core.model`，五通道 + `GuardedModelGateway`）与 `tools`（`core.tool.impl`，2 个只读工具） | `core.tool`、`core.runtime`、`core.guard`、`core.session`、`core.approval`、`core.model` |
 | `echannel-agent-app` | 启动与接入。HTTP Controller、配置属性、Redis 会话、`TraceIdFilter` | `app.controller`、`app.dto`、`app.config`、`app.session` |
 | `echannel-agent-web` | Vue 3 + Vite + TS 控制台，独立构建，Vite 代理 `/api` 到 `:8081` | `web/src/` |
@@ -184,7 +184,7 @@ flowchart TB
 
 | 模块 | 端口 | 职责 | 依赖 |
 | --- | --- | --- | --- |
-| `echannel-agent-common` | — | 配置资源、日志脱敏、统一信封与分页、唯一 `TraceContext` | 无（本项目内零依赖） |
+| `echannel-agent-common` | — | 配置资源、日志脱敏、统一信封与分页、唯一 `TraceContext`、启动报告（`common.startup`，自动配置注册） | 无（本项目内零依赖） |
 | `echannel-agent-core` | — | 契约、守门、会话、审批、A2A/AG-UI 协议实现、模型适配（`core.model`）、内置只读工具（`core.tool.impl`） | common |
 | `echannel-agent-runtime` | 8082 | 从 app 抽出的 `AgentScopeDialogueRuntime`、rdmp 工具、会话/历史存储、A2A 与 AG-UI 端点 | common + core |
 | `echannel-agent-graph` | 8085 | `RequirementApprovalGraph`、`ApprovalWorkflowService`、文件检查点、A2A 端点 | common + core + `spring-ai-alibaba-graph-core:2.1.0.1` |

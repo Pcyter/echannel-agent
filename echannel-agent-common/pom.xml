@@ -12,7 +12,7 @@
 
     <artifactId>echannel-agent-common</artifactId>
     <name>echannel-agent-common</name>
-    <description>共享底座模块：公共配置资源、日志脱敏、统一响应信封、分页与链路上下文（无业务语义，网关与业务服务均可依赖）</description>
+    <description>共享底座模块：公共配置资源、日志脱敏、统一响应信封、分页、链路上下文与启动报告（无业务语义，网关与业务服务均可依赖）</description>
 
     <dependencies>
         <!-- 链路上下文写 MDC 用：不引整个 starter，只取 slf4j-api -->
@@ -24,6 +24,30 @@
         <dependency>
             <groupId>ch.qos.logback</groupId>
             <artifactId>logback-classic</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- provided：启动报告监听 ApplicationReadyEvent、读运行时 WebServer；运行时由各服务的 spring-boot 提供，不向使用方传导 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- provided：启动报告以 @AutoConfiguration 注册，清单在 META-INF/spring/...AutoConfiguration.imports -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- provided：Boot 4 把 WebServer/WebServerApplicationContext 拆到该模块，启动报告读实际端口需要 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-web-server</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- provided：统一 @Slf4j（dev-standards），编译期注解处理即可 -->
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
             <scope>provided</scope>
         </dependency>
         <dependency>
