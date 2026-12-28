@@ -67,7 +67,7 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
                 <configuration>
-                    <mainClass>com.nxch.agent.AgentApplication</mainClass>
+                    <mainClass>com.nxch.agent.app.AgentApplication</mainClass>
                 </configuration>
                 <executions>
                     <execution>

@@ -14,7 +14,7 @@ logs/
 ## logs/echannel-agent-8081.log 首行（含 traceId 列 []，从 jar 启动，工作目录=git 根）
 
 ```
-2026-12-13 09:49:41.890 INFO  [] com.nxch.agent.AgentApplication - Starting AgentApplication using Java 21.0.4 with PID 15324 (E:\workspace\echannel-agent\echannel-agent-app\target\echannel-agent.jar started by rxw in E:\workspace\echannel-agent)
+2026-12-13 09:49:41.890 INFO  [] com.nxch.agent.app.AgentApplication - Starting AgentApplication using Java 21.0.4 with PID 15324 (E:\workspace\echannel-agent\echannel-agent-app\target\echannel-agent.jar started by rxw in E:\workspace\echannel-agent)
 ```
 
 启动完成行：
@@ -34,6 +34,6 @@ echannel-agent 已启动，端口: 8082
 ## 控制台（/tmp/run8081.out，pattern 与 application.yml 一致，DEBUG 可见）
 
 ```
-2026-12-13 09:49:41.890 INFO  [] com.nxch.agent.AgentApplication - Starting AgentApplication ...
-2026-12-13 09:49:41.894 DEBUG [] com.nxch.agent.AgentApplication - Running with Spring Boot v4.0.8, Spring v7.0.9
+2026-12-13 09:49:41.890 INFO  [] com.nxch.agent.app.AgentApplication - Starting AgentApplication ...
+2026-12-13 09:49:41.894 DEBUG [] com.nxch.agent.app.AgentApplication - Running with Spring Boot v4.0.8, Spring v7.0.9
 ```
