@@ -3,7 +3,7 @@ package com.nxch.agent.runtime.a2a;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nxch.agent.core.a2a.A2aProtocol;
 import com.nxch.agent.core.a2a.A2aProtocol.A2aTask;
-import com.nxch.agent.core.guard.TraceContext;
+import com.nxch.agent.common.trace.TraceContext;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;

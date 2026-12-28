@@ -1,19 +1,20 @@
 ---
 name: dev-standards
-description: echannel-agent 团队开发规约 v1.0。以《阿里巴巴 Java 开发手册》为基线，叠加本项目 AI 工程铁律（模块依赖、守门、工具授权、traceId、信封、数据层、配置、前端与验收）。写代码、改代码、代码评审、code review、CR、生成 tasks 时读取。适用模块：echannel-agent-core/model/tools/app/runtime/graph/rdmp/gateway/config 与 echannel-agent-web。
+description: echannel-agent 团队开发规约 v1.0。以《阿里巴巴 Java 开发手册》为基线，叠加本项目 AI 工程铁律（模块依赖、守门、工具授权、traceId、信封、数据层、配置、前端与验收）。写代码、改代码、代码评审、code review、CR、生成 tasks 时读取。适用模块：echannel-agent-common/core/app/runtime/graph/rdmp/gateway 与 echannel-agent-web。
 license: MIT
 metadata:
-  version: "1.0.8"
-  effective: "2026-12-27"
+  version: "1.0.9"
+  effective: "2026-12-28"
   owner: "架构组"
 ---
 
-# echannel-agent 开发规约 v1.0.8
+# echannel-agent 开发规约 v1.0.9
 
-**版本**：v1.0.8 | **生效日期**：2026-12-27 | **维护人**：架构组
+**版本**：v1.0.9 | **生效日期**：2026-12-28 | **维护人**：架构组
 
 **变更日志**
 
+- v1.0.9 (2026-12-28)：模块分层重排为 `common → core → 服务` 三层——新增 `P1-6`（共享件准入：无业务语义且两个及以上服务共用才进 `common`，单服务用留本服务，禁再建并列共享模块），新增 `P4-6`（前后端交互类型集中 `<module>.dto`，`dto` 不依赖实体/Mapper、转换落装配点）；改写 `P1-1`（依赖图去掉 `model`/`tools`，`gateway`/`rdmp` 只依赖 `common`）、`P1-2`（模型适配与内置工具并入 `core` 后仍零业务）、`P1-3`（`config` 条款改为 `common` 横切件清单）、`P1-4`（`rdmp` 独立条款改为"只依赖 `common`，不为减模块数反向依赖 `core`"）；`P4-2` 删除"是否合并三份 `ApiResponse` 另议"的挂起表述并写明唯一实现在 `common.api`。触发原因：`config`/`tools`/`model` 三个模块已退役并入 `common`/`core`，模块数 9→7，原条款的依赖图与模块名全部失效；同时四份 `ApiResponse`、两份 `PageResult`、两份 `TraceContext` 与散落在控制器内部类、`workflow` 包的交互类型已收敛。来源变更：`openspec/changes/consolidate-modules-and-unify-dto`。
 - v1.0.8 (2026-12-27)：A1 段新增 `A1-4`（源码引用类型只用简单类名，全限定名只允许出现在 `import`/`package`、`{@link}` 与字符串/配置文本中；已 import 又写全限定同样判违反；嵌套类型按 `import 外层类.内层类` 导入；唯一例外是同文件同名冲突时对非主体一方保留全限定名并登记，现登记 `AuthorizingAgentTool` 的 1 处）。触发原因：全仓 import 以外有 117 处全限定名（主代码 40、测试 77，含 3 处注解上的全限定名），其中 10 处所在文件本就 import 了同一类型，属懒于补 import 的写法；调用点带包路径、按简单名检索与重构会漏、包路径一变要改多处，而真正非写不可的同名冲突只有 1 处。来源变更：`openspec/changes/ban-fully-qualified-class-names`（已归档 `openspec/changes/archive/2026-12-27-ban-fully-qualified-class-names`）。
 
 - v1.0.7 (2026-12-27)：A2 段新增 `A2-6`（构造器注入统一由 Lombok `@RequiredArgsConstructor` 生成；多构造器场景只保留一个容器注入构造器并显式 `@Autowired`；构造器内禁 `new` 协作者或默认实现；`@Value` 标量、构造期归一化/建客户端/图装配、`super(...)` 与枚举/委派型构造器留例外并注明原因；生成构造器的参数顺序即 final 字段声明顺序）。触发原因：36 个类手写依赖构造器、4 处构造器内 `new` 默认实现（`DefaultMasker`、`ChatTurnOrchestrator`、`ToolRunRecorder`），同一项目里"谁来注入"没有统一判定标准，评审只能逐个人为判断。来源变更：`openspec/changes/adopt-required-args-constructor`。
@@ -122,11 +123,12 @@ metadata:
 
 ### P1 模块与依赖
 
-- 【强制】P1-1 依赖方向固定：`app → runtime → {model, tools} → core`、`graph → core`；禁反向依赖与循环依赖。出处：`ARCHITECTURE.md` §9.1 与各模块 `pom.xml`。
-- 【强制】P1-2 `core` 零业务：不放业务错误码语义、不放业务配置、不依赖任何上层模块与 Web 容器。
-- 【强制】P1-3 `config` 只放公共配置与 `logback-common.xml`；服务私有配置回各自 `application.yml`。
-- 【强制】P1-4 `rdmp` 保持独立（不依赖 `core`/`model`/`tools`）；需要对话能力时由 `runtime`/`graph` 经 HTTP/MCP 接入。
+- 【强制】P1-1 依赖方向固定为三层单向：`common`（无业务语义叶子）→ `core` → 服务。`app`/`graph`/`runtime` 依赖 `{common, core}`，`gateway`/`rdmp` 只依赖 `common`；禁反向依赖与循环依赖。出处：`ARCHITECTURE.md` §9.1 与各模块 `pom.xml`。
+- 【强制】P1-2 `core` 零业务：不放业务错误码语义、不放业务配置、不依赖任何上层模块与 Web 容器；模型适配（`core.model`）与内置只读工具（`core.tool.impl`）并入后仍是零业务实现，只许改包路径与坐标，不许把需求单、字典项、审批人等业务字段带进来。
+- 【强制】P1-3 `common` 只放横切件：配置资源（`application-*.yml`、`config/*.yml`、`logback-spring.xml`、`config/logback-common.xml`）、日志脱敏（`common.log`）、统一信封与分页（`common.api`）、唯一链路上下文（`common.trace`）；服务私有配置回各自 `application.yml`。
+- 【强制】P1-4 `rdmp`、`gateway` 只依赖 `common`，不依赖 `core`；需要对话能力时由 `runtime`/`graph` 经 HTTP/MCP 接入。为减少模块数而让它们改为依赖 `core` 判为违反。
 - 【推荐】P1-5 端口与模块对应关系（8080 网关 / 8081 app / 8082 runtime / 8084 rdmp / 8085 graph）改动必须同步 `ARCHITECTURE.md` 与启动脚本。
+- 【强制】P1-6 共享件准入：无业务语义且被两个及以上服务共用的件必须进 `common`；只被单个服务使用的留在本服务，不因"以后可能复用"提前上移；禁再新建与 `common` 并列的共享模块（原 `echannel-agent-config` 已退役并入 `common`）。
 
 ### P2 模型与守门
 
@@ -147,10 +149,11 @@ metadata:
 ### P4 链路与响应契约
 
 - 【强制】P4-1 `X-Trace-Id` 全链透传：网关生成/透传 → 服务写入 `TraceContext` → 出站调用与响应头回写，日志按 `[%X{traceId}]` 输出；禁自造第二套链路标识。
-- 【强制】P4-2 响应信封固定 `{code, message, data, traceId}`；`0` 成功，业务码 `1001–1012`（1001–1010 业务、1011/1012 流程视图）。语义归对应能力规格，禁各服务自造 code 含义；是否合并三份 `ApiResponse` 另议，不属本规约。
+- 【强制】P4-2 响应信封固定 `{code, message, data, traceId}`；`0` 成功，业务码 `1001–1012`（1001–1010 业务、1011/1012 流程视图）。语义归对应能力规格，禁各服务自造 code 含义；信封、分页与链路上下文全项目只有 `common.api`/`common.trace` 一份实现，各服务引用而不复制。
 - 【强制】P4-3 失败信息为可读中文，禁输出异常类名、SQL、内网地址、堆栈。
 - 【强制】P4-4 AG-UI 只推用户可见中文摘要；`RUN_FINISHED.outcome.interrupts[]` 结构与 A2A `protocolVersion="1.0"` 不得私改。出处：`AguiEventMapper`、`A2aProtocol`。
 - 【强制】P4-5 出站调用（A2A、`RdmpClient`、模型通道）必须带 `X-Trace-Id`，且超时必须小于网关层超时。
+- 【强制】P4-6 前后端交互类型集中在 `<module>.dto` 包：请求体、响应体、视图、查询对象不得内嵌在控制器内部类里，也不得混放在 `service`、`workflow` 等业务包；`dto` 包不得依赖持久层实体或 Mapper，实体转视图的静态工厂一律落到 `dto` 以外的装配点（现为 `rdmp.service.ViewMapper`；graph 的既有需求评审目标装配留在 `RequirementWorkflowController`）。
 
 ### P5 数据层（仅 `echannel-agent-rdmp`，MyBatis-Flex 1.11.8）
 
@@ -186,7 +189,7 @@ metadata:
 本节回答"为什么规范里没有某条要求"。每条写"不做 X、做 Y（出处）"；新增此类能力时**先改本节并升版，再补条款**，不允许悄悄加依赖。
 
 - 【强制】B1 服务间调用只用 A2A（JSON-RPC 1.0）与 MCP：不引入注册中心、服务发现与第二套 RPC/声明式客户端框架。服务地址一律写进配置或环境变量（`rdmp.base-url: ${RDMP_BASE_URL:...}`、`agent.a2a.runtime-url`），调用超时口径见 P4-5。
-- 【强制】B2 配置只来自 `echannel-agent-config` 的 yml 与环境变量占位（如 `datasource.yml` 的 `${RDMP_DB_URL:...}`）：不引入配置中心与动态推送，改配置即重新发布；注入口径见 P6-1。
+- 【强制】B2 配置只来自 `echannel-agent-common` 的 yml 与环境变量占位（如 `datasource.yml` 的 `${RDMP_DB_URL:...}`）：不引入配置中心与动态推送，改配置即重新发布；注入口径见 P6-1。
 - 【强制】B3 不做分布式事务，不引入 TCC/Saga 框架：跨服务一致性靠状态机 + 幂等键（P5-5），失败可见、可重放。
 - 【强制】B4 单库单表：只有 `echannel-agent-rdmp` 连一套 MySQL（库名 `rdmpdb`，MyBatis-Flex），不做分库分表与读写分离；分页、索引与 SQL 约束见 P5。
 - 【强制】B5 定时任务用进程内调度（`ScheduledExecutorService` 或 Spring 调度，现有实例见 `ChatStreamController`），不引入分布式调度平台；多实例部署时任务必须可重复执行或自行加锁去重。

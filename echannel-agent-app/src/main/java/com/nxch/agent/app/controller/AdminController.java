@@ -1,11 +1,13 @@
 package com.nxch.agent.app.controller;
 
+import com.nxch.agent.app.dto.AdminDtos.ApprovalDecideRequest;
+import com.nxch.agent.app.dto.AdminDtos.ApprovalSubmitRequest;
+import com.nxch.agent.common.api.ApiResponse;
 import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.core.approval.ApprovalRequest;
 import com.nxch.agent.core.approval.ApprovalService;
 import com.nxch.agent.core.approval.ApprovalState;
-import com.nxch.agent.core.guard.TraceContext;
-import com.nxch.agent.core.runtime.RiskLevel;
+import com.nxch.agent.common.trace.TraceContext;
 import com.nxch.agent.core.session.SessionStore;
 import com.nxch.agent.core.tool.AgentTool;
 import com.nxch.agent.core.tool.ToolRegistry;
@@ -139,11 +141,5 @@ public class AdminController {
         item.put("decidedBy", request.getDecidedBy());
         item.put("comment", request.getComment());
         return item;
-    }
-
-    public record ApprovalSubmitRequest(String taskId, String action, RiskLevel risk) {
-    }
-
-    public record ApprovalDecideRequest(ApprovalState state, String decidedBy, String comment) {
     }
 }

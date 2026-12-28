@@ -7,7 +7,7 @@ import com.nxch.agent.rdmp.mapper.ReqRequirementMapper;
 import com.nxch.agent.rdmp.mapper.SysDictItemMapper;
 import com.nxch.agent.rdmp.service.CodeSeqGenerator;
 import com.nxch.agent.rdmp.service.RequirementService;
-import com.nxch.agent.rdmp.trace.TraceContext;
+import com.nxch.agent.common.trace.TraceContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -37,7 +37,7 @@ class RequirementApprovalWithoutCallbackTest {
 
     @Test
     void 审批通过只写TRANSITION历史() {
-        TraceContext.set("t-approve", "reviewer-a");
+        TraceContext.set("t-approve", null, "reviewer-a");
         ReqRequirement reviewing = new ReqRequirement();
         reviewing.setId(1L);
         reviewing.setReqCode("REQ-20261223-0001");

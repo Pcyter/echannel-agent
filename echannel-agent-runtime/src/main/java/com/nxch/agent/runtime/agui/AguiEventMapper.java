@@ -4,7 +4,7 @@ import com.nxch.agent.core.agui.AguiProtocol;
 import com.nxch.agent.core.agui.AguiProtocol.AguiEvent;
 import com.nxch.agent.core.agui.AguiProtocol.Interrupt;
 import com.nxch.agent.core.agui.AguiProtocol.Resume;
-import com.nxch.agent.core.guard.TraceContext;
+import com.nxch.agent.common.trace.TraceContext;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.ThinkingEvent;
 import com.nxch.agent.core.runtime.TurnStatus;

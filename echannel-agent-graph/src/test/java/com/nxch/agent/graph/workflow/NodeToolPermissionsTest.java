@@ -1,6 +1,7 @@
 package com.nxch.agent.graph.workflow;
 
 import com.alibaba.cloud.ai.graph.checkpoint.savers.MemorySaver;
+import com.nxch.agent.graph.dto.WorkflowDtos.WorkflowView;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

@@ -28,10 +28,8 @@
 
 ### 模块地图
 
-- `echannel-agent-app/` — （说明该模块职责与边界）
-- `echannel-agent-core/` — （说明该模块职责与边界）
-- `echannel-agent-model/` — （说明该模块职责与边界）
-- `echannel-agent-tools/` — （说明该模块职责与边界）
+- `echannel-agent-common/` — 无业务语义叶子：配置资源、日志脱敏、统一信封/分页、唯一 TraceContext
+- `echannel-agent-core/` — 契约 + 能力实现（含 core.model 模型适配、core.tool.impl 只读工具），只依赖 common
 - `echannel-agent-web/` — （说明该模块职责与边界）
 - `scripts/` — （说明该模块职责与边界）
 

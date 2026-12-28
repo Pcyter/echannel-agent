@@ -5,6 +5,7 @@ import com.alibaba.cloud.ai.graph.checkpoint.savers.file.FileSystemSaver;
 import com.alibaba.cloud.ai.graph.checkpoint.BaseCheckpointSaver;
 import com.alibaba.cloud.ai.graph.exception.GraphStateException;
 import com.nxch.agent.core.a2a.A2aProtocol.RequirementAnalysis;
+import com.nxch.agent.graph.dto.WorkflowDtos.WorkflowView;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

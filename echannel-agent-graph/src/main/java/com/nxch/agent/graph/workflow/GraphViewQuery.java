@@ -1,6 +1,8 @@
 package com.nxch.agent.graph.workflow;
 
 import com.alibaba.cloud.ai.graph.GraphRepresentation;
+import com.nxch.agent.graph.dto.WorkflowDtos.GraphDiagram;
+import com.nxch.agent.graph.dto.WorkflowDtos.GraphTraceStep;
 import com.alibaba.cloud.ai.graph.RunnableConfig;
 import com.alibaba.cloud.ai.graph.state.StateSnapshot;
 import lombok.RequiredArgsConstructor;
@@ -65,11 +67,4 @@ public class GraphViewQuery {
         return steps;
     }
 
-    /** 结构图表示：类型名与文本内容。 */
-    public record GraphDiagram(String type, String content) {
-    }
-
-    /** 轨迹一步：所处节点、下一步节点与当时的状态快照。 */
-    public record GraphTraceStep(String node, String next, Map<String, Object> state) {
-    }
 }

@@ -10,7 +10,7 @@ import com.nxch.agent.core.conversation.ConversationNotFoundException;
 import com.nxch.agent.core.conversation.ConversationPage;
 import com.nxch.agent.core.conversation.ConversationSummary;
 import com.nxch.agent.core.conversation.ConversationTurn;
-import com.nxch.agent.core.guard.TraceContext;
+import com.nxch.agent.common.trace.TraceContext;
 import com.nxch.agent.core.runtime.Clarification;
 import com.nxch.agent.core.runtime.Confidence;
 import com.nxch.agent.core.runtime.TurnStatus;

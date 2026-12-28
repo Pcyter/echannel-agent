@@ -13,6 +13,8 @@
 | 事实基线 | git HEAD `0559e82`（「功能优化：新增对话提交需求、项目」）；工作区含未提交变更（见 §10.3） |
 | 主要来源 | `README.md`、`docs/ARCHITECTURE.md`、`docs/需求平台管理-功能需求文档.md`（RDMP-FRD-001 V1.4）、`docs/rdmp-deliverables/1~14`、`scripts/*`、各模块源码（`echannel-agent-core` / `echannel-agent-model` / `echannel-agent-app` / `echannel-agent-tools`）、`openspec/specs/*`（行为规格，仅作现状对照）、`openspec/changes/*`（含在途 `remove-project-management`） |
 
+> **模块口径时效提示（2026-12-28，变更 `consolidate-modules-and-unify-dto` 之后）**：本文件正文形成于 V2.2（2026-12-23），其中的模块名与源码行号均为当时快照。自 2026-12-28 起模块与包路径已调整：`echannel-agent-config` 退役并入新建的 `echannel-agent-common`（`com.nxch.agent.common.*`，含配置资源、`LogMasker`/`MaskingMessageConverter`、统一 `ApiResponse`/`PageResult`、唯一 `TraceContext`）；`echannel-agent-model`（`com.nxch.agent.model.*`）与 `echannel-agent-tools` 并入 `echannel-agent-core`（分别改为 `com.nxch.agent.core.model.*`、`com.nxch.agent.core.tool.impl.*`）；前后端交互类型归位到各模块 `dto` 包。模块总数 9→7，现行依赖方向见 `docs/ARCHITECTURE.md` §1/§2。本节以下路径与行号未逐条重写，引用前请以现仓库实际路径为准。本提示之前的正文内容不因此失效。
+
 **修订记录**
 
 | 版本 | 日期 | 变更 |

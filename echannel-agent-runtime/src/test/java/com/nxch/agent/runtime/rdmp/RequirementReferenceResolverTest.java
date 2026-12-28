@@ -1,9 +1,10 @@
 package com.nxch.agent.runtime.rdmp;
 
-import com.nxch.agent.runtime.rdmp.RdmpDtos.PageResult;
-import com.nxch.agent.runtime.rdmp.RdmpDtos.RequirementDetail;
-import com.nxch.agent.runtime.rdmp.RdmpDtos.RequirementView;
+import com.nxch.agent.common.api.PageResult;
+import com.nxch.agent.runtime.dto.RdmpDtos.RequirementDetail;
+import com.nxch.agent.runtime.dto.RdmpDtos.RequirementView;
 import com.nxch.agent.runtime.rdmp.RequirementReferenceResolver.Result;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
@@ -20,7 +21,7 @@ class RequirementReferenceResolverTest {
 
     private static RequirementView view(long id, String code, String status, int version) {
         return new RequirementView(id, code, "登录失败重试", null, "FEATURE", "P2", status,
-                "alice", "anonymous", null, null, null, version, "anonymous", "anonymous", "-", "-");
+                "alice", "anonymous", null, null, null, version, "anonymous", "anonymous", LocalDateTime.of(2026, 12, 23, 10, 0), LocalDateTime.of(2026, 12, 23, 10, 0));
     }
 
     /** 按编码查询 mock：7 参 page 中 reqCode 参数。 */

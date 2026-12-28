@@ -1,10 +1,11 @@
 package com.nxch.agent.rdmp.controller;
 
-import com.nxch.agent.rdmp.entity.ReqComment;
+import com.nxch.agent.common.api.ApiResponse;
+import com.nxch.agent.rdmp.dto.CommentDtos.CommentView;
+import com.nxch.agent.rdmp.dto.CommentDtos.CreateCommentRequest;
 import com.nxch.agent.rdmp.service.CommentService;
+import com.nxch.agent.rdmp.service.ViewMapper;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -13,7 +14,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -30,25 +30,13 @@ public class CommentController {
 
     private final CommentService commentService;
 
-    public record CreateCommentRequest(
-            @NotBlank(message = "内容不能为空")
-            @Size(max = 2000, message = "内容长度≤2000")
-            String content) {
-    }
-
-    public record CommentView(Long id, Long requirementId, String content, String author, LocalDateTime createdAt) {
-        static CommentView from(ReqComment c) {
-            return new CommentView(c.getId(), c.getRequirementId(), c.getContent(), c.getAuthor(), c.getCreatedAt());
-        }
-    }
-
     /**
      * U10a GET {@code /api/v1/requirements/{id}/comments}：按时间正序列出该需求的评论。
      * 只读，需求可已归档或删除（审计事实独立存在）；返回 {@code code=0} 与评论视图列表，空列表不视为错误。
      */
     @GetMapping
     public ApiResponse<List<CommentView>> list(@PathVariable long id) {
-        return ApiResponse.ok(commentService.list(id).stream().map(CommentView::from).toList());
+        return ApiResponse.ok(commentService.list(id).stream().map(ViewMapper::comment).toList());
     }
 
     /**
@@ -58,6 +46,6 @@ public class CommentController {
      */
     @PostMapping
     public ApiResponse<CommentView> create(@PathVariable long id, @Valid @RequestBody CreateCommentRequest req) {
-        return ApiResponse.ok(CommentView.from(commentService.create(id, req.content())));
+        return ApiResponse.ok(ViewMapper.comment(commentService.create(id, req.content())));
     }
 }

@@ -86,3 +86,30 @@ app / gateway / rdmp 三个启动模块各自维护 application.yml 与 logback-
 - 正面：配置按功能内聚；日志敏感字段按级别保护；DEBUG 排查不受影响。
 - 负面 / 风险：正则脱敏可能误伤含手机号/身份证格式的正常文本（如订单号恰好 11 位以 1 开头）；日志改动需重启生效。
 - 需要人工复核的点：脱敏规则覆盖业务真实日志格式；gateway 新增 logback 薄壳后行为（仅控制台、不落盘）符合预期。
+
+
+---
+
+## Supersede 记录（2026-12-28，变更 `consolidate-modules-and-unify-dto`）
+
+本文件为历史决策原文，正文保留不改；以下记录本次变更对上述 ADR 的替代关系。
+
+### 替代 ADR-20261220-01 / ADR-20261220-02 的"模块归属"部分
+
+| 原决策 | 现状 | 说明 |
+|---|---|---|
+| 新建 `echannel-agent-config` 承载配置资源与日志脱敏（ADR-01） | **已失效**：`echannel-agent-config` 目录已删除，内容并入 `echannel-agent-common` | 配置资源 8 个文件按原相对路径迁入 common，`classpath:config/{logging,redis,datasource}.yml` 引用路径不变 |
+| 日志脱敏 `MaskingMessageConverter` 放 config（ADR-02 决策 3） | **已失效**：迁入 `com.nxch.agent.common.log` | 2 处 logback `conversionRule` 的 class 字符串已同步改为 common 包名 |
+| "脱敏 converter 放 core" 被否决（ADR-02 被否决方案） | **仍然有效**，继续否决 | 否决理由"gateway/rdmp 不依赖 core"未变：本变更后 `gateway`/`rdmp` 只依赖 `common`，不依赖 `core`；用户已明确拒绝为减少模块数而让这两个服务反向依赖 core |
+| "用 logback TurboFilter 全局脱敏" 被否决 | 仍然有效 | 与本次变更无关 |
+| "脱敏规则直接用 core DefaultMasker" 被否决 | 仍然有效 | 与本次变更无关 |
+| ADR-02 决策 1/2：撤回全量迁移、按功能分文件抽取 datasource/redis/logging | 仍然有效 | 抽取粒度与 import 方式未变，仅承载模块由 config 换成 common |
+
+### 为什么是 common 而不是 core
+
+用户 2026-12-28 在探索阶段给出约束：`gateway`/`rdmp` 不得依赖 `core`，但 `core` 可以依赖 `common`。因此共享件（配置资源、脱敏、统一信封/分页、唯一 `TraceContext`）必须落在 core 之下、且无业务语义的叶子模块——即新建 `echannel-agent-common`。这一结论同时解释了为什么不能走"全吞进 core"：那会迫使 gateway/rdmp 依赖 core，与 ADR-02 的否决理由冲突。
+
+### 连带影响
+
+- 原 ADR-02"负面 / 风险"与"需要人工复核的点"对脱敏行为的判断继续适用（正则误伤、重启生效、gateway 控制台薄壳）。
+- 新增待复核点：`app` 自身无 `logback-spring.xml`，其日志仍来自 common jar 内根级 `classpath:logback-spring.xml`；模块坐标改名后需确认 jar 内资源仍被 Spring 正确加载（待第 7 组"5 服务启动 + 日志样本核对"验证，尚未执行）。

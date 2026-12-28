@@ -6,22 +6,26 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nxch.agent.app.dto.ChatRequest;
+import com.nxch.agent.app.dto.ChatResponse;
+import com.nxch.agent.common.api.PageResult;
 import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.runtime.config.TraceIdFilter;
 import com.nxch.agent.runtime.dialogue.AgentScopeDialogueRuntime;
 import com.nxch.agent.runtime.rdmp.RdmpClient;
-import com.nxch.agent.runtime.rdmp.RdmpDtos;
+import com.nxch.agent.runtime.dto.RdmpDtos;
 import com.nxch.agent.runtime.rdmp.RequirementApproveTool;
 import com.nxch.agent.runtime.rdmp.RequirementCreateTool;
 import com.nxch.agent.runtime.rdmp.RequirementQueryTool;
 import com.nxch.agent.core.conversation.ConversationHistoryStore;
 import com.nxch.agent.core.guard.DefaultMasker;
-import com.nxch.agent.core.guard.TraceContext;
+import com.nxch.agent.common.trace.TraceContext;
 import com.nxch.agent.core.runtime.AgentRuntime;
 import com.nxch.agent.core.session.InMemorySessionStore;
 import com.nxch.agent.core.tool.ToolRegistry;
-import com.nxch.agent.model.ModelGateway;
-import com.nxch.agent.model.ModelResponse;
+import com.nxch.agent.core.model.ModelGateway;
+import com.nxch.agent.core.model.ModelResponse;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.http.MediaType;
@@ -54,9 +58,9 @@ class ChatStreamControllerTest {
     private static RdmpClient queryClient() {
         RdmpClient client = Mockito.mock(RdmpClient.class);
         Mockito.when(client.page(any(), any(), any(), any(), Mockito.anyInt(), Mockito.anyInt()))
-                .thenReturn(new RdmpDtos.PageResult<>(1L, 1, 20, List.of(new RdmpDtos.RequirementView(
+                .thenReturn(new PageResult<>(1L, 1, 20, List.of(new RdmpDtos.RequirementView(
                         8L, "REQ-20261223-0001", "登录失败重试", null, "FEATURE", "P2", "DRAFT",
-                        "alice", "anonymous", null, null, null, 1, "anonymous", "anonymous", "-", "-"))));
+                        "alice", "anonymous", null, null, null, 1, "anonymous", "anonymous", LocalDateTime.of(2026, 12, 23, 10, 0), LocalDateTime.of(2026, 12, 23, 10, 0)))));
         return client;
     }
 

@@ -1,10 +1,12 @@
 package com.nxch.agent.app.controller;
 
+import com.nxch.agent.app.dto.ChatRequest;
+import com.nxch.agent.app.dto.ChatResponse;
 import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.core.conversation.ConversationHistoryStore;
 import com.nxch.agent.core.conversation.ConversationTurn;
 import com.nxch.agent.core.guard.DefaultMasker;
-import com.nxch.agent.core.guard.TraceContext;
+import com.nxch.agent.common.trace.TraceContext;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
 import com.nxch.agent.core.runtime.AgentRuntime;

@@ -1,14 +1,17 @@
 package com.nxch.agent.app.controller;
 
-import com.nxch.agent.core.conversation.AssistantSnapshot;
+import com.nxch.agent.app.dto.ConversationDtos.AssistantView;
+import com.nxch.agent.app.dto.ConversationDtos.ConversationDetailView;
+import com.nxch.agent.app.dto.ConversationDtos.ConversationPageView;
+import com.nxch.agent.app.dto.ConversationDtos.ConversationSummaryView;
+import com.nxch.agent.app.dto.ConversationDtos.ConversationTurnView;
+import com.nxch.agent.app.dto.ConversationDtos.RenameConversationRequest;
+import com.nxch.agent.common.api.ApiResponse;
+import com.nxch.agent.common.trace.TraceContext;
 import com.nxch.agent.core.conversation.ConversationHistoryStore;
 import com.nxch.agent.core.conversation.ConversationNotFoundException;
 import com.nxch.agent.core.conversation.ConversationPage;
 import com.nxch.agent.core.conversation.ConversationSummary;
-import com.nxch.agent.core.guard.TraceContext;
-import com.nxch.agent.core.runtime.Action;
-import com.nxch.agent.core.runtime.Clarification;
-import com.nxch.agent.core.runtime.Evidence;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -112,38 +115,5 @@ public class ConversationController {
 
     private static String userId() {
         return TraceContext.userId().orElse("anonymous");
-    }
-
-    public record RenameConversationRequest(String title) {
-    }
-
-    public record ConversationSummaryView(String sessionId, String title, long createdAt,
-                                          long updatedAt, int turnCount, String lastSnippet) {
-        static ConversationSummaryView from(ConversationSummary summary) {
-            return new ConversationSummaryView(summary.sessionId(), summary.title(),
-                    summary.createdAt(), summary.updatedAt(), summary.turnCount(), summary.lastSnippet());
-        }
-    }
-
-    public record ConversationPageView(List<ConversationSummaryView> items, boolean available,
-                                       Long nextBefore) {
-    }
-
-    public record ConversationTurnView(long ts, String user, AssistantView assistant) {
-    }
-
-    public record AssistantView(String text, String status, String confidence, List<String> steps,
-                                List<Evidence> evidence, List<Action> actions,
-                                Clarification clarification, boolean degraded, String degradeReason) {
-        static AssistantView from(AssistantSnapshot snapshot) {
-            return new AssistantView(snapshot.text(), snapshot.status().name(),
-                    snapshot.confidence().name(), snapshot.steps(), snapshot.evidence(),
-                    snapshot.actions(), snapshot.clarification(), snapshot.degraded(),
-                    snapshot.degradeReason());
-        }
-    }
-
-    public record ConversationDetailView(String sessionId, String title, long createdAt,
-                                         long updatedAt, int turnCount, List<ConversationTurnView> turns) {
     }
 }

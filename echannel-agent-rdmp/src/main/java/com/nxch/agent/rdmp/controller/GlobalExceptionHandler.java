@@ -1,7 +1,8 @@
 package com.nxch.agent.rdmp.controller;
 
+import com.nxch.agent.common.api.ApiResponse;
 import com.nxch.agent.rdmp.service.BizException;
-import com.nxch.agent.rdmp.trace.TraceContext;
+import com.nxch.agent.common.trace.TraceContext;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;

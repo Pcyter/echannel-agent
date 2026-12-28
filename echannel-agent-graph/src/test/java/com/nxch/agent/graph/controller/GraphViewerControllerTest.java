@@ -1,6 +1,8 @@
 package com.nxch.agent.graph.controller;
 
 import com.alibaba.cloud.ai.graph.checkpoint.savers.MemorySaver;
+import com.nxch.agent.graph.dto.WorkflowDtos.GraphDiagram;
+import com.nxch.agent.graph.dto.WorkflowDtos.GraphTraceStep;
 import com.nxch.agent.graph.workflow.GraphViewQuery;
 import com.nxch.agent.graph.workflow.RequirementApprovalGraph;
 import com.nxch.agent.graph.workflow.RequirementWorkflowTools;

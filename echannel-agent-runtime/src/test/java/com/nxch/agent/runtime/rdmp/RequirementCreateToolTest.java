@@ -2,14 +2,13 @@ package com.nxch.agent.runtime.rdmp;
 
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolResult;
-import com.nxch.agent.runtime.rdmp.RdmpDtos.CreateRequirementRequest;
-import com.nxch.agent.runtime.rdmp.RdmpDtos.PageResult;
-import com.nxch.agent.runtime.rdmp.RdmpDtos.RequirementView;
+import com.nxch.agent.runtime.dto.RdmpDtos.CreateRequirementRequest;
+import com.nxch.agent.common.api.PageResult;
+import com.nxch.agent.runtime.dto.RdmpDtos.RequirementView;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -26,10 +25,10 @@ class RequirementCreateToolTest {
             "local", "s1", "t1", "trace-1");
 
     private static RequirementView view(long id, String reqCode, String title, String status) {
-        return view(id, reqCode, title, status, "2026-01-01T00:00:00");
+        return view(id, reqCode, title, status, LocalDateTime.of(2026, 1, 1, 0, 0));
     }
 
-    private static RequirementView view(long id, String reqCode, String title, String status, String createdAt) {
+    private static RequirementView view(long id, String reqCode, String title, String status, LocalDateTime createdAt) {
         return new RequirementView(id, reqCode, title, null, null, null, status, null,
                 "op1", "op1", null, null, 1, "op1", "op1", createdAt, createdAt);
     }
@@ -39,7 +38,7 @@ class RequirementCreateToolTest {
         Mockito.when(client.page(any(), any(), any(), anyString(), any(), Mockito.anyInt(), Mockito.anyInt()))
                 .thenReturn(new PageResult<>(1L, 1, 20,
                         List.of(view(42L, "REQ-20260101-0001", "登录失败重试", "DRAFT",
-                                LocalDateTime.now().toString()))));
+                                LocalDateTime.now()))));
 
         ToolResult result = tool.invoke(new RequirementCreateTool.Input(
                 "登录失败重试", "登录失败重试场景描述", null, null, null, null, null), ctx);
@@ -79,9 +78,10 @@ class RequirementCreateToolTest {
     void historicalSameTitleDoesNotBlockNewCreate() {
         Mockito.when(client.page(any(), any(), any(), anyString(), any(), Mockito.anyInt(), Mockito.anyInt()))
                 .thenReturn(new PageResult<>(1L, 1, 20,
-                        List.of(view(42L, "REQ-20260101-0001", "登录失败重试", "DRAFT", "2026-01-01T10:00:00"))));
+                        List.of(view(42L, "REQ-20260101-0001", "登录失败重试", "DRAFT",
+                                LocalDateTime.of(2026, 1, 1, 10, 0)))));
         Mockito.when(client.create(any(CreateRequirementRequest.class), anyString()))
-                .thenReturn(view(43L, "REQ-20260101-0002", "登录失败重试", "DRAFT", "2026-01-01T10:05:00"));
+                .thenReturn(view(43L, "REQ-20260101-0002", "登录失败重试", "DRAFT", LocalDateTime.of(2026, 1, 1, 10, 5)));
 
         ToolResult result = tool.invoke(new RequirementCreateTool.Input(
                 "登录失败重试", "登录失败重试场景描述", null, null, null, null, null), ctx);
@@ -93,7 +93,7 @@ class RequirementCreateToolTest {
 
     @Test
     void recentSameSessionTitleIsDeduplicated() {
-        String recent = LocalDateTime.now().minusMinutes(1).toString();
+        LocalDateTime recent = LocalDateTime.now().minusMinutes(1);
         Mockito.when(client.page(any(), any(), any(), anyString(), any(), Mockito.anyInt(), Mockito.anyInt()))
                 .thenReturn(new PageResult<>(1L, 1, 20,
                         List.of(view(42L, "REQ-20260101-0001", "登录失败重试", "DRAFT", recent))));
@@ -108,7 +108,7 @@ class RequirementCreateToolTest {
 
     @Test
     void secondCreateInSameSessionReusesFirstResult() {
-        String recent = LocalDateTime.now().toString();
+        LocalDateTime recent = LocalDateTime.now();
         Mockito.when(client.page(any(), any(), any(), anyString(), any(), Mockito.anyInt(), Mockito.anyInt()))
                 .thenReturn(new PageResult<>(0L, 1, 20, List.of()));
         Mockito.when(client.create(any(CreateRequirementRequest.class), anyString()))

@@ -8,7 +8,7 @@
 - **模型通道现状**：`echannel-agent-model` 有 4 个 `RawModelGateway` 实现——`DashScopeRawModelGateway`（OpenAI 兼容，自带 `RestClient`）、`OllamaRawModelGateway`（自带）、`AgnesRawModelGateway`/`NewlandRawModelGateway`（都继承 `AnthropicMessagesGateway`，构造时把 `RestClient` 交给父类）。只有 `NewlandRawModelGateway.java:49-54` 显式建了 `HttpClient` 并设 `connectTimeout` 后包成 request factory；另外三个是 `RestClient.builder().baseUrl(...).build()`。
 - **出站追踪现状**：`HttpJsonRpcA2aClient.java:99`、`RdmpClient.java:120/132` 都写了 `X-Trace-Id`；`echannel-agent-model` 全模块 grep 零命中，4 个通道只设鉴权头。
 - **rdmp 兜底现状**：`GlobalExceptionHandler.java:64-71` 的 `Exception` 分支把 `e.getClass().getSimpleName()` 拼进 `ApiResponse.fail(500, ...)`；同模块的 `BizException`/`IllegalArgumentException` 分支已是可读中文。
-- **包结构现状**：`echannel-agent-runtime` 27 个类，22 个在 `com.nxch.agent.app.*`（`config`4 / `conversation`1 / `dialogue`6 / `rdmp`10 / `session`1），5 个在 `com.nxch.agent.runtime.*`；`com.nxch.agent.app.config` 这个包在 app（`StartupInfoPrinter`）与 runtime 各有一半，其余四个子包只存在于 runtime。两个模块的 Spring 组件扫描根都是 `com.nxch.agent`，没有 FQCN 重名。
+- **包结构现状**：`echannel-agent-runtime` 27 个类，22 个在 `com.nxch.agent.app.*`（`config`4 / `conversation`1 / `dialogue`6 / `rdmp`10 / `session`1），5 个在 `com.nxch.agent.runtime.*`；`com.nxch.agent.common.config` 这个包在 app（`StartupInfoPrinter`）与 runtime 各有一半，其余四个子包只存在于 runtime。两个模块的 Spring 组件扫描根都是 `com.nxch.agent`，没有 FQCN 重名。
 - **依赖与构建**：`app → runtime → {model,tools} → core`、`graph → core`、`rdmp → config` 均为单向，本次不动 `pom.xml`。
 - **在飞冲突**：`add-gateway-observability` 正在改 `echannel-agent-gateway`（未提交的批 1：`RouteLogFilter`、`GatewayRouteResolver`、`RateLimitFilter`、`GatewayProps`、`application.yml`）与 `.claude/skills/dev-standards/SKILL.md`（计划升 v1.0.6）。
 

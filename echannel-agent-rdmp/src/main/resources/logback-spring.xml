@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  日志薄壳：公共 appender（CONSOLE + 滚动 FILE）见 classpath:config/logback-common.xml（echannel-agent-config）。
+  日志薄壳：公共 appender（CONSOLE + 滚动 FILE）见 classpath:config/logback-common.xml（echannel-agent-common）。
   此处仅声明服务专有参数：默认端口 8084、文件名前缀 echannel-agent-rdmp。
   日志级别由 application.yml 的 logging.level.* 注入，不在此重复声明。
 -->

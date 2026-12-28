@@ -2,7 +2,7 @@ package com.nxch.agent.rdmp;
 
 import com.nxch.agent.rdmp.service.BizException;
 import com.nxch.agent.rdmp.controller.GlobalExceptionHandler;
-import com.nxch.agent.rdmp.trace.TraceContext;
+import com.nxch.agent.common.trace.TraceContext;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -83,7 +83,7 @@ class ErrorMappingTest {
         appender.start();
         handlerLogger.addAppender(appender);
         try {
-            TraceContext.set("t-err", "rxw");
+            TraceContext.set("t-err", null, "rxw");
             mvc.perform(get("/boom/1008"))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value(1008));

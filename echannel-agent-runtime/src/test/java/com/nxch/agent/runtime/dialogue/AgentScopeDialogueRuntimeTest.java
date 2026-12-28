@@ -1,11 +1,12 @@
 package com.nxch.agent.runtime.dialogue;
 
-import com.nxch.agent.core.guard.TraceContext;
+import com.nxch.agent.common.api.PageResult;
+import com.nxch.agent.common.trace.TraceContext;
 import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.runtime.rdmp.DialogueExchange;
 import com.nxch.agent.runtime.rdmp.DialogueSlots;
 import com.nxch.agent.runtime.rdmp.RdmpClient;
-import com.nxch.agent.runtime.rdmp.RdmpDtos;
+import com.nxch.agent.runtime.dto.RdmpDtos;
 import com.nxch.agent.runtime.rdmp.RequirementApproveTool;
 import com.nxch.agent.runtime.rdmp.RequirementCreateTool;
 import com.nxch.agent.runtime.rdmp.RequirementQueryTool;
@@ -17,9 +18,10 @@ import com.nxch.agent.core.runtime.TurnStatus;
 import com.nxch.agent.core.session.InMemorySessionStore;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolRegistry;
-import com.nxch.agent.model.ModelGateway;
-import com.nxch.agent.model.ModelOutputIncompleteException;
-import com.nxch.agent.model.ModelResponse;
+import com.nxch.agent.core.model.ModelGateway;
+import com.nxch.agent.core.model.ModelOutputIncompleteException;
+import com.nxch.agent.core.model.ModelResponse;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
@@ -40,9 +42,9 @@ class AgentScopeDialogueRuntimeTest {
     private static RdmpClient queryClient() {
         RdmpClient client = Mockito.mock(RdmpClient.class);
         Mockito.when(client.page(any(), any(), any(), any(), Mockito.anyInt(), Mockito.anyInt()))
-                .thenReturn(new RdmpDtos.PageResult<>(1L, 1, 20, List.of(new RdmpDtos.RequirementView(
+                .thenReturn(new PageResult<>(1L, 1, 20, List.of(new RdmpDtos.RequirementView(
                         8L, "REQ-20261223-0001", "登录失败重试", null, "FEATURE", "P2", "DRAFT",
-                        "alice", "anonymous", null, null, null, 1, "anonymous", "anonymous", "-", "-"))));
+                        "alice", "anonymous", null, null, null, 1, "anonymous", "anonymous", LocalDateTime.of(2026, 12, 23, 10, 0), LocalDateTime.of(2026, 12, 23, 10, 0)))));
         return client;
     }
 
@@ -115,7 +117,7 @@ class AgentScopeDialogueRuntimeTest {
     void unknownCodeDuringApprovalGivesCheckHintWithoutWrite() {
         RdmpClient client = Mockito.mock(RdmpClient.class);
         Mockito.when(client.page(any(), any(), any(), any(), any(), Mockito.anyInt(), Mockito.anyInt()))
-                .thenReturn(new RdmpDtos.PageResult<>(0L, 1, 20, List.of()));
+                .thenReturn(new PageResult<>(0L, 1, 20, List.of()));
         ToolRegistry registry = new ToolRegistry(List.of(
                 new RequirementQueryTool(client), new RequirementCreateTool(client), new RequirementApproveTool(client)));
         AgentScopeDialogueRuntime runtime = new AgentScopeDialogueRuntime(
@@ -137,13 +139,13 @@ class AgentScopeDialogueRuntimeTest {
         RdmpClient client = Mockito.mock(RdmpClient.class);
         RdmpDtos.RequirementView reviewing = new RdmpDtos.RequirementView(
                 8L, "REQ-20261223-0001", "登录失败重试", null, "FEATURE", "P2", "REVIEWING",
-                "alice", "anonymous", null, null, null, 3, "anonymous", "anonymous", "-", "-");
+                "alice", "anonymous", null, null, null, 3, "anonymous", "anonymous", LocalDateTime.of(2026, 12, 23, 10, 0), LocalDateTime.of(2026, 12, 23, 10, 0));
         Mockito.when(client.page(any(), any(), any(), any(), any(), Mockito.anyInt(), Mockito.anyInt()))
-                .thenReturn(new RdmpDtos.PageResult<>(1L, 1, 20, List.of(reviewing)));
+                .thenReturn(new PageResult<>(1L, 1, 20, List.of(reviewing)));
         Mockito.when(client.transition(Mockito.eq(8L), any(), anyString()))
                 .thenReturn(new RdmpDtos.RequirementView(
                         8L, "REQ-20261223-0001", "登录失败重试", null, "FEATURE", "P2", "SCHEDULED",
-                        "alice", "anonymous", null, null, null, 4, "anonymous", "anonymous", "-", "-"));
+                        "alice", "anonymous", null, null, null, 4, "anonymous", "anonymous", LocalDateTime.of(2026, 12, 23, 10, 0), LocalDateTime.of(2026, 12, 23, 10, 0)));
         ToolRegistry registry = new ToolRegistry(List.of(
                 new RequirementQueryTool(client), new RequirementCreateTool(client), new RequirementApproveTool(client)));
         AgentScopeDialogueRuntime runtime = new AgentScopeDialogueRuntime(

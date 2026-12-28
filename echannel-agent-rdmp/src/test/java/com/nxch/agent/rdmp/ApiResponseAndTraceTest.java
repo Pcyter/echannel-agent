@@ -1,7 +1,7 @@
 package com.nxch.agent.rdmp;
 
-import com.nxch.agent.rdmp.trace.TraceContext;
-import com.nxch.agent.rdmp.controller.ApiResponse;
+import com.nxch.agent.common.api.ApiResponse;
+import com.nxch.agent.common.trace.TraceContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -17,7 +17,7 @@ class ApiResponseAndTraceTest {
 
     @Test
     void ok与fail携带traceId() {
-        TraceContext.set("t-1", "alice");
+        TraceContext.set("t-1", null, "alice");
         ApiResponse<String> ok = ApiResponse.ok("pong");
         assertThat(ok.code()).isZero();
         assertThat(ok.message()).isEqualTo("ok");
@@ -38,16 +38,16 @@ class ApiResponseAndTraceTest {
     @Test
     void userId缺省与透传() {
         assertThat(TraceContext.userIdOr("anonymous")).isEqualTo("anonymous");
-        TraceContext.set("t-2", "bob");
+        TraceContext.set("t-2", null, "bob");
         assertThat(TraceContext.userIdOr("anonymous")).isEqualTo("bob");
         assertThat(TraceContext.traceIdOr("-")).isEqualTo("t-2");
     }
 
     @Test
     void clear清理线程上下文() {
-        TraceContext.set("t-3", "carol");
+        TraceContext.set("t-3", null, "carol");
         TraceContext.clear();
-        assertThat(TraceContext.traceId()).isNull();
+        assertThat(TraceContext.traceId()).isEmpty();
         assertThat(TraceContext.userIdOr("anonymous")).isEqualTo("anonymous");
     }
 }

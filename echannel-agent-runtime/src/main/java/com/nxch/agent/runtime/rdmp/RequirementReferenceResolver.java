@@ -1,7 +1,8 @@
 package com.nxch.agent.runtime.rdmp;
 
-import com.nxch.agent.runtime.rdmp.RdmpDtos.PageResult;
-import com.nxch.agent.runtime.rdmp.RdmpDtos.RequirementView;
+import com.nxch.agent.common.api.PageResult;
+import com.nxch.agent.runtime.dto.RdmpDtos;
+import com.nxch.agent.runtime.dto.RdmpDtos.RequirementView;
 import lombok.RequiredArgsConstructor;
 
 import java.util.ArrayList;

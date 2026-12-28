@@ -4,7 +4,7 @@
   日志格式由 config/logging.yml 的 logging.pattern.console 注入（含 %mask）。
 -->
 <configuration>
-    <conversionRule conversionWord="mask" class="com.nxch.agent.config.log.MaskingMessageConverter"/>
+    <conversionRule conversionWord="mask" class="com.nxch.agent.common.log.MaskingMessageConverter"/>
     <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
             <pattern>${CONSOLE_LOG_PATTERN:-%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{traceId}] %logger{36} - %mask%n}</pattern>

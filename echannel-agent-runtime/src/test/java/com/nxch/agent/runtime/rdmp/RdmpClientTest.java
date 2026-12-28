@@ -1,10 +1,10 @@
 package com.nxch.agent.runtime.rdmp;
 
 import com.nxch.agent.runtime.config.RdmpProperties;
-import com.nxch.agent.runtime.rdmp.RdmpDtos.CreateRequirementRequest;
-import com.nxch.agent.runtime.rdmp.RdmpDtos.PageResult;
-import com.nxch.agent.runtime.rdmp.RdmpDtos.RequirementDetail;
-import com.nxch.agent.runtime.rdmp.RdmpDtos.RequirementView;
+import com.nxch.agent.runtime.dto.RdmpDtos.CreateRequirementRequest;
+import com.nxch.agent.common.api.PageResult;
+import com.nxch.agent.runtime.dto.RdmpDtos.RequirementDetail;
+import com.nxch.agent.runtime.dto.RdmpDtos.RequirementView;
 import com.nxch.agent.core.tool.ToolException;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -58,7 +58,8 @@ class RdmpClientTest {
     private static final String VIEW_JSON = "{\"id\":7,\"reqCode\":\"REQ-20261223-0001\",\"title\":\"登录失败重试\","
             + "\"description\":null,\"type\":\"FEATURE\",\"priority\":\"P2\",\"status\":\"DRAFT\","
             + "\"owner\":null,\"reporter\":\"alice\",\"reviewer\":null,\"expectDate\":null,\"acceptDate\":null,"
-            + "\"version\":1,\"createdBy\":\"alice\",\"updatedBy\":\"alice\",\"createdAt\":\"-\",\"updatedAt\":\"-\"}";
+            + "\"version\":1,\"createdBy\":\"alice\",\"updatedBy\":\"alice\","
+            + "\"createdAt\":\"2026-12-23T10:00:00\",\"updatedAt\":\"2026-12-23T10:00:00\"}";
 
     @Test
     void createCallsU05AndReturnsView() {

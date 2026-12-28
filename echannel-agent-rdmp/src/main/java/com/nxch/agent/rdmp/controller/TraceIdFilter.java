@@ -1,6 +1,6 @@
 package com.nxch.agent.rdmp.controller;
 
-import com.nxch.agent.rdmp.trace.TraceContext;
+import com.nxch.agent.common.trace.TraceContext;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -28,7 +28,7 @@ public class TraceIdFilter extends OncePerRequestFilter {
                                     FilterChain filterChain) throws ServletException, IOException {
         String traceId = headerOr(request, TRACE_HEADER, UUID.randomUUID().toString());
         String userId = headerOr(request, USER_HEADER, "anonymous");
-        TraceContext.set(traceId, userId);
+        TraceContext.set(traceId, null, userId);
         response.setHeader(TRACE_HEADER, traceId);
         try {
             filterChain.doFilter(request, response);

@@ -2,22 +2,23 @@ package com.nxch.agent.app.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nxch.agent.common.api.PageResult;
 import com.nxch.agent.runtime.config.AgentProperties;
-import com.nxch.agent.runtime.config.TraceIdFilter;
 import com.nxch.agent.runtime.dialogue.AgentScopeDialogueRuntime;
 import com.nxch.agent.runtime.rdmp.RdmpClient;
-import com.nxch.agent.runtime.rdmp.RdmpDtos;
+import com.nxch.agent.runtime.dto.RdmpDtos;
 import com.nxch.agent.runtime.rdmp.RequirementApproveTool;
 import com.nxch.agent.runtime.rdmp.RequirementCreateTool;
 import com.nxch.agent.runtime.rdmp.RequirementQueryTool;
 import com.nxch.agent.runtime.rdmp.RequirementRejectTool;
 import com.nxch.agent.core.conversation.ConversationHistoryStore;
 import com.nxch.agent.core.guard.DefaultMasker;
-import com.nxch.agent.core.guard.TraceContext;
+import com.nxch.agent.common.trace.TraceContext;
 import com.nxch.agent.core.session.InMemorySessionStore;
 import com.nxch.agent.core.tool.ToolRegistry;
-import com.nxch.agent.model.ModelGateway;
-import com.nxch.agent.model.ModelResponse;
+import com.nxch.agent.core.model.ModelGateway;
+import com.nxch.agent.core.model.ModelResponse;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.http.MediaType;
@@ -25,7 +26,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
-import org.slf4j.LoggerFactory;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -62,7 +62,7 @@ class DialogueReplayContractTest {
     private static RdmpDtos.RequirementView view(long id, String code, String status, int version) {
         return new RdmpDtos.RequirementView(
                 id, code, "手厅登录失败重试", null, "FEATURE", "P2", status,
-                "alice", "anonymous", null, null, null, version, "anonymous", "anonymous", "-", "-");
+                "alice", "anonymous", null, null, null, version, "anonymous", "anonymous", LocalDateTime.of(2026, 12, 23, 10, 0), LocalDateTime.of(2026, 12, 23, 10, 0));
     }
 
     /**
@@ -78,19 +78,19 @@ class DialogueReplayContractTest {
                     String reqCode = inv.getArgument(4);
                     if (REQ_CODE.equals(reqCode)) {
                         int s = step.get();
-                        return new RdmpDtos.PageResult<>(1L, 1, 20,
+                        return new PageResult<>(1L, 1, 20,
                                 List.of(view(REQ_ID, REQ_CODE, s >= 1 ? "SCHEDULED" : "REVIEWING", s >= 1 ? 4 : 3)));
                     }
                     if ("REQ-20261226-0008".equals(reqCode)) {
                         int s = step.get();
-                        return new RdmpDtos.PageResult<>(1L, 1, 20,
+                        return new PageResult<>(1L, 1, 20,
                                 List.of(view(88L, "REQ-20261226-0008", s >= 2 ? "REJECTED" : "REVIEWING", s >= 2 ? 2 : 1)));
                     }
-                    return new RdmpDtos.PageResult<>(0L, 1, 20, List.of());
+                    return new PageResult<>(0L, 1, 20, List.of());
                 });
         // 6 参：查询工具（无 reqCode），高优先级返回 0 条，复现原缺陷场景
         Mockito.when(client.page(any(), any(), any(), any(), Mockito.anyInt(), Mockito.anyInt()))
-                .thenReturn(new RdmpDtos.PageResult<>(0L, 1, 20, List.of()));
+                .thenReturn(new PageResult<>(0L, 1, 20, List.of()));
         // U07 详情（纠正核对）：审批已生效后返回 SCHEDULED/v4，驳回目标走另一条
         Mockito.when(client.detail(REQ_ID)).thenAnswer(inv -> new RdmpDtos.RequirementDetail(
                 view(REQ_ID, REQ_CODE, step.get() >= 1 ? "SCHEDULED" : "REVIEWING", step.get() >= 1 ? 4 : 3), null, null, null));

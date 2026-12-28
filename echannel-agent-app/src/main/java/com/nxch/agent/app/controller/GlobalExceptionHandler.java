@@ -1,8 +1,9 @@
 package com.nxch.agent.app.controller;
 
+import com.nxch.agent.common.api.ApiResponse;
 import com.nxch.agent.runtime.dialogue.UserFacingText;
 import com.nxch.agent.core.conversation.ConversationNotFoundException;
-import com.nxch.agent.core.guard.TraceContext;
+import com.nxch.agent.common.trace.TraceContext;
 import com.nxch.agent.core.tool.ToolNotAllowedException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;

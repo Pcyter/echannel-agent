@@ -8,7 +8,7 @@ import com.nxch.agent.rdmp.mapper.SysDictItemMapper;
 import com.nxch.agent.rdmp.service.BizException;
 import com.nxch.agent.rdmp.service.CodeSeqGenerator;
 import com.nxch.agent.rdmp.service.RequirementService;
-import com.nxch.agent.rdmp.trace.TraceContext;
+import com.nxch.agent.common.trace.TraceContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,7 +41,7 @@ class RequirementDictValidationTest {
 
     @BeforeEach
     void setUp() {
-        TraceContext.set("t-dict-validation", "rxw");
+        TraceContext.set("t-dict-validation", null, "rxw");
     }
 
     @AfterEach

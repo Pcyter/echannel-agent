@@ -1,9 +1,9 @@
 package com.nxch.agent.runtime.rdmp;
 
 import com.nxch.agent.core.tool.ToolException;
-import com.nxch.agent.runtime.rdmp.RdmpDtos.CreateRequirementRequest;
-import com.nxch.agent.runtime.rdmp.RdmpDtos.PageResult;
-import com.nxch.agent.runtime.rdmp.RdmpDtos.RequirementView;
+import com.nxch.agent.runtime.dto.RdmpDtos.CreateRequirementRequest;
+import com.nxch.agent.common.api.PageResult;
+import com.nxch.agent.runtime.dto.RdmpDtos.RequirementView;
 import com.nxch.agent.core.tool.AgentTool;
 import com.nxch.agent.core.tool.Permission;
 import com.nxch.agent.core.tool.ToolContext;
@@ -206,15 +206,11 @@ public class RequirementCreateTool implements AgentTool<RequirementCreateTool.In
         return null;
     }
 
-    private static Instant parseCreatedAt(String raw) {
-        if (raw == null || raw.isBlank()) {
+    private static Instant parseCreatedAt(LocalDateTime raw) {
+        if (raw == null) {
             return null;
         }
-        try {
-            return LocalDateTime.parse(raw.trim()).atZone(ZoneId.systemDefault()).toInstant();
-        } catch (RuntimeException e) {
-            return null;
-        }
+        return raw.atZone(ZoneId.systemDefault()).toInstant();
     }
 
     private static ToolResult duplicateResult(RequirementView view) {

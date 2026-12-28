@@ -9,7 +9,7 @@
 - **rdmp 兜底 500 把异常类名回给前端**——`GlobalExceptionHandler.java:70` 的 message 拼了 `e.getClass().getSimpleName()`，`P4-3` 明确禁输出异常类名。同模块 app 的 `GlobalExceptionHandler.java:81-83` 写的是固定中文，两边口径已经不一致。
 - **共享配置里留着明文默认口令**——`echannel-agent-config/src/main/resources/config/datasource.yml:15` 为 `${RDMP_DB_PASSWORD:123456}`，`P6-2` 禁止把本地口令写进 `application*.yml`（此处为被各服务 include 的共享 yml，风险面更大）。
 - **网关上游地址写死**——`echannel-agent-gateway/src/main/resources/application.yml:19/29/38/47` 四条 route 全是 `http://localhost:808x`，而同类的 `RDMP_BASE_URL`、`A2A_RUNTIME_URL` 在 app/runtime 都用了 `${ENV:default}` 占位，`P6-2`/`B1` 的口径在网关这一步断了。
-- **runtime 模块冒用 app 的包名**——`echannel-agent-runtime` 27 个类里 22 个在 `com.nxch.agent.app.*` 下（`config`/`conversation`/`dialogue`/`rdmp`/`session`），只有 5 个在 `com.nxch.agent.runtime.*`；`com.nxch.agent.app.config` 这个包在 app 与 runtime 两个模块里各有一半（app 侧 `StartupInfoPrinter`）。包名不再表示模块归属，`P1-1` 的分层边界在代码里读不出来。
+- **runtime 模块冒用 app 的包名**——`echannel-agent-runtime` 27 个类里 22 个在 `com.nxch.agent.app.*` 下（`config`/`conversation`/`dialogue`/`rdmp`/`session`），只有 5 个在 `com.nxch.agent.runtime.*`；`com.nxch.agent.common.config` 这个包在 app 与 runtime 两个模块里各有一半（app 侧 `StartupInfoPrinter`）。包名不再表示模块归属，`P1-1` 的分层边界在代码里读不出来。
 
 现在做，是因为 `add-gateway-observability` 正在改网关与日志声明，两件事同处一条链路上；如果先归档那个变更再单独整改，网关 yml 与日志口径要各改两次。
 

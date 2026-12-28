@@ -12,14 +12,14 @@
     "doc/**/*",
     "spec.md",
     "config/**/*",
-    "echannel-agent-config/**/*",
+    "echannel-agent-common/**/*",
     "echannel-agent-app/**/*",
     "echannel-agent-core/**/*",
-    "echannel-agent-model/**/*",
-    "echannel-agent-tools/**/*",
     "echannel-agent-web/**/*",
     "echannel-agent-gateway/**/*",
     "echannel-agent-rdmp/**/*",
+    "echannel-agent-runtime/**/*",
+    "echannel-agent-graph/**/*",
     "scripts/**/*",
     "openspec/**/*"
   ],
@@ -47,11 +47,6 @@
     {
       "path": "pom.xml",
       "reason": "根 pom 增列 echannel-agent-config module 与 dependencyManagement，用户 2026-12-20 选方案 A 放行（TASK-20261220-config-module 决策日志）",
-      "task": "TASK-20261220-config-module"
-    },
-    {
-      "path": "echannel-agent-config/pom.xml",
-      "reason": "新建共享配置模块构建配置，用户 2026-12-20 选方案 A 放行",
       "task": "TASK-20261220-config-module"
     },
     {

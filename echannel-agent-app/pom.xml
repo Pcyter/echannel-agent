@@ -15,22 +15,14 @@
     <description>启动模块：HTTP 接入、配置装配、审计输出</description>
 
     <dependencies>
-        <!-- 共享配置：公共 application 基线与 logback 片段（版本由根 pom dependencyManagement 管理） -->
+        <!-- 共享底座：公共配置资源、日志脱敏、统一信封与链路上下文（版本由根 pom dependencyManagement 管理） -->
         <dependency>
             <groupId>com.nxch</groupId>
-            <artifactId>echannel-agent-config</artifactId>
+            <artifactId>echannel-agent-common</artifactId>
         </dependency>
         <dependency>
             <groupId>com.nxch</groupId>
             <artifactId>echannel-agent-core</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.nxch</groupId>
-            <artifactId>echannel-agent-model</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.nxch</groupId>
-            <artifactId>echannel-agent-tools</artifactId>
         </dependency>
         <!-- 独立问答运行时的共享实现（迁移自本模块，保持包路径与契约不变） -->
         <dependency>

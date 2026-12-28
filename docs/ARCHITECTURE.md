@@ -17,27 +17,26 @@ flowchart TB
         TC[ChatController / AdminController]
         CFG[AgentProperties / ModelGatewayConfig]
     end
-    subgraph Model[echannel-agent-model · 模型适配]
-        GM[GuardedModelGateway<br/>唯一出网口]
-        RAW[Mock / DashScope / Ollama]
-    end
-    subgraph Tools[echannel-agent-tools · 工具]
-        T[ReadConfigSnapshotTool<br/>SummarizeLogTool]
-    end
-    subgraph Core[echannel-agent-core · 无上层依赖]
+    subgraph Core[echannel-agent-core · 契约 + 能力实现，仅依赖 common]
         R[契约与运行时<br/>AgentRequest / AgentReply]
         G[守门<br/>Classifier / Masker / Gatekeeper]
-        S[会话 / 审批 / 审计 / TraceContext]
+        S[会话 / 审批 / 审计]
+        M[模型适配<br/>GuardedModelGateway + 五通道]
+        T[只读工具<br/>ReadConfigSnapshotTool / SummarizeLogTool]
     end
-    App --> Model
-    App --> Tools
+    subgraph Common[echannel-agent-common · 无业务语义叶子]
+        CA[统一信封 ApiResponse / PageResult]
+        CT[唯一 TraceContext]
+        CL[日志脱敏 LogMasker / MaskingMessageConverter]
+        CR[配置资源 config/*.yml + logback]
+    end
     App --> Core
-    Model --> Core
-    Tools --> Core
-    GM --> RAW
+    App --> Common
+    Core --> Common
+    M --> R
 ```
 
-**依赖铁律**：`app → {model, tools} → core`，core 不依赖任何上层。已核实 pom.xml：core 无模块依赖，model/tools 各依赖 core，app 依赖三者。无反向调用。
+**依赖铁律**：`common → core → 服务`，三层单向。已核实 pom.xml：`common` 无本项目依赖；`core` 只依赖 `common`；`app`/`graph`/`runtime` 依赖 `{common, core}`；`gateway`/`rdmp` 只依赖 `common`。无反向与循环依赖。三模块 `config`/`tools`/`model` 已退役（2026-12-28，`consolidate-modules-and-unify-dto`），模块数 9→7。
 
 ---
 
@@ -45,10 +44,9 @@ flowchart TB
 
 | 模块 | 职责 | 关键包 / 类 |
 | --- | --- | --- |
-| `echannel-agent-core` | 纯契约层。工具接口与注册表、运行时端口与 DTO、数据分级/脱敏/守门、会话、审批状态机、审计、TraceContext | `core.tool`、`core.runtime`、`core.guard`、`core.session`、`core.approval` |
-| `echannel-agent-model` | 模型适配。`RawModelGateway` 三实现（Mock / DashScope / Ollama），`GuardedModelGateway` 装饰器统一守门，`ModelGatewayConfig` 装配 `@Primary` | `GuardedModelGateway.java:17`、`ModelGatewayConfig.java:14` |
-| `echannel-agent-tools` | `AgentTool` 实现，只读起步，共 2 个：`ReadConfigSnapshotTool`、`SummarizeLogTool` | `tools/` |
-| `echannel-agent-app` | 启动与接入。HTTP Controller、配置属性、Redis 会话、`TraceIdFilter` | `app.web`、`app.config`、`app.session` |
+| `echannel-agent-common` | 无业务语义叶子。配置资源（`application-*.yml`、`config/*.yml`、`logback-spring.xml`）、日志脱敏、统一信封与分页、唯一链路上下文 | `common.api`、`common.trace`、`common.log`、`src/main/resources/config/` |
+| `echannel-agent-core` | 契约 + 能力实现。工具接口与注册表、运行时端口与 DTO、数据分级/脱敏/守门、会话、审批状态机、审计；并入原 `model`（`core.model`，五通道 + `GuardedModelGateway`）与 `tools`（`core.tool.impl`，2 个只读工具） | `core.tool`、`core.runtime`、`core.guard`、`core.session`、`core.approval`、`core.model` |
+| `echannel-agent-app` | 启动与接入。HTTP Controller、配置属性、Redis 会话、`TraceIdFilter` | `app.controller`、`app.dto`、`app.config`、`app.session` |
 | `echannel-agent-web` | Vue 3 + Vite + TS 控制台，独立构建，Vite 代理 `/api` 到 `:8081` | `web/src/` |
 
 > 包边界（B1）：每个服务的类只落在自己的根包下——`runtime` 的对话运行时、rdmp 工具、会话/历史存储、配置属性统一在 `com.nxch.agent.runtime.{config,conversation,dialogue,rdmp,session}`，A2A/AG-UI 端点在 `com.nxch.agent.runtime.{a2a,agui}`；`app` 的类只在 `com.nxch.agent.app.*`。两模块不再共用包名（2026-12-26 由 `remediate-dev-standards-violations` 批量迁移，`git mv` 保留历史）。
@@ -171,29 +169,30 @@ flowchart TB
     GRAPH -->|MCP 受控工具| RDMP
     RT -->|REST| RDMP
     subgraph Shared[共享依赖]
-        CORE[echannel-agent-core<br/>守门 / 会话 / A2A / AG-UI 契约]
-        MODEL[echannel-agent-model<br/>GuardedModelGateway]
-        TOOLS[echannel-agent-tools]
+        CORE[echannel-agent-core<br/>守门 / 会话 / A2A / AG-UI 契约 / 模型适配 / 内置工具]
+        COMMON[echannel-agent-common<br/>配置资源 / 脱敏 / 信封 / TraceContext]
     end
-    RT --> Shared
-    APP --> Shared
+    RT --> CORE
+    APP --> CORE
     GRAPH --> CORE
+    CORE --> COMMON
+    RDMP --> COMMON
+    GW --> COMMON
 ```
 
 ### 9.1 模块与依赖
 
 | 模块 | 端口 | 职责 | 依赖 |
 | --- | --- | --- | --- |
-| `echannel-agent-core` | — | 契约、守门、会话、审批、A2A/AG-UI 协议实现 | 无业务依赖 |
-| `echannel-agent-model` | — | 五通道 `RawModelGateway` + `@Primary GuardedModelGateway` | core |
-| `echannel-agent-tools` | — | 只读 `AgentTool` 实现 | core |
-| `echannel-agent-runtime` | 8082 | 从 app 抽出的 `AgentScopeDialogueRuntime`、rdmp 工具、会话/历史存储、A2A 与 AG-UI 端点 | core + model + tools |
-| `echannel-agent-graph` | 8085 | `RequirementApprovalGraph`、`ApprovalWorkflowService`、文件检查点、A2A 端点 | core + `spring-ai-alibaba-graph-core:2.1.0.1` |
-| `echannel-agent-app` | 8081 | `ChatController`、`ChatTurnOrchestrator`、A2A 客户端适配 | core + model + tools + runtime |
-| `echannel-agent-rdmp` | 8084 | 需求平台 + `spring-ai-starter-mcp-server-webmvc` 受控工具面 | 独立 |
-| `echannel-agent-gateway` | 8080 | 四条前缀路由与令牌桶限流（`/api/agent/`、`/api/graph/`、`/api/runtime/`） | 独立 |
+| `echannel-agent-common` | — | 配置资源、日志脱敏、统一信封与分页、唯一 `TraceContext` | 无（本项目内零依赖） |
+| `echannel-agent-core` | — | 契约、守门、会话、审批、A2A/AG-UI 协议实现、模型适配（`core.model`）、内置只读工具（`core.tool.impl`） | common |
+| `echannel-agent-runtime` | 8082 | 从 app 抽出的 `AgentScopeDialogueRuntime`、rdmp 工具、会话/历史存储、A2A 与 AG-UI 端点 | common + core |
+| `echannel-agent-graph` | 8085 | `RequirementApprovalGraph`、`ApprovalWorkflowService`、文件检查点、A2A 端点 | common + core + `spring-ai-alibaba-graph-core:2.1.0.1` |
+| `echannel-agent-app` | 8081 | `ChatController`、`ChatTurnOrchestrator`、A2A 客户端适配 | common + core + runtime |
+| `echannel-agent-rdmp` | 8084 | 需求平台 + `spring-ai-starter-mcp-server-webmvc` 受控工具面 | common |
+| `echannel-agent-gateway` | 8080 | 四条前缀路由与令牌桶限流（`/api/agent/`、`/api/graph/`、`/api/runtime/`） | common |
 
-依赖方向：`app → runtime → {model, tools} → core`，`graph → core`；`runtime` 的启动类由 `app` 显式排除（`AgentApplication` 用 `@SpringBootConfiguration + @EnableAutoConfiguration + @AutoConfigurationPackage + @ComponentScan(excludeFilters=RuntimeApplication.class)`）。`runtime` 可执行包加 `<classifier>exec</classifier>`，避免 `repackage` 覆盖被 `app` 依赖的主 artifact。
+依赖方向：`common → core → 服务`。`app`/`graph`/`runtime` 依赖 `{common, core}`，`gateway`/`rdmp` 只依赖 `common`（不依赖 `core`——为减少模块数而反向依赖判违反）；`runtime` 的启动类由 `app` 显式排除（`AgentApplication` 用 `@SpringBootConfiguration + @EnableAutoConfiguration + @AutoConfigurationPackage + @ComponentScan(excludeFilters=RuntimeApplication.class)`）。`runtime` 可执行包加 `<classifier>exec</classifier>`，避免 `repackage` 覆盖被 `app` 依赖的主 artifact。
 
 #### 9.1.1 对话能力与工具目录（`improve-dialogue-graph-approval-flow` 后口径）
 

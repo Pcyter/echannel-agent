@@ -1,12 +1,13 @@
 package com.nxch.agent.runtime.dialogue;
 
+import com.nxch.agent.common.api.PageResult;
 import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.runtime.rdmp.DialogueExchange;
 import com.nxch.agent.runtime.rdmp.DialogueIntent;
 import com.nxch.agent.runtime.rdmp.DialogueSlots;
 import com.nxch.agent.runtime.rdmp.PendingTurn;
 import com.nxch.agent.runtime.rdmp.RdmpClient;
-import com.nxch.agent.runtime.rdmp.RdmpDtos;
+import com.nxch.agent.runtime.dto.RdmpDtos;
 import com.nxch.agent.runtime.rdmp.RequirementApproveTool;
 import com.nxch.agent.runtime.rdmp.RequirementCreateTool;
 import com.nxch.agent.runtime.rdmp.RequirementQueryTool;
@@ -16,9 +17,10 @@ import com.nxch.agent.core.runtime.TurnStatus;
 import com.nxch.agent.core.session.InMemorySessionStore;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolRegistry;
-import com.nxch.agent.model.ModelGateway;
-import com.nxch.agent.model.ModelResponse;
+import com.nxch.agent.core.model.ModelGateway;
+import com.nxch.agent.core.model.ModelResponse;
 import com.nxch.agent.runtime.rdmp.ResolvedReference;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
@@ -39,7 +41,7 @@ class DialogueIntentContinuationTest {
     private static RdmpDtos.RequirementView view(long id, String code, String status, int version) {
         return new RdmpDtos.RequirementView(
                 id, code, "登录失败重试", null, "FEATURE", "P2", status,
-                "alice", "anonymous", null, null, null, version, "anonymous", "anonymous", "-", "-");
+                "alice", "anonymous", null, null, null, version, "anonymous", "anonymous", LocalDateTime.of(2026, 12, 23, 10, 0), LocalDateTime.of(2026, 12, 23, 10, 0));
     }
 
     /** 模型固定只返回文本（不调工具），走意图延续/缺参链路。 */
@@ -69,7 +71,7 @@ class DialogueIntentContinuationTest {
     void missingParamKeepsIntentAndNextTurnExecutesDirectly() {
         RdmpClient client = Mockito.mock(RdmpClient.class);
         Mockito.when(client.page(any(), any(), any(), any(), any(), Mockito.anyInt(), Mockito.anyInt()))
-                .thenReturn(new RdmpDtos.PageResult<>(1L, 1, 20,
+                .thenReturn(new PageResult<>(1L, 1, 20,
                         List.of(view(8L, "REQ-20261223-0001", "REVIEWING", 3))));
         Mockito.when(client.transition(Mockito.eq(8L), any(), anyString()))
                 .thenReturn(view(8L, "REQ-20261223-0001", "SCHEDULED", 4));
@@ -91,7 +93,7 @@ class DialogueIntentContinuationTest {
 
         // 第二轮：用户补编号，解析 + 编排执行（模型仍只会文本，由运行时代替执行）
         Mockito.when(client.page(any(), any(), any(), any(), any(), Mockito.anyInt(), Mockito.anyInt()))
-                .thenReturn(new RdmpDtos.PageResult<>(1L, 1, 20,
+                .thenReturn(new PageResult<>(1L, 1, 20,
                         List.of(view(8L, "REQ-20261223-0001", "REVIEWING", 3))));
         AgentReply second = runtime.invoke(request(
                 "REQ-20261223-0001", List.of("rdmp_requirement_query", "rdmp_requirement_approve"), exchange), context);
@@ -105,7 +107,7 @@ class DialogueIntentContinuationTest {
     void correctionPhraseTriggersReadOnlyVerificationNotRepeatAsking() {
         RdmpClient client = Mockito.mock(RdmpClient.class);
         Mockito.when(client.page(any(), any(), any(), any(), any(), Mockito.anyInt(), Mockito.anyInt()))
-                .thenReturn(new RdmpDtos.PageResult<>(1L, 1, 20,
+                .thenReturn(new PageResult<>(1L, 1, 20,
                         List.of(view(8L, "REQ-20261223-0001", "SCHEDULED", 4))));
         AgentScopeDialogueRuntime runtime = runtime(client, textGateway("随便说说"));
         DialogueExchange exchange = new DialogueExchange(DialogueSlots.empty(),
@@ -125,7 +127,7 @@ class DialogueIntentContinuationTest {
     void repeatedClarificationSwitchesStrategyOnSecondAsk() {
         RdmpClient client = Mockito.mock(RdmpClient.class);
         Mockito.when(client.page(any(), any(), any(), any(), any(), Mockito.anyInt(), Mockito.anyInt()))
-                .thenReturn(new RdmpDtos.PageResult<>(0L, 1, 20, List.of()));
+                .thenReturn(new PageResult<>(0L, 1, 20, List.of()));
         AgentScopeDialogueRuntime runtime = runtime(client, textGateway("请告诉我需求编号。"));
         DialogueExchange exchange = new DialogueExchange(DialogueSlots.empty());
 
@@ -144,7 +146,7 @@ class DialogueIntentContinuationTest {
     void resumeWordReplaysPendingTurnInput() {
         RdmpClient client = Mockito.mock(RdmpClient.class);
         Mockito.when(client.page(any(), any(), any(), any(), any(), Mockito.anyInt(), Mockito.anyInt()))
-                .thenReturn(new RdmpDtos.PageResult<>(1L, 1, 20,
+                .thenReturn(new PageResult<>(1L, 1, 20,
                         List.of(view(8L, "REQ-20261223-0001", "REVIEWING", 3))));
         Mockito.when(client.transition(Mockito.eq(8L), any(), anyString()))
                 .thenReturn(view(8L, "REQ-20261223-0001", "SCHEDULED", 4));
@@ -225,7 +227,7 @@ class DialogueIntentContinuationTest {
 
         // 恢复轮（另一 runtime，同 store）：续跑词重放原输入
         Mockito.when(client.page(any(), any(), any(), any(), any(), Mockito.anyInt(), Mockito.anyInt()))
-                .thenReturn(new RdmpDtos.PageResult<>(1L, 1, 20,
+                .thenReturn(new PageResult<>(1L, 1, 20,
                         List.of(view(8L, "REQ-20261223-0001", "REVIEWING", 3))));
         Mockito.when(client.transition(Mockito.eq(8L), any(), anyString()))
                 .thenReturn(view(8L, "REQ-20261223-0001", "SCHEDULED", 4));

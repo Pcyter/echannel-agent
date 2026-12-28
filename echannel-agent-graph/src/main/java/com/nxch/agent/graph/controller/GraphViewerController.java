@@ -1,5 +1,8 @@
 package com.nxch.agent.graph.controller;
 
+import com.nxch.agent.common.api.ApiResponse;
+import com.nxch.agent.graph.dto.WorkflowDtos.GraphDiagram;
+import com.nxch.agent.graph.dto.WorkflowDtos.GraphTraceStep;
 import com.nxch.agent.graph.workflow.GraphViewQuery;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -38,7 +41,7 @@ public class GraphViewerController {
      * 只读，返回 {@code code=0} 与图文本；生成失败返回 {@code code=1011} 与可读中文，不暴露异常类名或内部标识。
      */
     @GetMapping("/diagram")
-    public ApiResponse<GraphViewQuery.GraphDiagram> diagram(
+    public ApiResponse<GraphDiagram> diagram(
             @RequestParam(value = "type", required = false) String type,
             @RequestHeader(value = "X-Trace-Id", required = false) String traceId) {
         try {
@@ -55,7 +58,7 @@ public class GraphViewerController {
      * 异常类名仅留在服务端 WARN 日志中。
      */
     @GetMapping("/trace/{workflowId}")
-    public ApiResponse<List<GraphViewQuery.GraphTraceStep>> trace(
+    public ApiResponse<List<GraphTraceStep>> trace(
             @PathVariable String workflowId,
             @RequestHeader(value = "X-Trace-Id", required = false) String traceId) {
         try {

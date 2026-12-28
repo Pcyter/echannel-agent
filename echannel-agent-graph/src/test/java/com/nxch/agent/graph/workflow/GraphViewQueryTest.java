@@ -3,6 +3,8 @@ package com.nxch.agent.graph.workflow;
 import com.alibaba.cloud.ai.graph.RunnableConfig;
 import com.alibaba.cloud.ai.graph.StateGraph;
 import com.alibaba.cloud.ai.graph.checkpoint.savers.MemorySaver;
+import com.nxch.agent.graph.dto.WorkflowDtos.GraphDiagram;
+import com.nxch.agent.graph.dto.WorkflowDtos.GraphTraceStep;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -34,7 +36,7 @@ class GraphViewQueryTest {
 
     @Test
     void mermaidDiagramContainsAllNodesAndConditionalExits() throws Exception {
-        GraphViewQuery.GraphDiagram diagram = query().diagram("mermaid");
+        GraphDiagram diagram = query().diagram("mermaid");
 
         assertThat(diagram.type()).isEqualTo("mermaid");
         assertThat(diagram.content())
@@ -53,7 +55,7 @@ class GraphViewQueryTest {
 
     @Test
     void plantumlDiagramIsCompleteScript() throws Exception {
-        GraphViewQuery.GraphDiagram diagram = query().diagram("plantuml");
+        GraphDiagram diagram = query().diagram("plantuml");
 
         assertThat(diagram.type()).isEqualTo("plantuml");
         assertThat(diagram.content())
@@ -87,12 +89,12 @@ class GraphViewQueryTest {
         String nextBefore = graph.compiled().stateOf(config).orElseThrow().next();
         assertThat(nextBefore).isEqualTo(RequirementApprovalGraph.NODE_PERSIST);
 
-        List<GraphViewQuery.GraphTraceStep> first = query.trace("wf-readonly");
-        List<GraphViewQuery.GraphTraceStep> second = query.trace("wf-readonly");
+        List<GraphTraceStep> first = query.trace("wf-readonly");
+        List<GraphTraceStep> second = query.trace("wf-readonly");
 
         // 两次查看结果一致，且按时间顺序覆盖流程起点与三个阶段
         assertThat(first).isNotEmpty().isEqualTo(second);
-        assertThat(first).extracting(GraphViewQuery.GraphTraceStep::node)
+        assertThat(first).extracting(GraphTraceStep::node)
                 .containsExactly(StateGraph.START,
                         RequirementApprovalGraph.NODE_SUBMIT,
                         RequirementApprovalGraph.NODE_ANALYZE,

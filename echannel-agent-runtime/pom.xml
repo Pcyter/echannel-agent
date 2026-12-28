@@ -17,19 +17,11 @@
     <dependencies>
         <dependency>
             <groupId>com.nxch</groupId>
-            <artifactId>echannel-agent-config</artifactId>
+            <artifactId>echannel-agent-common</artifactId>
         </dependency>
         <dependency>
             <groupId>com.nxch</groupId>
             <artifactId>echannel-agent-core</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.nxch</groupId>
-            <artifactId>echannel-agent-model</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.nxch</groupId>
-            <artifactId>echannel-agent-tools</artifactId>
         </dependency>
 
         <dependency>

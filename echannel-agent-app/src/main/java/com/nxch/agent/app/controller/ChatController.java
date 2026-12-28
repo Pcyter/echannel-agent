@@ -1,7 +1,10 @@
 package com.nxch.agent.app.controller;
 
+import com.nxch.agent.app.dto.ChatRequest;
+import com.nxch.agent.app.dto.ChatResponse;
+import com.nxch.agent.common.api.ApiResponse;
 import com.nxch.agent.runtime.config.TraceIdFilter;
-import com.nxch.agent.core.guard.TraceContext;
+import com.nxch.agent.common.trace.TraceContext;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

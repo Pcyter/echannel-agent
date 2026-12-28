@@ -1,6 +1,6 @@
 package com.nxch.agent.rdmp.service;
 
-import com.nxch.agent.rdmp.trace.TraceContext;
+import com.nxch.agent.common.trace.TraceContext;
 
 /**
  * 服务层共用小工具：操作人（BR-08 口径）、空串判断、乐观锁版本校验（1005）。

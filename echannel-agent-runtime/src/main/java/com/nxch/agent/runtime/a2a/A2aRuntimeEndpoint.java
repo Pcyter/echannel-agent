@@ -1,18 +1,16 @@
 package com.nxch.agent.runtime.a2a;
 
 import com.nxch.agent.core.a2a.A2aProtocol;
-import com.nxch.agent.core.a2a.A2aProtocol.A2aMessage;
 import com.nxch.agent.core.a2a.A2aProtocol.A2aTask;
 import com.nxch.agent.core.a2a.A2aProtocol.AgentCard;
 import com.nxch.agent.core.a2a.A2aProtocol.AgentInterface;
 import com.nxch.agent.core.a2a.A2aProtocol.AgentSkill;
 import com.nxch.agent.core.a2a.A2aProtocol.JsonRpcRequest;
 import com.nxch.agent.core.a2a.A2aProtocol.JsonRpcResponse;
-import com.nxch.agent.core.guard.TraceContext;
+import com.nxch.agent.common.trace.TraceContext;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
 import com.nxch.agent.core.runtime.AgentRuntime;
-import com.nxch.agent.core.runtime.TurnStatus;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.runtime.dialogue.UserFacingText;
 import lombok.extern.slf4j.Slf4j;

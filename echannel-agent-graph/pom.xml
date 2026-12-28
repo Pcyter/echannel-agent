@@ -17,7 +17,7 @@
     <dependencies>
         <dependency>
             <groupId>com.nxch</groupId>
-            <artifactId>echannel-agent-config</artifactId>
+            <artifactId>echannel-agent-common</artifactId>
         </dependency>
         <!-- A2A 1.0 协议契约与追踪上下文 -->
         <dependency>

@@ -1,15 +1,17 @@
 package com.nxch.agent.rdmp.controller;
 
 import com.mybatisflex.core.paginate.Page;
+import com.nxch.agent.common.api.ApiResponse;
 import com.nxch.agent.rdmp.entity.ReqRequirement;
 import com.nxch.agent.rdmp.entity.SysDictItem;
 import com.nxch.agent.rdmp.service.RequirementService;
-import com.nxch.agent.rdmp.controller.RequirementDtos.CreateRequirementRequest;
-import com.nxch.agent.rdmp.controller.RequirementDtos.PageResult;
-import com.nxch.agent.rdmp.controller.RequirementDtos.RequirementDetail;
-import com.nxch.agent.rdmp.controller.RequirementDtos.RequirementView;
-import com.nxch.agent.rdmp.controller.RequirementDtos.TransitionRequest;
-import com.nxch.agent.rdmp.controller.RequirementDtos.UpdateRequirementRequest;
+import com.nxch.agent.rdmp.dto.RequirementDtos.CreateRequirementRequest;
+import com.nxch.agent.common.api.PageResult;
+import com.nxch.agent.rdmp.dto.RequirementDtos.RequirementDetail;
+import com.nxch.agent.rdmp.dto.RequirementDtos.RequirementView;
+import com.nxch.agent.rdmp.dto.RequirementDtos.TransitionRequest;
+import com.nxch.agent.rdmp.dto.RequirementDtos.UpdateRequirementRequest;
+import com.nxch.agent.rdmp.service.ViewMapper;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -46,7 +48,7 @@ public class RequirementController {
     public ApiResponse<RequirementView> create(@Valid @RequestBody CreateRequirementRequest req) {
         ReqRequirement r = requirementService.create(req.title(), req.description(),
                 req.type(), req.priority(), req.owner(), req.reviewer(), req.expectDate());
-        return ApiResponse.ok(RequirementView.from(r));
+        return ApiResponse.ok(ViewMapper.requirement(r));
     }
 
     /**
@@ -64,7 +66,7 @@ public class RequirementController {
             @RequestParam(defaultValue = "20") int size) {
         Page<ReqRequirement> p = requirementService.page(status, priority, type, keyword, reqCode, page, size);
         return ApiResponse.ok(new PageResult<>(p.getTotalRow(), (int) p.getPageNumber(), (int) p.getPageSize(),
-                p.getRecords().stream().map(RequirementView::from).toList()));
+                p.getRecords().stream().map(ViewMapper::requirement).toList()));
     }
 
     /**
@@ -86,7 +88,7 @@ public class RequirementController {
     public ApiResponse<RequirementView> update(@PathVariable long id, @Valid @RequestBody UpdateRequirementRequest req) {
         ReqRequirement r = requirementService.update(id, req.version(), req.title(), req.description(),
                 req.type(), req.priority(), req.owner(), req.reviewer(), req.expectDate());
-        return ApiResponse.ok(RequirementView.from(r));
+        return ApiResponse.ok(ViewMapper.requirement(r));
     }
 
     /**
@@ -97,11 +99,11 @@ public class RequirementController {
     @PostMapping("/{id}/transitions")
     public ApiResponse<RequirementView> transition(@PathVariable long id, @Valid @RequestBody TransitionRequest req) {
         ReqRequirement r = requirementService.transition(id, req.action(), req.remark(), req.version());
-        return ApiResponse.ok(RequirementView.from(r));
+        return ApiResponse.ok(ViewMapper.requirement(r));
     }
 
     private RequirementDetail toDetail(ReqRequirement r) {
-        return new RequirementDetail(RequirementView.from(r),
+        return new RequirementDetail(ViewMapper.requirement(r),
                 label("REQ_TYPE", r.getType()),
                 label("REQ_PRIORITY", r.getPriority()),
                 label("REQ_STATUS_LABEL", r.getStatus()));

@@ -15,9 +15,19 @@
     <description>核心模块：工具契约、运行时端口、数据分级与脱敏、会话、审批</description>
 
     <dependencies>
+        <!-- 共享底座：信封、分页、链路上下文、日志脱敏与公共配置资源 -->
+        <dependency>
+            <groupId>com.nxch</groupId>
+            <artifactId>echannel-agent-common</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter</artifactId>
+        </dependency>
+        <!-- 模型适配（core.model）构造 RestClient 所用的 HTTP 客户端契约 -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-web</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

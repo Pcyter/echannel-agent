@@ -3,7 +3,6 @@ package com.nxch.agent.runtime;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
-import org.springframework.context.annotation.ComponentScan;
 
 /**
  * 独立 AgentScope 问答服务入口（:8082）。
@@ -14,9 +13,7 @@ import org.springframework.context.annotation.ComponentScan;
  */
 @SpringBootApplication(scanBasePackages = {
         "com.nxch.agent.runtime",
-        "com.nxch.agent.core",
-        "com.nxch.agent.model",
-        "com.nxch.agent.tools"
+        "com.nxch.agent.core"
 })
 @ConfigurationPropertiesScan(basePackages = "com.nxch.agent.runtime")
 public class RuntimeApplication {

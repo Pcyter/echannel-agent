@@ -1,16 +1,15 @@
 package com.nxch.agent.runtime.rdmp;
 
+import com.nxch.agent.runtime.dto.RdmpDtos;
 import com.nxch.agent.runtime.rdmp.RequirementReviewFlow.Outcome;
 import com.nxch.agent.runtime.rdmp.RequirementReviewFlow.Status;
 import com.nxch.agent.core.tool.ToolContext;
-import com.nxch.agent.core.tool.ToolException;
 import com.nxch.agent.core.tool.ToolRegistry;
-import com.nxch.agent.core.tool.ToolResult;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.util.List;
-import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -33,7 +32,7 @@ class RequirementReviewFlowTest {
         Mockito.when(client.transition(Mockito.eq(8L), any(), anyString()))
                 .thenReturn(new RdmpDtos.RequirementView(8L, "REQ-20261223-0001", "登录失败重试",
                         null, "FEATURE", "P2", "SCHEDULED", "alice", "anonymous", null, null, null,
-                        4, "anonymous", "anonymous", "-", "-"));
+                        4, "anonymous", "anonymous", LocalDateTime.of(2026, 12, 23, 10, 0), LocalDateTime.of(2026, 12, 23, 10, 0)));
         RequirementReviewFlow flow = new RequirementReviewFlow(client,
                 new ToolRegistry(List.of(new RequirementApproveTool(client))));
 
@@ -81,7 +80,7 @@ class RequirementReviewFlowTest {
         Mockito.when(client.detail(8L)).thenReturn(new RdmpDtos.RequirementDetail(
                 new RdmpDtos.RequirementView(8L, "REQ-20261223-0001", "登录失败重试",
                         null, "FEATURE", "P2", "REVIEWING", "alice", "anonymous", null, null, null,
-                        5, "anonymous", "anonymous", "-", "-"), null, null, null));
+                        5, "anonymous", "anonymous", LocalDateTime.of(2026, 12, 23, 10, 0), LocalDateTime.of(2026, 12, 23, 10, 0)), null, null, null));
         RequirementReviewFlow flow = new RequirementReviewFlow(client,
                 new ToolRegistry(List.of(new RequirementApproveTool(client))));
 

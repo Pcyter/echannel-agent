@@ -12,10 +12,8 @@
     <description>电子渠道 Agent 能力底座（多模块）</description>
 
     <modules>
-        <module>echannel-agent-config</module>
+        <module>echannel-agent-common</module>
         <module>echannel-agent-core</module>
-        <module>echannel-agent-model</module>
-        <module>echannel-agent-tools</module>
         <module>echannel-agent-app</module>
         <module>echannel-agent-rdmp</module>
         <!-- V1.3 G06：后端网关独立模块（:8080） -->
@@ -52,7 +50,7 @@
         <dependencies>
             <dependency>
                 <groupId>com.nxch</groupId>
-                <artifactId>echannel-agent-config</artifactId>
+                <artifactId>echannel-agent-common</artifactId>
                 <version>${echannel-agent.version}</version>
             </dependency>
             <dependency>
@@ -90,16 +88,6 @@
             <dependency>
                 <groupId>com.nxch</groupId>
                 <artifactId>echannel-agent-core</artifactId>
-                <version>${echannel-agent.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.nxch</groupId>
-                <artifactId>echannel-agent-model</artifactId>
-                <version>${echannel-agent.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.nxch</groupId>
-                <artifactId>echannel-agent-tools</artifactId>
                 <version>${echannel-agent.version}</version>
             </dependency>
             <dependency>
@@ -171,6 +159,10 @@
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
             <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-context</artifactId>
         </dependency>
     </dependencies>
 

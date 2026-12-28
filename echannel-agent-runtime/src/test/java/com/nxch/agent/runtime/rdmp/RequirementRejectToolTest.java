@@ -1,10 +1,11 @@
 package com.nxch.agent.runtime.rdmp;
 
-import com.nxch.agent.runtime.rdmp.RdmpDtos.RequirementView;
-import com.nxch.agent.runtime.rdmp.RdmpDtos.TransitionRequest;
+import com.nxch.agent.runtime.dto.RdmpDtos;
+import com.nxch.agent.runtime.dto.RdmpDtos.RequirementView;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolException;
 import com.nxch.agent.core.tool.ToolResult;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -26,7 +27,7 @@ class RequirementRejectToolTest {
 
     private static RequirementView view(String status, int version) {
         return new RequirementView(8L, "REQ-20261223-0001", "登录失败重试", null, "FEATURE", "P2", status,
-                "alice", "anonymous", null, null, null, version, "anonymous", "anonymous", "-", "-");
+                "alice", "anonymous", null, null, null, version, "anonymous", "anonymous", LocalDateTime.of(2026, 12, 23, 10, 0), LocalDateTime.of(2026, 12, 23, 10, 0));
     }
 
     @Test

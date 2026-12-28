@@ -5,7 +5,7 @@ server:
 spring:
   application:
     name: echannel-agent
-  # 共享配置（echannel-agent-config）：日志格式 + Redis 参数已抽到 config 模块
+  # 共享配置（echannel-agent-common）：日志格式 + Redis 参数已抽到 common 模块（echannel-agent-common）
   config:
     import:
       - classpath:config/logging.yml

@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.nxch.agent.common.api.ApiResponse;
 import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.core.approval.ApprovalRequest;
 import com.nxch.agent.core.approval.ApprovalService;

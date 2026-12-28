@@ -1,24 +1,25 @@
 package com.nxch.agent.app.dialogue;
 
+import com.nxch.agent.app.dto.ChatRequest;
 import com.nxch.agent.core.conversation.ConversationHistoryStore;
 import com.nxch.agent.core.guard.DefaultMasker;
 import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.runtime.dialogue.AgentScopeDialogueRuntime;
 import com.nxch.agent.runtime.rdmp.RdmpClient;
-import com.nxch.agent.runtime.rdmp.RdmpDtos;
+import com.nxch.agent.runtime.dto.RdmpDtos;
 import com.nxch.agent.runtime.rdmp.RequirementApproveTool;
 import com.nxch.agent.runtime.rdmp.RequirementCreateTool;
 import com.nxch.agent.runtime.rdmp.RequirementQueryTool;
 import com.nxch.agent.app.controller.ChatController;
-import com.nxch.agent.app.controller.ChatRequest;
 import com.nxch.agent.app.controller.ChatTurnOrchestrator;
 import com.nxch.agent.core.runtime.AgentRuntime;
 import com.nxch.agent.core.runtime.TurnStatus;
 import com.nxch.agent.core.session.InMemorySessionStore;
 import com.nxch.agent.core.tool.ToolRegistry;
-import com.nxch.agent.model.ModelGateway;
-import com.nxch.agent.model.ModelMessage;
-import com.nxch.agent.model.ModelResponse;
+import com.nxch.agent.core.model.ModelGateway;
+import com.nxch.agent.core.model.ModelMessage;
+import com.nxch.agent.core.model.ModelResponse;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
@@ -37,7 +38,7 @@ class DialogueMemoryIntegrationTest {
 
     private static RdmpDtos.RequirementView requirement(String code) {
         return new RdmpDtos.RequirementView(8L, code, "登录失败重试", null, "FEATURE", "P2", "DRAFT",
-                "alice", "anonymous", null, null, null, 1, "anonymous", "anonymous", "-", "-");
+                "alice", "anonymous", null, null, null, 1, "anonymous", "anonymous", LocalDateTime.of(2026, 12, 23, 10, 0), LocalDateTime.of(2026, 12, 23, 10, 0));
     }
 
     @Test

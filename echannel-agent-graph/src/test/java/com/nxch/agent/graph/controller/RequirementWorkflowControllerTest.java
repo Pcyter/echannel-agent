@@ -4,12 +4,14 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.nxch.agent.graph.dto.WorkflowDtos.DecisionRequest;
+import com.nxch.agent.graph.dto.WorkflowDtos.SubmitRequest;
 import com.nxch.agent.graph.workflow.ApprovalDecision;
 import com.nxch.agent.graph.workflow.ApprovalWorkflowService;
 import com.nxch.agent.graph.workflow.RequirementApprovalGraph;
 import com.nxch.agent.graph.workflow.RequirementWorkflowState;
 import com.nxch.agent.graph.workflow.RequirementWorkflowTools;
-import com.nxch.agent.graph.workflow.WorkflowView;
+import com.nxch.agent.graph.dto.WorkflowDtos.WorkflowView;
 import com.alibaba.cloud.ai.graph.checkpoint.savers.MemorySaver;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -67,7 +69,7 @@ class RequirementWorkflowControllerTest {
         RequirementWorkflowController controller = controller(new StubTools());
 
         WorkflowView view = controller.submit(
-                new RequirementWorkflowController.SubmitRequest("wf-http", "标题", "描述", "P1",
+                new SubmitRequest("wf-http", "标题", "描述", "P1",
                         null, null, null, "reviewer-1"),
                 "trace-http");
 
@@ -83,7 +85,7 @@ class RequirementWorkflowControllerTest {
 
         ResponseStatusException error = Assertions
                 .catchThrowableOfType(() -> controller.submit(
-                        new RequirementWorkflowController.SubmitRequest("wf-http-no-reviewer", "标题", "描述", "P1"),
+                        new SubmitRequest("wf-http-no-reviewer", "标题", "描述", "P1"),
                         null, "u-1"),
                         ResponseStatusException.class);
 
@@ -96,11 +98,11 @@ class RequirementWorkflowControllerTest {
     void decisionWithoutIdentityIsRejectedWithoutResuming() throws Exception {
         StubTools tools = new StubTools();
         RequirementWorkflowController controller = controller(tools);
-        controller.submit(new RequirementWorkflowController.SubmitRequest("wf-http-no-id", "标题", "描述", "P1",
+        controller.submit(new SubmitRequest("wf-http-no-id", "标题", "描述", "P1",
                 null, null, null, "reviewer-1"), null);
 
         ResponseEntity<WorkflowView> response = controller.decide("wf-http-no-id",
-                new RequirementWorkflowController.DecisionRequest("APPROVE", ""), "trace-no-id");
+                new DecisionRequest("APPROVE", ""), "trace-no-id");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isNotNull();
@@ -113,11 +115,11 @@ class RequirementWorkflowControllerTest {
     void submitPassesReviewerThroughToPersist() throws Exception {
         StubTools tools = new StubTools();
         RequirementWorkflowController controller = controller(tools);
-        controller.submit(new RequirementWorkflowController.SubmitRequest(
+        controller.submit(new SubmitRequest(
                 "wf-http-reviewer", "标题", "描述", "P1", null, null, null, "reviewer-http"), "trace-http");
 
         controller.decide("wf-http-reviewer",
-                new RequirementWorkflowController.DecisionRequest("APPROVE", ""), "trace-http", "reviewer-http");
+                new DecisionRequest("APPROVE", ""), "trace-http", "reviewer-http");
 
         assertThat(tools.lastPersist.reviewer()).isEqualTo("reviewer-http");
     }
@@ -128,7 +130,7 @@ class RequirementWorkflowControllerTest {
         RequirementWorkflowController controller = controller(tools);
 
         WorkflowView view = controller.submit(
-                new RequirementWorkflowController.SubmitRequest("wf-http-existing", null, null, "P2",
+                new SubmitRequest("wf-http-existing", null, null, "P2",
                         "existing", null, "REQ-CODE-001"),
                 "trace-existing", "u-1");
 
@@ -148,7 +150,7 @@ class RequirementWorkflowControllerTest {
 
         ResponseStatusException error = Assertions
                 .catchThrowableOfType(() -> controller.submit(
-                        new RequirementWorkflowController.SubmitRequest("wf-http-existing-2", null, null, "P2",
+                        new SubmitRequest("wf-http-existing-2", null, null, "P2",
                                 "existing", " ", null),
                         "trace-existing-2", "u-1"),
                         ResponseStatusException.class);
@@ -165,7 +167,7 @@ class RequirementWorkflowControllerTest {
 
         ResponseStatusException error = Assertions
                 .catchThrowableOfType(() -> controller.submit(
-                        new RequirementWorkflowController.SubmitRequest("wf-http-new-2", " ", "描述", "P1"),
+                        new SubmitRequest("wf-http-new-2", " ", "描述", "P1"),
                         null, "u-1"),
                         ResponseStatusException.class);
 
@@ -178,11 +180,11 @@ class RequirementWorkflowControllerTest {
     void decisionResumesWorkflowAndPersists() throws Exception {
         StubTools tools = new StubTools();
         RequirementWorkflowController controller = controller(tools);
-        controller.submit(new RequirementWorkflowController.SubmitRequest("wf-http-2", "标题", "描述", "P1",
+        controller.submit(new SubmitRequest("wf-http-2", "标题", "描述", "P1",
                 null, null, null, "reviewer-1"), null);
 
         ResponseEntity<WorkflowView> response = controller.decide("wf-http-2",
-                new RequirementWorkflowController.DecisionRequest("APPROVE", ""), null, "reviewer-1");
+                new DecisionRequest("APPROVE", ""), null, "reviewer-1");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isNotNull();
@@ -194,7 +196,7 @@ class RequirementWorkflowControllerTest {
     void invalidDecisionRejectedWithoutResuming() throws Exception {
         StubTools tools = new StubTools();
         RequirementWorkflowController controller = controller(tools);
-        controller.submit(new RequirementWorkflowController.SubmitRequest("wf-http-3", "标题", "描述", "P1",
+        controller.submit(new SubmitRequest("wf-http-3", "标题", "描述", "P1",
                 null, null, null, "reviewer-1"), null);
 
         // 例外说明（add-gateway-observability）：断言日志内容需 logback 具体 Logger 挂 ListAppender
@@ -205,7 +207,7 @@ class RequirementWorkflowControllerTest {
         ResponseEntity<WorkflowView> response;
         try {
             response = controller.decide("wf-http-3",
-                    new RequirementWorkflowController.DecisionRequest("MAYBE", ""), "trace-invalid");
+                    new DecisionRequest("MAYBE", ""), "trace-invalid");
         } finally {
             controllerLogger.detachAppender(appender);
             appender.stop();

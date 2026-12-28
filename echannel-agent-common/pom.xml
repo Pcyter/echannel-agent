@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.nxch</groupId>
+        <artifactId>echannel-agent-parent</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>echannel-agent-common</artifactId>
+    <name>echannel-agent-common</name>
+    <description>共享底座模块：公共配置资源、日志脱敏、统一响应信封、分页与链路上下文（无业务语义，网关与业务服务均可依赖）</description>
+
+    <dependencies>
+        <!-- 链路上下文写 MDC 用：不引整个 starter，只取 slf4j-api -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+        <!-- provided：运行时由 spring-boot-starter-logging 提供，仅编译期需要 MessageConverter -->
+        <dependency>
+            <groupId>ch.qos.logback</groupId>
+            <artifactId>logback-classic</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <!-- 无主类、不启用 spring-boot repackage：作为普通 jar 被各服务依赖 -->
+</project>

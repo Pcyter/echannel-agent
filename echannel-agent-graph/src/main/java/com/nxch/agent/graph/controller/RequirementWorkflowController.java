@@ -1,8 +1,10 @@
 package com.nxch.agent.graph.controller;
 
+import com.nxch.agent.graph.dto.WorkflowDtos.DecisionRequest;
+import com.nxch.agent.graph.dto.WorkflowDtos.SubmitRequest;
+import com.nxch.agent.graph.dto.WorkflowDtos.WorkflowView;
 import com.nxch.agent.graph.workflow.ApprovalDecision;
 import com.nxch.agent.graph.workflow.ApprovalWorkflowService;
-import com.nxch.agent.graph.workflow.WorkflowView;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -60,7 +62,7 @@ public class RequirementWorkflowController {
         ApprovalWorkflowService.SubmitCommand command = new ApprovalWorkflowService.SubmitCommand(
                 request.workflowId(), request.title(), request.description(),
                 request.priority(), traceId, userId, request.reviewer());
-        ApprovalWorkflowService.ReviewTarget target = request.reviewTarget();
+        ApprovalWorkflowService.ReviewTarget target = reviewTarget(request);
         if (target == null) {
             request.requireNewRequirementFields();
         }
@@ -111,84 +113,23 @@ public class RequirementWorkflowController {
         return decide(workflowId, request, traceId, null);
     }
 
-    /**
-     * 提交需求入参。
-     *
-     * <p>{@code mode=existing} 走既有需求评审：必须以 {@code requirementId} 或 {@code reqCode} 指向已入库需求，
-     * 标题、描述与审批人可空；未声明 {@code mode} 时保持新建语义，标题、描述与审批人均必填。{@code reviewer}
-     * 为需求平台审批人，新建时登记进流程快照，作为后续决策的身份校验依据。</p>
-     */
-    public record SubmitRequest(
-            String workflowId,
-            String title,
-            String description,
-            String priority,
-            String mode,
-            String requirementId,
-            String reqCode,
-            String reviewer,
-            Integer version) {
 
-        /** 兼容既有新建模式的四参调用。 */
-        public SubmitRequest(String workflowId, String title, String description, String priority) {
-            this(workflowId, title, description, priority, null, null, null, null, null);
+    /** 既有需求评审的定位目标；新建模式返回 null（自 dto 迁回，避免 dto 依赖服务类）。 */
+    private static ApprovalWorkflowService.ReviewTarget reviewTarget(SubmitRequest request) {
+        if (!request.existingReview()) {
+            return null;
         }
-
-        /** 兼容不携带审批人的评审模式七参调用。 */
-        public SubmitRequest(String workflowId, String title, String description, String priority,
-                             String mode, String requirementId, String reqCode) {
-            this(workflowId, title, description, priority, mode, requirementId, reqCode, null, null);
+        if (isBlank(request.requirementId()) && isBlank(request.reqCode())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "既有需求评审需要提供 requirementId 或 reqCode");
         }
-
-        /** 兼容不携带版本的八参调用。 */
-        public SubmitRequest(String workflowId, String title, String description, String priority,
-                             String mode, String requirementId, String reqCode, String reviewer) {
-            this(workflowId, title, description, priority, mode, requirementId, reqCode, reviewer, null);
-        }
-
-        /** 显式 {@code mode=existing} 才切换语义，避免老报文（无 mode）被误判为评审。 */
-        public boolean existingReview() {
-            return "existing".equalsIgnoreCase(mode == null ? "" : mode.trim());
-        }
-
-        /** 既有需求评审的定位目标；非评审模式返回 {@code null}。 */
-        public ApprovalWorkflowService.ReviewTarget reviewTarget() {
-            if (!existingReview()) {
-                return null;
-            }
-            if (isBlank(requirementId) && isBlank(reqCode)) {
-                throw badRequest("既有需求评审需要提供 requirementId 或 reqCode");
-            }
-            return new ApprovalWorkflowService.ReviewTarget(
-                    isBlank(requirementId) ? null : requirementId.trim(),
-                    isBlank(reqCode) ? null : reqCode.trim(),
-                    version);
-        }
-
-        /** 新建模式必填校验：保持原有 400 口径；新建必须显式指定审批人（design D4）。 */
-        public void requireNewRequirementFields() {
-            if (isBlank(title)) {
-                throw badRequest("需求标题不能为空");
-            }
-            if (isBlank(description)) {
-                throw badRequest("需求描述不能为空");
-            }
-            if (isBlank(reviewer)) {
-                throw badRequest("新建需求必须指定审批人");
-            }
-        }
-
-        private static boolean isBlank(String value) {
-            return value == null || value.isBlank();
-        }
-
-        private static ResponseStatusException badRequest(String message) {
-            return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
-        }
+        return new ApprovalWorkflowService.ReviewTarget(
+                isBlank(request.requirementId()) ? null : request.requirementId().trim(),
+                isBlank(request.reqCode()) ? null : request.reqCode().trim(),
+                request.version());
     }
 
-    /** 审批决策入参。 */
-    public record DecisionRequest(String decision, String opinion) {
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 
     /** 便于前端与冒烟脚本使用的最小错误响应。 */

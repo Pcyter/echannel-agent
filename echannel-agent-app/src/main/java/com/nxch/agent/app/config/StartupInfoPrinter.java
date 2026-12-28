@@ -1,10 +1,7 @@
 package com.nxch.agent.app.config;
 
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.boot.web.server.context.WebServerApplicationContext;
-import org.springframework.context.event.EventListener;
-import org.springframework.stereotype.Component;
+
 
 /**
  * 启动完成信息：项目图标、项目名称、实际绑定端口。

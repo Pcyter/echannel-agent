@@ -4,7 +4,7 @@ server:
 spring:
   application:
     name: echannel-agent-rdmp
-  # 共享配置（echannel-agent-config）：日志格式 + 数据库参数已抽到 config 模块
+  # 共享配置（echannel-agent-common）：日志格式 + 数据库参数已抽到 common 模块（echannel-agent-common）
   config:
     import:
       - classpath:config/logging.yml

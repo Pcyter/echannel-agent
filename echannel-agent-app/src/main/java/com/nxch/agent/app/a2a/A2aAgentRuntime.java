@@ -3,7 +3,7 @@ package com.nxch.agent.app.a2a;
 import com.nxch.agent.core.a2a.A2aClient;
 import com.nxch.agent.core.a2a.A2aProtocol.A2aTask;
 import com.nxch.agent.core.a2a.A2aProtocol.JsonRpcResponse;
-import com.nxch.agent.core.guard.TraceContext;
+import com.nxch.agent.common.trace.TraceContext;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
 import com.nxch.agent.core.runtime.AgentRuntime;

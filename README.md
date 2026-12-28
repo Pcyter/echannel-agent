@@ -25,17 +25,16 @@
 
 | 模块 | 职责 | 依赖 |
 | --- | --- | --- |
-| `echannel-agent-core` | 工具契约、运行时端口、数据分级/脱敏/守门、会话、审批 | 无业务依赖 |
-| `echannel-agent-model` | 模型适配：Mock / DashScope / Ollama / agnes / newland（后两者为 Anthropic Messages 协议），统一走出网守门 | core |
-| `echannel-agent-tools` | AgentTool 实现，全部只读起步 | core |
-| `echannel-agent-app` | 启动模块：HTTP 接入、配置装配、A2A 调用适配（:8081）；`agent.runtime.mode=embedded\|a2a` 切换运行时归属 | core + model + tools + runtime |
-| `echannel-agent-runtime` | 独立 AgentScope 问答服务（:8082）：多轮思考、工具执行、会话/历史存储、守门、A2A 1.0 与 AG-UI 事件流；可执行包为 `echannel-agent-runtime-exec.jar` | core + model + tools |
-| `echannel-agent-graph` | 需求审批工作流服务（:8085）：四节点 `StateGraph`、HITL 中断恢复、文件检查点、A2A 1.0 服务端 | core + graph-core |
-| `echannel-agent-rdmp` | 需求平台管理（RDMP）：需求/评论/历史/统计/字典与受控 MCP 工具面，自有 MySQL（:8084）；项目管理能力已下线（`t_req_project` 为历史遗留表） | 独立（编译不依赖 app/core） |
-| `echannel-agent-gateway` | 后端网关：统一出口、yml 路由、前缀剥离、Agent/Graph/Runtime 路由限流（:8080） | 独立 |
+| `echannel-agent-common` | 公共底座：配置资源（`application-*.yml`、`config/*.yml`、logback）、日志脱敏、统一信封与分页、唯一 `TraceContext` | 无（本项目内零依赖） |
+| `echannel-agent-core` | 契约与能力实现：工具契约与注册表、运行时端口、数据分级/脱敏/守门、会话、审批；模型适配（`core.model`，Mock / DashScope / Ollama / agnes / newland 统一走出网守门）与内置只读工具（`core.tool.impl`）已并入本模块 | common |
+| `echannel-agent-app` | 启动模块：HTTP 接入、交互 DTO（`app.dto`）、配置装配、A2A 调用适配（:8081）；`agent.runtime.mode=embedded\|a2a` 切换运行时归属 | common + core + runtime |
+| `echannel-agent-runtime` | 独立 AgentScope 问答服务（:8082）：多轮思考、工具执行、会话/历史存储、守门、A2A 1.0 与 AG-UI 事件流；可执行包为 `echannel-agent-runtime-exec.jar` | common + core |
+| `echannel-agent-graph` | 需求审批工作流服务（:8085）：四节点 `StateGraph`、HITL 中断恢复、文件检查点、A2A 1.0 服务端；交互类型在 `graph.dto` | common + core + graph-core |
+| `echannel-agent-rdmp` | 需求平台管理（RDMP）：需求/评论/历史/统计/字典与受控 MCP 工具面，自有 MySQL（:8084）；交互类型在 `rdmp.dto`，实体转视图在 `service.ViewMapper`；项目管理能力已下线（`t_req_project` 为历史遗留表） | common（不依赖 core/app） |
+| `echannel-agent-gateway` | 后端网关：统一出口、yml 路由、前缀剥离、Agent/Graph/Runtime 路由限流（:8080） | common |
 | `echannel-agent-web` | 前端控制台（Vue 3 + Vite + TS，:5173），默认 SSE `/chat/stream`，`VITE_AGUI_ENABLED=true` 切 AG-UI；需求的写入口由 `VITE_WORKFLOW_WRITE_PATH=on` 切到 Graph 工作流 | 独立构建 |
 
-依赖方向：`app -> runtime -> {model, tools} -> core`，`graph -> core`，`app -> graph 走 A2A`。core 不依赖任何上层；rdmp 与 gateway 不反向依赖。
+依赖方向：`common -> core -> 服务`；`app`/`graph`/`runtime` 依赖 `{common, core}`，`gateway`/`rdmp` 只依赖 `common`；`app -> graph` 走 A2A。禁反向与循环依赖，也不为减少模块数让 `gateway`/`rdmp` 依赖 `core`。
 
 ## 内网演示（推荐入口）
 

@@ -11,7 +11,7 @@ import com.nxch.agent.rdmp.mapper.SysDictItemMapper;
 import com.nxch.agent.rdmp.service.BizException;
 import com.nxch.agent.rdmp.service.CodeSeqGenerator;
 import com.nxch.agent.rdmp.service.RequirementService;
-import com.nxch.agent.rdmp.trace.TraceContext;
+import com.nxch.agent.common.trace.TraceContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,7 +48,7 @@ class RequirementLogTest {
 
     @BeforeEach
     void attach() {
-        TraceContext.set("t-log", "reviewer-a");
+        TraceContext.set("t-log", null, "reviewer-a");
         appender.start();
         serviceLogger.addAppender(appender);
     }
@@ -90,7 +90,7 @@ class RequirementLogTest {
     @Test
     void 非审批人拒绝留下WARN() {
         when(requirementMapper.selectOneById(1L)).thenReturn(reviewing());
-        TraceContext.set("t-log", "someone-else");
+        TraceContext.set("t-log", null, "someone-else");
 
         assertThatThrownBy(() -> service.transition(1L, "approve", null, 3))
                 .isInstanceOf(BizException.class)

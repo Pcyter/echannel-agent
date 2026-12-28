@@ -1,8 +1,8 @@
 package com.nxch.agent.runtime.dialogue;
 
-import com.nxch.agent.model.ModelMessage;
-import com.nxch.agent.model.ModelOptions;
-import com.nxch.agent.model.ModelResponse;
+import com.nxch.agent.core.model.ModelMessage;
+import com.nxch.agent.core.model.ModelOptions;
+import com.nxch.agent.core.model.ModelResponse;
 import io.agentscope.core.message.ContentBlock;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
