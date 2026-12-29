@@ -4,16 +4,17 @@ import AssistantDock from './components/AssistantDock.vue'
 import RequirementsView from './views/RequirementsView.vue'
 import DictsView from './views/DictsView.vue'
 import GraphWorkflowView from './views/GraphWorkflowView.vue'
+import StatusView from './views/StatusView.vue'
 
 /**
  * 控制台外壳（ADR 后续调整，替代 ADR-20261213-12 的顶栏多视图）：
- * - 顶栏约束修订为「品牌 + 至多两个文字按钮」：需求/字典/流程视图之间切换，
- *   任一时刻只显示另外两个入口，避免顶栏变成菜单
+ * - 顶栏约束再次修订为「品牌 + 至多三个文字按钮」：需求/字典/流程/运维台之间切换，
+ *   任一时刻只显示另外三个入口，避免顶栏变成菜单
  * - 对话不再是视图，收进右下浮动按钮 + 右侧抽屉（AssistantDock）
- * - 运行状态、工具清单界面下线，相关接口保留
+ * - 运行摘要与工具清单集中在「运维台」只读视图，接 `/api/v1/admin` 的 summary 与 tools
  * - 流程视图支持 ?view=graph&workflowId=xxx 深链直达
  */
-type ViewName = 'requirements' | 'dicts' | 'graph'
+type ViewName = 'requirements' | 'dicts' | 'graph' | 'status'
 
 const activeView = ref<ViewName>('requirements')
 
@@ -23,8 +24,13 @@ function switchTo(view: ViewName): void {
 
 onMounted(() => {
   const params = new URLSearchParams(window.location.search)
-  if (params.get('view') === 'graph') {
+  const view = params.get('view')
+  if (view === 'graph') {
     activeView.value = 'graph'
+  } else if (view === 'status') {
+    activeView.value = 'status'
+  } else if (view === 'dicts') {
+    activeView.value = 'dicts'
   }
 })
 </script>
@@ -60,13 +66,17 @@ onMounted(() => {
         <button v-if="activeView !== 'graph'" type="button" class="topbar__link" @click="switchTo('graph')">
           流程视图
         </button>
+        <button v-if="activeView !== 'status'" type="button" class="topbar__link" @click="switchTo('status')">
+          运维台
+        </button>
       </div>
     </header>
 
     <main class="main">
       <RequirementsView v-if="activeView === 'requirements'" />
       <DictsView v-else-if="activeView === 'dicts'" />
-      <GraphWorkflowView v-else />
+      <GraphWorkflowView v-else-if="activeView === 'graph'" />
+      <StatusView v-else />
     </main>
 
     <AssistantDock />

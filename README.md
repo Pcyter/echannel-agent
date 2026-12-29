@@ -74,7 +74,7 @@ bash scripts/demo-up.sh down
 
 | 入口 | 地址 |
 | --- | --- |
-| 前端控制台 | http://localhost:5173 （对话 / 状态 / 需求 / 字典） |
+| 前端控制台 | http://localhost:5173 （需求 / 字典 / 流程 / 运维台；对话在右下浮动抽屉） |
 | 网关健康 | http://localhost:8080/actuator/health |
 | Agent 接入健康 | http://localhost:8081/actuator/health |
 | 问答运行时健康 / AgentCard | http://localhost:8082/actuator/health · http://localhost:8082/.well-known/agent-card.json |
