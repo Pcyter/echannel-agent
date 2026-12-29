@@ -151,7 +151,7 @@
 #### Scenario: 例外需留痕
 
 - **WHEN** 构造参数是 `@Value` 标量，或构造器含归一化、HTTP 客户端构建、工具注册等副作用
-- **THEN** 允许保留手写构造器，但 MUST 在类注释或变更的例外清单里写明原因，且不得残留可被生成的纯赋值块。本项目既有例外：`ApprovalService`、`A2aTaskStore` 的 `@Value` 标量入口，`A2aTaskStore` 的建目录副作用
+- **THEN** 允许保留手写构造器，但 MUST 在类注释或变更的例外清单里写明原因，且不得残留可被生成的纯赋值块。本项目既有例外：`A2aTaskStore` 的 `@Value` 标量入口，`A2aTaskStore` 的建目录副作用
 
 #### Scenario: 参数顺序错位
 

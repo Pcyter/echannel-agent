@@ -57,23 +57,7 @@ $block | ConvertTo-Json -Depth 6
 if (-not $block.data.degraded) { throw "L2 payload was not blocked" }
 Write-Host "degrade reason: $($block.data.degradeReason)"
 
-Section "6. approval round trip"
-$approval = Post-Json "/api/v1/admin/approvals" @{
-    taskId = "smoke-task"
-    action = "restart connection pool"
-    risk   = "MEDIUM"
-}
-$id = $approval.data.id
-Write-Host "approval created: $id"
-$decided = Post-Json "/api/v1/admin/approvals/$id/decide" @{
-    state     = "APPROVED"
-    decidedBy = "smoke"
-    comment   = "auto verify"
-}
-$decided | ConvertTo-Json -Depth 5
-if ($decided.data.state -ne "APPROVED") { throw "approval not approved" }
-
-Section "7. task package entry retired (expect 404)"
+Section "6. task package entry retired (expect 404)"
 $payload = @{
     packageId = "smoke-pkg"
     goal      = "diagnose login failure root cause"

@@ -1,7 +1,6 @@
 import { http, httpStream, newTraceId } from './http'
 import type { StreamHandle } from './http'
 import type {
-  ApprovalView,
   ChatResponse,
   ChatStreamEvent,
   ConversationDetail,
@@ -102,16 +101,5 @@ export const api = {
 
   tools(): Promise<ToolInfo[]> {
     return request<ToolInfo[]>('/admin/tools')
-  },
-
-  approvals(): Promise<ApprovalView[]> {
-    return request<ApprovalView[]>('/admin/approvals')
-  },
-
-  decide(id: string, state: 'APPROVED' | 'REJECTED'): Promise<ApprovalView> {
-    return request<ApprovalView>(`/admin/approvals/${id}/decide`, {
-      method: 'POST',
-      body: { state, decidedBy: 'web-console', comment: '控制台操作' }
-    })
   }
 }

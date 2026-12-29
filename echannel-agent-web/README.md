@@ -45,4 +45,4 @@ http://localhost:5173/?view=graph&workflowId=<流程实例标识>
 
 - 请求头自动带 `X-Trace-Id` 与 `X-User-Id`，便于与后端审计对齐。
 - JSON 统一按 UTF-8 解码。
-- 待审批操作调用 `/api/v1/admin/approvals/{id}/decide`。
+- 需求的新建与既有评审经 Graph 工作流中断确认后写入，对应接口为 `/api/graph/api/v1/workflows/requirements`。

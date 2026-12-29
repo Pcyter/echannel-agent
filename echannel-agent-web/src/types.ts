@@ -119,20 +119,5 @@ export interface HealthSummary {
   modelProvider: string
   sessionStore: string
   toolCount: number
-  pendingApprovals: number
   guardDefaultClass: string
-}
-
-export interface ApprovalView {
-  id: string
-  taskId: string
-  action: string
-  risk: string
-  state: string
-  requester: string
-  createdAt: string
-  expireAt: string
-  decidedAt: string | null
-  decidedBy: string | null
-  comment: string | null
 }

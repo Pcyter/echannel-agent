@@ -26,7 +26,7 @@
 | 模块 | 职责 | 依赖 |
 | --- | --- | --- |
 | `echannel-agent-common` | 公共底座：配置资源（`application-*.yml`、`config/*.yml`、logback）、日志脱敏、统一信封与分页、唯一 `TraceContext` | 无（本项目内零依赖） |
-| `echannel-agent-core` | 契约与能力实现：工具契约与注册表、运行时端口、数据分级/脱敏/守门、会话、审批；模型适配（`core.model`，Mock / DashScope / Ollama / agnes / newland 统一走出网守门）与内置只读工具（`core.tool.impl`）已并入本模块 | common |
+| `echannel-agent-core` | 契约与能力实现：工具契约与注册表、运行时端口、数据分级/脱敏/守门、会话；模型适配（`core.model`，Mock / DashScope / Ollama / agnes / newland 统一走出网守门）与内置只读工具（`core.tool.impl`）已并入本模块 | common |
 | `echannel-agent-app` | 启动模块：HTTP 接入、交互 DTO（`app.dto`）、配置装配、A2A 调用适配（:8081）；`agent.runtime.mode=embedded\|a2a` 切换运行时归属 | common + core + runtime |
 | `echannel-agent-runtime` | 独立 AgentScope 问答服务（:8082）：多轮思考、工具执行、会话/历史存储、守门、A2A 1.0 与 AG-UI 事件流；可执行包为 `echannel-agent-runtime-exec.jar` | common + core |
 | `echannel-agent-graph` | 需求审批工作流服务（:8085）：四节点 `StateGraph`、HITL 中断恢复、文件检查点、A2A 1.0 服务端；交互类型在 `graph.dto` | common + core + graph-core |
@@ -83,7 +83,7 @@ bash scripts/demo-up.sh down
 
 网关路由：`/api/agent/** → 8081`、`/api/runtime/** → 8082`、`/api/graph/** → 8085`、`/api/rdmp/** → 8084`，统一 `StripPrefix=2`；三个 Agent 前缀均计入令牌桶限流。
 
-建议演示路径：对话（Mock 回答 + 脱敏/L2 拦截）→ 状态（运行摘要/工具/审批）→ 需求（新建 → 提交评审 → 审批通过 → 启动开发 → 验收 → 关闭）→ 字典（改文案不发版）。
+建议演示路径：对话（Mock 回答 + 脱敏/L2 拦截）→ 状态（运行摘要/工具）→ 需求（新建 → 提交评审 → 审批通过 → 启动开发 → 验收 → 关闭）→ 字典（改文案不发版）。
 
 审批通过只在需求平台内完成状态流转（REVIEWING→SCHEDULED），不向其他服务发起任何调用。
 
@@ -190,7 +190,6 @@ npm run dev
 | `agent.conversation.max-sessions` | `50` | 每用户最多保留的会话数，超出淘汰最久未活跃的 |
 | `agent.conversation.max-turns` | `50` | 每会话最多保留的轮次数 |
 | `agent.conversation.snippet-length` | `60` | 历史列表末条摘要的字符数 |
-| `agent.approval.timeout-minutes` | `10` | 审批超时，超时默认拒绝 |
 
 生产 profile：`--spring.profiles.active=prod`，切换到 DashScope + Redis。各模型通道的完整启动命令见上文[「启动 → 后端各模型通道」](#后端各模型通道)。
 
@@ -202,9 +201,6 @@ npm run dev
 | POST | `/api/v1/chat/stream` | 流式对话（SSE），实时推送「思考过程」与最终结果 |
 | GET | `/api/v1/admin/health/summary` | 运行摘要 |
 | GET | `/api/v1/admin/tools` | 工具清单与权限 |
-| GET | `/api/v1/admin/approvals` | 待审批列表 |
-| POST | `/api/v1/admin/approvals` | 提交审批 |
-| POST | `/api/v1/admin/approvals/{id}/decide` | 审批决策 |
 | GET | `/actuator/health` | 健康检查 |
 
 请求头可选：`X-Trace-Id`、`X-Task-Id`、`X-User-Id`。缺省时自动生成。显式传入 `X-Task-Id` 时，以 `(X-User-Id, sessionId, X-Task-Id)` 复用已完成轮次的结果，避免重试或流式中断造成重复写入。
@@ -381,7 +377,6 @@ npm run build
 | L2 拦截 | `DefaultDataClassifier` + `DefaultGatekeeper` |
 | 脱敏 | `DefaultMasker`（手机号/证件/银行卡/JWT/AK/内网 IP/邮箱） |
 | 审计 | `AuditLogger`，只记哈希与元数据，不记原文 |
-| 审批 | `ApprovalService`，`pending -> approved/rejected/expired` |
 | 链路追踪 | `TraceIdFilter` + `TraceContext` |
 
 ## 与 v2.0 方案的差异

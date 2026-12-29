@@ -37,18 +37,7 @@ block=$(curl -sf -X POST "$BASE/api/v1/chat" \
 echo "$block"
 echo "$block" | grep -q '"degraded":true' || { echo "L2 payload was not blocked"; exit 1; }
 
-section "6. approval round trip"
-approval=$(curl -sf -X POST "$BASE/api/v1/admin/approvals" \
-  -H 'Content-Type: application/json' \
-  -d '{"taskId":"smoke-task","action":"restart connection pool","risk":"MEDIUM"}')
-id=$(echo "$approval" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
-echo "approval created: $id"
-curl -sf -X POST "$BASE/api/v1/admin/approvals/$id/decide" \
-  -H 'Content-Type: application/json' \
-  -d '{"state":"APPROVED","decidedBy":"smoke","comment":"auto verify"}'
-echo
-
-section "7. task package entry retired (expect 404)"
+section "6. task package entry retired (expect 404)"
 body_file=$(mktemp)
 code=$(curl -s -o "$body_file" -w "%{http_code}" -X POST "$BASE/api/v1/tasks/run" \
   -H 'Content-Type: application/json' \

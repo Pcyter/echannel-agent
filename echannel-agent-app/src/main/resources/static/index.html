@@ -247,17 +247,6 @@
 
     .list p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
 
-    .approve, .reject {
-      border: none;
-      border-radius: 6px;
-      padding: 4px 12px;
-      font-size: 12px;
-      color: #fff;
-    }
-
-    .approve { background: var(--ok); }
-    .reject { background: var(--danger); }
-
     .errorbox {
       margin: 0 0 8px;
       padding: 8px 10px;
@@ -329,12 +318,6 @@
       <section class="card block">
         <h2 style="margin: 0 0 8px; font-size: 14px;">工具清单</h2>
         <ul class="list" id="tools"></ul>
-      </section>
-
-      <section class="card block">
-        <h2 style="margin: 0 0 8px; font-size: 14px;">待审批</h2>
-        <p class="muted" id="approvalsEmpty">暂无待审批事项</p>
-        <ul class="list" id="approvals"></ul>
       </section>
     </aside>
   </main>
@@ -493,8 +476,7 @@
         ['模型通道', s.modelProvider],
         ['会话存储', s.sessionStore],
         ['工具数', s.toolCount],
-        ['默认分级', s.guardDefaultClass],
-        ['待审批', s.pendingApprovals]
+        ['默认分级', s.guardDefaultClass]
       ];
       rows.forEach(function (pair) {
         const div = document.createElement('div');
@@ -535,66 +517,6 @@
       });
     }
 
-    function renderApprovals(items) {
-      const el = document.getElementById('approvals');
-      const empty = document.getElementById('approvalsEmpty');
-      el.innerHTML = '';
-      empty.hidden = items.length > 0;
-
-      items.forEach(function (item) {
-        const li = document.createElement('li');
-        const row = document.createElement('div');
-        row.className = 'list__row';
-
-        const title = document.createElement('strong');
-        title.textContent = item.action;
-        const risk = document.createElement('span');
-        risk.className = 'tag warn';
-        risk.textContent = item.risk;
-        row.appendChild(title);
-        row.appendChild(risk);
-
-        const meta = document.createElement('p');
-        meta.textContent = 'task ' + item.taskId + ' · ' + item.requester;
-
-        const actions = document.createElement('div');
-        actions.className = 'list__row';
-        actions.style.marginTop = '6px';
-
-        const ok = document.createElement('button');
-        ok.className = 'approve';
-        ok.type = 'button';
-        ok.textContent = '通过';
-        ok.addEventListener('click', function () { decide(item.id, 'APPROVED'); });
-
-        const no = document.createElement('button');
-        no.className = 'reject';
-        no.type = 'button';
-        no.textContent = '拒绝';
-        no.addEventListener('click', function () { decide(item.id, 'REJECTED'); });
-
-        actions.appendChild(ok);
-        actions.appendChild(no);
-
-        li.appendChild(row);
-        li.appendChild(meta);
-        li.appendChild(actions);
-        el.appendChild(li);
-      });
-    }
-
-    async function decide(id, state) {
-      try {
-        await request('/admin/approvals/' + id + '/decide', {
-          method: 'POST',
-          body: JSON.stringify({ state: state, decidedBy: 'web-console', comment: '控制台操作' })
-        });
-        await refresh();
-      } catch (e) {
-        showStatusError(e.message);
-      }
-    }
-
     function showStatusError(message) {
       const box = document.getElementById('statusError');
       box.textContent = message;
@@ -608,12 +530,10 @@
       try {
         const results = await Promise.all([
           request('/admin/health/summary'),
-          request('/admin/tools'),
-          request('/admin/approvals')
+          request('/admin/tools')
         ]);
         renderSummary(results[0]);
         renderTools(results[1]);
-        renderApprovals(results[2]);
       } catch (e) {
         showStatusError(e.message);
       } finally {

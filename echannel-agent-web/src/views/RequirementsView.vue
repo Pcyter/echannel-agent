@@ -31,7 +31,6 @@ import {
 } from '../api/graphWorkflow'
 import RequirementDrawer from './RequirementDrawer.vue'
 import WorkflowApprovalCard from '../components/WorkflowApprovalCard.vue'
-import ApprovalsPanel from '../components/ApprovalsPanel.vue'
 
 // ---------- 统计卡片（8 状态，全局口径） ----------
 
@@ -344,7 +343,6 @@ onMounted(() => {
         <span class="muted rdmp-view__user">当前用户</span>
         <el-input v-model="userEdit" size="small" class="rdmp-view__user-input" placeholder="anonymous" />
         <el-button size="small" @click="applyUser">切换</el-button>
-        <ApprovalsPanel />
         <el-button type="primary" @click="openCreate">新建需求</el-button>
       </div>
     </div>
