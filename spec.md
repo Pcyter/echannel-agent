@@ -23,6 +23,7 @@
 | V2.0 | 2026-12-23 | ① 新增 §7「多轮思考与问答需求」：现状痛点分析、基于 AgentScope 的多轮思考（思考-行动-观察/澄清追问/分步推理/会话记忆）交互流程、状态机、接口与数据契约、AgentScope 实现约束、FR-QA 需求清单与可验证验收标准；② 新增 §8「友好度优化要求」：禁用内部术语、友好文案映射、引导与澄清、步骤与结论结构化、异常/降级/脱敏提示、前端展示与 AC 验收；③ 新增 §2.2 平台定位与边界、§14 与既有文档对应关系、附录 A 平台定位校准记录；④ 删除原 §6.5 协作治理（FR-CO-01~05）及原 §2.3/§4.1/§8.1 等与「电子渠道 Agent 能力底座（内网演示）」定位不符的 AI 协作治理、P3 协作框架、任务卡/门禁/OpenSpec 流程类描述；⑤ 按当前代码事实校正视图与工具现状：网关只读视图与项目管理能力先后下线（前端四视图、注册工具 5 个、对话 3 工具），Agent 限流与前端超时已实现、对话记忆/有界循环已提交（commit `0559e82`），`remove-project-management` 已实施完成（工作区待提交，详见 §10.3），并统一 newland 端点为 ``。 |
 | V2.1 | 2026-12-23 | 按 `openspec/changes/model-truncation-empty-reply` 同步模型通道输出完整性口径：§5.2/§5.3 补 `agent.model.max-tokens`（newland 4096）、`retry-max-tokens`（8192）、`retry-budget-ms`（90000）、`agent.dialogue.timeout-seconds`（180，收敛 [30,600]）；§8.1 文案映射补「回答被截断」与改写后的兜底句（废弃「请稍后重试或换个说法」）；§10 成本与限制补截断重试与整轮超时；Q-07 标注部分解决（对话整轮超时已统一，其余通道待统一） |
 | V2.2 | 2026-12-23 | 按 `openspec/changes/remove-p3-task-package` 下线多 Agent 任务包与审批回调：① §3 能力清单删除「任务包可回放/可判分」与「需求→任务」链路；② §6.1 删除 FR-AG-08（任务包执行与判分）、FR-RD-06（审批回调），FR-RD-08 历史动作去 `CALLBACK`；③ §5.1 删除 `AGENT_APP_BASE_URL`；④ §4 演示主线、架构图、模块表与 §10 现状对照/验证基线同步为「任务执行入口 404」；⑤ §11 风险与后续计划移除回调/任务包条目；⑥ §14 与附录 A 标注 `docs/P3-协作框架执行方案.md` 已删除 |
+| V3.0 | 2026-12-29 | 按当前代码事实校正视图与工具口径（关联归档变更 `remove-legacy-inmemory-approval`、`add-ops-console-view`）：① 视图由「对话/状态/需求/字典」更正为「需求/字典/流程/运维台」，对话改为右下浮动抽屉，默认视图为需求管理，顶栏任一时刻只显示另外三个入口（品牌 + 至多三个文字按钮）；② §5.1 演示路径第 5 步由「状态与审批」改为「运维台核对」，并注明内存态「待审批」链路已下线；③ 注册工具 5 → 6（新增 `rdmp_requirement_reject`，只读 3 / 写操作 3），对话式 RDMP 工具 3 → 4；④ FR-WEB-04 由 `StatusPanel` 状态视图改为 `StatusView` 运维台，数据取 `/api/v1/admin/health/summary` 与 `/api/v1/admin/tools`，失败时如实提示不造数；⑤ §3.2/§4.1/§5.1/§9/§10.1 同步上述事实；附录 A 与 §10.3 的历史校准记录保持原文（记录当时结论，不回改） |
 
 ---
 
@@ -103,10 +104,10 @@
    - 守门与降级：输入含手机号/`secret_key=...` 的内容，验证脱敏（`138****5678`）与 L2 拦截（`degraded=true` + 友好提示，不泄露原文）。
 3. **需求主链**：新建需求（`REQ-YYYYMMDD-XXXX`，DRAFT）→ 提交评审（REVIEWING）→ 切换为 `reviewer` 审批通过（SCHEDULED，仅本地流转）→ 启动开发 → 验收通过（写 `acceptDate`）→ 关闭（CLOSED/归档）。查看字段编辑 diff、评论、历史时间线、统计卡片。
 4. **字典**：查看字典类型 → 修改 label/color（历史语义不变）→ 删除被引用项被拒（1009）→ 启停。
-5. **状态与审批**：状态视图查看运行摘要、工具清单、待审批并操作审批；确认工具清单权限标签正确。
-6. **可选增强**：对话式 RDMP 工具调用（必经大模型整理 JSON，当前 3 工具：需求 create/query/approve；只读默认放行，2 个 WRITE 工具需 `allowedTools` 显式授权；需配置真实模型通道）。
+5. **运维台核对**：运维台查看运行摘要与工具清单（6 个工具，只读/写操作标签各 3 个），确认页面与后端一致；需求审批在需求视图的详情抽屉内完成（内存态「待审批」链路已随 `remove-legacy-inmemory-approval` 下线）。
+6. **可选增强**：对话式 RDMP 工具调用（必经大模型整理 JSON，当前 4 工具：需求 create/query/approve/reject；另有 2 个只读演示工具 `read_config_snapshot` / `summarize_log`；只读默认放行，3 个 WRITE 工具需 `allowedTools` 显式授权；需配置真实模型通道）。
 
-> 说明：V1.0 的「网关只读视图」已随 `remove-gateway-view-agent-rate-limit` 变更移除（前端当前为对话/状态/需求/字典四视图，`echannel-agent-web/src/App.vue`），不再作为演示路径。
+> 说明：V1.0 的「网关只读视图」已随 `remove-gateway-view-agent-rate-limit` 变更移除（前端当前为需求/字典/流程/运维台四视图，对话改为右下浮动抽屉，`echannel-agent-web/src/App.vue`），不再作为演示路径。
 
 ### 3.3 关键用户故事（示例）
 
@@ -126,10 +127,10 @@
 ### 4.1 In Scope
 
 - 内网单机演示部署与启停脚本（`scripts/demo-up.ps1` / `scripts/demo-up.sh`、`scripts/mysql/*`）。
-- **Agent**：对话（守门/脱敏/L2 拦截/审计日志/会话）、**基于 AgentScope 的多轮思考与问答（本期新增，§7）**、友好度优化（§8）、运行摘要、工具清单、模型通道（mock / dashscope / ollama / agnes / newland；以 `local` 与 `newland` 演示为主）、对话式 RDMP 工具（当前 3 个：需求 create/query/approve，工具调用必经大模型整理 JSON，WRITE 默认拒绝、显式授权）。
+- **Agent**：对话（守门/脱敏/L2 拦截/审计日志/会话）、**基于 AgentScope 的多轮思考与问答（本期新增，§7）**、友好度优化（§8）、运行摘要、工具清单、模型通道（mock / dashscope / ollama / agnes / newland；以 `local` 与 `newland` 演示为主）、对话式 RDMP 工具（当前 4 个：需求 create/query/approve/reject，另有 2 个只读演示工具，工具调用必经大模型整理 JSON，WRITE 默认拒绝、显式授权）。
 - **RDMP**：需求编号、分页/详情、编辑 diff + 乐观锁、8 状态机流转、评论、历史、统计、字典、错误码、自有 MySQL；`t_req_project` 为历史遗留表（保留列与数据，无读写路径）。
 - **网关**：yml 路由与 StripPrefix、只读 `/api/v1/gateway/health` 健康聚合（`/routes` 与 `/health/{id}` 已下线）、服务端 30s 探活、Trace/User 头透传、`/api/agent/**` 令牌桶限流（已实现，`RateLimitFilter`）。
-- **前端控制台**：四视图（对话/状态/需求/字典；网关只读视图已移除）、统一请求出口（默认 60s 超时、chat 180s、429 提示）、Element Plus、无路由库/无 pinia。
+- **前端控制台**：四视图（需求/字典/流程/运维台，对话为右下浮动抽屉；网关只读视图已移除）、统一请求出口（默认 60s 超时、chat 180s、429 提示）、Element Plus、无路由库/无 pinia。
 - **验证基线**：`scripts/e2e-smoke.ps1`、`scripts/smoke-rdmp.sh`、`docs/rdmp-deliverables/1~14`、浏览器与 UAT 测试报告；V2.0 新增多轮问答验收用例（见 §8.6）。
 
 > 以下不属于产品需求，不在本期范围内：`.ai-collab` 协作治理框架、四角色/档位/门禁/任务四件套、OpenSpec 变更流程、可行性审核/执行方案/测试方案类工程文档本身（仅作参考资料索引，见 §14 与附录 A）。
@@ -167,7 +168,7 @@
 
 | 服务/进程 | 端口 | 说明 | 关键配置/入口 |
 |---|---|---|---|
-| 前端 `echannel-agent-web` | 5173 | Vue 3 + Vite + TS + Element Plus；顶栏四视图（对话/状态/需求/字典）；Vite proxy `/api` → 8080 | `echannel-agent-web/vite.config.ts`、`src/App.vue` |
+| 前端 `echannel-agent-web` | 5173 | Vue 3 + Vite + TS + Element Plus；顶栏四视图（需求/字典/流程/运维台，对话为右下浮动抽屉）；Vite proxy `/api` → 8080 | `echannel-agent-web/vite.config.ts`、`src/App.vue` |
 | 后端网关 `echannel-agent-gateway` | 8080 | yml 路由 + StripPrefix=2 + 服务端探活 + Trace/User 透传 + Agent 路由限流；`/api/v1/gateway/health` 聚合接口 | `echannel-agent-gateway/src/main/resources/application.yml` |
 | Agent 启动模块 `echannel-agent-app` | 8081 | 对话/多轮问答/管理/对话式需求；默认 profile `newland`；演示脚本默认 `local` | `echannel-agent-app/src/main/resources/application.yml` |
 | 需求平台 `echannel-agent-rdmp` | 8084 | 需求/流转/评论/历史/统计/字典；自有 MySQL，运行期不调用 app | `echannel-agent-rdmp/src/main/resources/application.yml` |
@@ -237,9 +238,9 @@
 | FR-AG-03 | 审计 | P0 | `Slf4jAuditLogger` 向 `AUDIT` logger 记录 ALLOW / REJECT / ERROR，只记哈希与元数据，不记原文 | 日志出现 `AUDIT` 记录；L2 拦截产生 REJECT；日志不含原始手机号/密钥 |
 | FR-AG-04 | 会话管理 | P0 | `memory` / `redis` 两种 `SessionStore`；默认内存、TTL 120 分钟、保留最近 20 条；对话消息追加并保存；Redis v2 编码兼容 v1；槽位存 `attributes` | `local` 下重启后会话丢失；同 `sessionId` 两轮请求成功；Redis v1 旧数据可读 |
 | FR-AG-05 | 运行摘要 / 连通性 / 健康 | P0 | `GET /api/v1/admin/health/summary`、`GET /api/v1/admin/model/ping`、`GET /actuator/health` | summary 含 `env/modelProvider/sessionStore/toolCount/guardDefaultClass`；ping 返回 `model` 与 `latencyMs`；health 为 UP |
-| FR-AG-06 | 工具清单与权限 | P0 | `GET /api/v1/admin/tools` 返回已注册工具（名称/权限/超时/结果上限/描述）；**当前 5 个**：`read_config_snapshot`、`summarize_log`（只读演示），`rdmp_requirement_query`（READ_ONLY），`rdmp_requirement_create`、`rdmp_requirement_approve`（WRITE）；`ToolRegistry` 默认拒绝未注册工具 | 工具清单返回 5 项且权限标签正确；`read_config_snapshot` / `summarize_log` 为只读演示实现；工具名 snake_case、重复注册启动失败 |
+| FR-AG-06 | 工具清单与权限 | P0 | `GET /api/v1/admin/tools` 返回已注册工具（名称/权限/超时/结果上限/描述）；**当前 6 个**：`read_config_snapshot`、`summarize_log`（只读演示），`rdmp_requirement_query`（READ_ONLY），`rdmp_requirement_create`、`rdmp_requirement_approve`、`rdmp_requirement_reject`（WRITE）；`ToolRegistry` 默认拒绝未注册工具 | 工具清单返回 6 项且权限标签正确（只读 3、写操作 3）；`read_config_snapshot` / `summarize_log` 为只读演示实现；工具名 snake_case、重复注册启动失败 |
 | FR-AG-09 | 模型通道与 profile | P0 | 支持 `mock/dashscope/ollama/agnes/newland`；默认 active `newland`，演示离线 `local`；密钥走环境变量；Raw 通道不暴露为 `@Primary`，出网统一经守门 | `local` 下 ping 为 mock 且冒烟通过；`newland` 下 ping 返回 `newland-coding`、经网关 `/api/agent/api/v1/chat` 两轮同会话成功、前端显示真实模型结构化输出；缺 token 时给出明确错误/降级 |
-| FR-AG-10 | 对话式 RDMP 工具调用 | P1 | `AgentScopeDialogueRuntime`（@Primary，基于 `ReActAgent`）所有工具意图必经模型输出的结构化 JSON（3 工具目录：需求 create/query/approve），工具统一由 `AuthorizingAgentTool` 授权，移除确定性路由旁路；`rdmp_requirement_query` 只读默认放行，2 个 WRITE 工具须在请求体 `allowedTools` 显式列出（默认拒绝）；强类型参数绑定、上游失败降级不伪造成功；`reporter/operator` 取 `X-User-Id`；`mock` 通道不产出 JSON 时降级 | 对话输入经模型输出 `{"tool":...,"arguments":{...}}` 后执行且 `evidence.source` 为对应工具；未带 `allowedTools` 的 2 个 WRITE 工具均被拒且不写入；带授权的请求可创建/审批需求（行为规格见 `openspec/specs/rdmp-dialogue-tool-calling/spec.md`） |
+| FR-AG-10 | 对话式 RDMP 工具调用 | P1 | `AgentScopeDialogueRuntime`（@Primary，基于 `ReActAgent`）所有工具意图必经模型输出的结构化 JSON（4 工具目录：需求 create/query/approve/reject），工具统一由 `AuthorizingAgentTool` 授权，移除确定性路由旁路；`rdmp_requirement_query` 只读默认放行，3 个 WRITE 工具须在请求体 `allowedTools` 显式列出（默认拒绝）；强类型参数绑定、上游失败降级不伪造成功；`reporter/operator` 取 `X-User-Id`；`mock` 通道不产出 JSON 时降级 | 对话输入经模型输出 `{"tool":...,"arguments":{...}}` 后执行且 `evidence.source` 为对应工具；未带 `allowedTools` 的 3 个 WRITE 工具均被拒且不写入；带授权的请求可创建/审批/驳回需求（行为规格见 `openspec/specs/rdmp-dialogue-tool-calling/spec.md`） |
 | FR-AG-11 | 对话记忆、字段推导与有界循环 | P1 | RDMP 对话运行时读取同会话最近 N 条消息（`agent.dialogue.history-rounds`，默认 10）与槽位快照，由 `ReActAgent` 循环收敛，`maxIters` 受 `maxRounds` 限制且不超过 16；工具实际入参回写槽位，业务字段缺失时只追问 `ToolFieldPolicy` 声明的必填项；回复展示已记下的信息与可读步骤摘要（不再出现「思考轮次」「终止原因」），`usage` 为各轮真实调用之和；Redis 会话升级 v2 编码并兼容 v1（行为规格见 `openspec/specs/agent-dialogue-memory-reasoning/spec.md`） | 同一会话先说「标题：登录失败重试」再说「就按刚才的标题创建」，第二轮直接产出创建调用且单轮规划完成；缺标题时澄清明确列出 `title`；未授权 WRITE 仍被拒；三轮复现场景集成测试通过 |
 
 > 已知边界（V2.2 现状）：`DefaultAgentRuntime` 为单轮占位（固定 SYSTEM_PROMPT、`Confidence` 固定 `MEDIUM`、未把历史会话消息传入模型，`DefaultAgentRuntime.java:17-69`）；旧 `RequirementDialogueRuntime` 的模板澄清与体验问题已由 `agentscope-qa-runtime` 换成 `ReActAgent` 运行时（见 §7.1）；所有工具调用仍必经模型（无确定性旁路）。**多轮思考问答的增量需求见 §7.7（FR-QA-01~12）。** 详见 §10.4。
@@ -277,10 +278,10 @@
 
 | 编号 | 需求 | 优先级 | 简述 | 验收要点 |
 |---|---|---|---|---|
-| FR-WEB-01 | 统一 shell 与视图切换 | P0 | Vue 3 + Vite + TS + Element Plus；顶栏**四视图**（对话/状态/需求/字典；网关只读视图已移除，`App.vue`）；无 vue-router、无 pinia；默认对话；固定「所有回答仅供参考，不构成操作依据」提示 | 四个视图可切换；`package.json` 无路由库/pinia 依赖；顶栏可见「仅供参考」 |
+| FR-WEB-01 | 统一 shell 与视图切换 | P0 | Vue 3 + Vite + TS + Element Plus；顶栏**四视图**（需求/字典/流程/运维台；网关只读视图已移除，对话改为右下浮动抽屉，`App.vue`）；无 vue-router、无 pinia；默认视图为需求管理；顶栏任一时刻只显示另外三个入口（品牌 + 至多三个文字按钮）；固定「所有回答仅供参考，不构成操作依据」提示 | 四个视图可切换且当前视图入口隐藏；`package.json` 无路由库/pinia 依赖；顶栏可见「仅供参考」 |
 | FR-WEB-02 | 统一请求出口与错误处理 | P0 | 所有 `/api/**` 固定经网关（Vite proxy → 8080；`VITE_GATEWAY_URL` 默认空=同源）；自动注入 `X-Trace-Id` / `X-User-Id`（http 默认 `anonymous`；Agent 控制台固定 `web-console`）；解包 `{code,message,data,traceId}`；失败抛 `ApiError`；网关不可达统一提示「网关请求失败」，无直连兜底 | 浏览器网络面板请求均指向 `/api/...`；网关停掉时页面显示网关不可达/请求失败提示；非 JSON 或非 0 code 显示错误提示 |
-| FR-WEB-03 | 对话视图 | P0 | `ChatPanel`：用户/助手气泡、发送中状态、Ctrl+Enter、新建会话；展示置信度、降级标识与原因、evidence（source/line/ts/snippet）、模型与 token；错误气泡；**V2.0 按 §7.5/§8.5 增加步骤展示、澄清交互与友好文案** | 对话可发送并渲染回复与元信息；L2 拦截显示降级与可读原因；`newland` 下显示真实模型输出；不出现内部术语（见 §8.6） |
-| FR-WEB-04 | 状态视图 | P0 | `StatusPanel`：运行状态（环境/模型通道/会话存储/工具数/默认分级）、工具清单及权限标签 | 状态页显示当前 profile/model/sessionStore；工具清单与注册工具一致（当前 5 项）且 WRITE/READ_ONLY 标签正确；刷新后与后端一致 |
+| FR-WEB-03 | 对话（右下浮动抽屉） | P0 | `ChatPanel`：以右下浮动按钮唤起右侧抽屉；用户/助手气泡、发送中状态、Ctrl+Enter、新建会话；展示置信度、降级标识与原因、evidence（source/line/ts/snippet）、模型与 token；错误气泡；**V2.0 按 §7.5/§8.5 增加步骤展示、澄清交互与友好文案** | 对话可发送并渲染回复与元信息；L2 拦截显示降级与可读原因；`newland` 下显示真实模型输出；不出现内部术语（见 §8.6） |
+| FR-WEB-04 | 运维台（运行摘要与工具清单） | P0 | `StatusView`：运行摘要（环境/模型通道/会话存储/工具数/默认分级）与工具清单及权限标签，数据来自 `GET /api/v1/admin/health/summary` 与 `GET /api/v1/admin/tools`；只读页面，含手动刷新与最近刷新时间，接口不可达时如实提示并清空数据（不展示占位值） | 运维台显示当前 profile/model/sessionStore；工具清单与注册工具一致（当前 6 项，只读 3 / 写操作 3）且标签正确；刷新后与后端一致；接口不可达时显示「不可达」提示且无编造数据 |
 | FR-WEB-05 | 需求视图与详情抽屉 | P0 | `RequirementsView` + `RequirementDrawer`：8 状态统计卡、过滤与分页、新建需求弹层（校验/置灰防重）、详情抽屉（字段编辑带 version、1005 自动刷新、流转按钮按状态机与 reviewer 显隐、评论正序、历史倒序时间线、字典翻译）；当前用户切换写入 `localStorage['rdmp.userId']` | 新建需求后列表与统计更新；提交评审/审批/启动开发/验收/关闭全链 UI 可操作；非审批人不见通过/驳回按钮，切换 reviewer 后可见；1005 提示并刷新；评论/历史同步 |
 | FR-WEB-07 | 字典视图 | P0 | `DictsView`：类型切换、项表格（code 只读）、新增/编辑弹层（label/sort/color/status/remark 带 version）、删除二次确认（1009 提示）、启停 | 字典类型可切换；改 label/color 后刷新列表；删除被引用项展示 1009 文案；code 编辑态只读 |
 | FR-WEB-08 | 网关只读视图（已移除） | P2 | 原 `GatewayView` 与顶栏「网关」入口已随 `remove-gateway-view-agent-rate-limit` 删除；保留 `fetchGatewayHealth` 供需要时读取健康聚合 | 前端无网关视图与路由表请求；`npm run typecheck && npm run build` 通过 |
@@ -545,7 +546,7 @@ RECEIVED
 **面向用户可见文本（`ChatResponse.text`、`degradeReason`、`clarification`、`steps[].title/detail`、前端对话气泡/提示/占位符/按钮）禁止出现内部术语**：
 
 `ToolNotAllowed`、`ToolCallInvalid`、`system-generated`、`rdmp_dialogue`、`allowedTools`、`X-User-Id`、`X-Trace-Id`、`rdmp_*` 工具内部命名（可转成中文动作名）、`agent.*` 配置键、Java 异常类名/堆栈、`JSON` 协议提示（如「模型未选择工具」）。  
-例外：状态视图/运行摘要与开发者调试面板可展示诊断信息，但须与用户对话区分并以「开发者信息」标注。
+例外：运维台/运行摘要与开发者调试面板可展示诊断信息，但须与用户对话区分并以「开发者信息」标注。
 
 **内部原因 → 用户文案映射（示例，验收按语义核对）**：
 
@@ -660,7 +661,7 @@ RECEIVED
 - **启停**：`scripts/demo-up.ps1`（Windows）/ `scripts/demo-up.sh`（Linux/macOS/Git Bash）；`-WithWeb` / `--web` 启动前端；日志写 `logs/demo-*.log`；端口占用检查；缺 jar 自动 `mvn -q -DskipTests package`。
 - **建库与重置**：`scripts/mysql/01_schema.sql`、`02_dict_init.sql`、`03_dict_item_version.sql`（03 幂等）；在途新增 `04_requirement_project_id_nullable.sql`（幂等）；测试数据重置方式为 DROP 后重跑。
 - **日志**：三服务统一 `config/logging.yml` 格式（含 `[traceId]`）；`config/logback-common.xml` 控制台 + 按天/大小滚动文件（保留 14 天 / 1GB）；`%mask` 日志脱敏（`echannel-agent-config`）。
-- **健康**：各服务 `/actuator/health`；网关 `/api/v1/gateway/health` 聚合；前端状态视图展示运行摘要与工具清单。
+- **健康**：各服务 `/actuator/health`；网关 `/api/v1/gateway/health` 聚合；前端运维台展示运行摘要与工具清单。
 - **可观测（多轮问答）**：每次对话有 `traceId`；`steps` 记录阶段摘要与耗时；`AUDIT` 日志记录允许/拒绝/错误（只哈希与元数据）；多轮模型用量累计到 `usage`。
 - **留痕**：需求历史（含历史遗留 `CALLBACK` 记录）可用于流转取证；字典项 `created_by/updated_by` 留痕；独立 AUDIT 通道未接入。
 - **构建**：`mvn -q test`、`mvn -q -DskipTests package`；前端 `npm run typecheck`、`npm run build`；无 CI。
@@ -680,8 +681,8 @@ JDK 21（虚拟线程启用）、Spring Boot 4.0.8、Spring Cloud 2025.1.3（Gat
 |---|---|---|
 | Agent 对话/守门/脱敏/L2 拦截/审计日志 | 已实现并验证 | `echannel-agent-app/src/main/java/com/nxch/agent/app/web/ChatController.java`、`echannel-agent-model/src/main/java/com/nxch/agent/model/GuardedModelGateway.java`、`echannel-agent-core/src/main/java/com/nxch/agent/core/guard/DefaultGatekeeper.java`、`DefaultMasker.java`、`DefaultDataClassifier.java`、`Slf4jAuditLogger.java`、`scripts/e2e-smoke.ps1` |
 | 模型五通道；默认 profile newland；演示 local | 已实现并验证（newland 对话已实测） | `echannel-agent-app/src/main/resources/application.yml`、`application-newland.yml`、`echannel-agent-model/src/main/java/com/nxch/agent/model/NewlandRawModelGateway.java`、`AgnesRawModelGateway.java`、`DashScopeRawModelGateway.java`、`OllamaRawModelGateway.java`、`MockRawModelGateway.java` |
-| 工具清单（5 个：2 演示只读 + 3 RDMP 对话工具，其中 1 READ_ONLY + 2 WRITE） | 已实现（单测覆盖 3 个对话工具授权/拒绝与 2 个演示只读工具） | `echannel-agent-core/src/main/java/com/nxch/agent/core/tool/ToolRegistry.java`、`echannel-agent-tools/.../ReadConfigSnapshotTool.java`、`SummarizeLogTool.java`、`echannel-agent-app/.../rdmp/RequirementQueryTool.java`、`RequirementCreateTool.java`、`RequirementApproveTool.java` |
-| 对话式 RDMP 工具调用（大模型整理 JSON，3 工具；WRITE 默认拒绝） | 已实现（单测覆盖 3 工具授权/拒绝）；UAT 8/8 为旧确定性路由基线（commit `1cbd41b`） | `echannel-agent-app/src/main/java/com/nxch/agent/app/rdmp/RequirementDialogueRuntime.java`、`LlmToolCallPlanner.java`、`RdmpClient.java`、`Requirement*Tool.java`、`openspec/specs/rdmp-dialogue-tool-calling/spec.md` |
+| 工具清单（6 个：2 演示只读 + 4 RDMP 对话工具，其中 1 READ_ONLY + 3 WRITE） | 已实现（单测覆盖 4 个对话工具授权/拒绝与 2 个演示只读工具） | `echannel-agent-core/src/main/java/com/nxch/agent/core/tool/ToolRegistry.java`、`echannel-agent-core/.../tool/impl/ReadConfigSnapshotTool.java`、`SummarizeLogTool.java`、`echannel-agent-runtime/.../runtime/rdmp/RequirementQueryTool.java`、`RequirementCreateTool.java`、`RequirementApproveTool.java`、`RequirementRejectTool.java` |
+| 对话式 RDMP 工具调用（大模型整理 JSON，4 工具 + 2 个只读演示工具；WRITE 默认拒绝） | 已实现（单测覆盖 4 工具授权/拒绝）；UAT 8/8 为旧确定性路由基线（commit `1cbd41b`） | `echannel-agent-runtime/src/main/java/com/nxch/agent/runtime/dialogue/AgentScopeDialogueRuntime.java`、`AuthorizingAgentTool.java`、`.../runtime/rdmp/RdmpClient.java`、`Requirement*Tool.java`、`openspec/specs/rdmp-dialogue-tool-calling/spec.md` |
 | 对话记忆、字段推导与有界循环（会话历史/槽位/定向追问/真实用量） | 已实现并提交（commit `0559e82`；三轮复现场景集成测试通过；项目下线收口后 app 单测 64 项全绿，见 §10.2） | `echannel-agent-app/.../rdmp/DialogueSlots.java`、`DialogueExchange.java`、`ToolFieldPolicy.java`、`FieldDerivation.java`、`LlmToolCallPlanner.java`、`RequirementDialogueRuntime.java`、`echannel-agent-app/.../session/RedisSessionStore.java`、`openspec/specs/agent-dialogue-memory-reasoning/spec.md` |
 | **基于 AgentScope 的多轮思考与问答** | **未实现（V2.0 规划，见 §7）** | 当前无 AgentScope 依赖（`pom.xml` 等）；`DefaultAgentRuntime.java:17-20` 注释预留；`AgentRuntime.java:5-12` 为适配端口 |
 | 多轮思考步骤/结构化澄清/友好文案 | 已实现（`agentscope-qa-runtime`：`status/steps/clarification` + 四条出口文案；`ChatControllerTest` 6 项、`AgentScopeDialogueRuntimeTest` 6 项覆盖） | `echannel-agent-core/.../runtime/TurnStatus.java`、`Clarification.java`、`AgentReply.java`、`echannel-agent-app/.../web/ChatResponse.java`、`.../dialogue/AgentScopeDialogueRuntime.java`、`.../dialogue/UserFacingText.java`、`openspec/specs/chat-response-traceability/spec.md` |
@@ -690,7 +691,7 @@ JDK 21（虚拟线程启用）、Spring Boot 4.0.8、Spring Cloud 2025.1.3（Gat
 | 网关 yml 路由/StripPrefix/探活/health 聚合/Trace 透传 | 已实现并验证（网关 UP、路由可用） | `echannel-agent-gateway/src/main/resources/application.yml`、`service/HealthProbeService.java`、`web/GatewayHealthController.java`、`filter/TraceHeaderFilter.java`、`config/GatewayCorsConfig.java` |
 | 网关 `/routes` 与前端网关只读视图 | 已下线（commit `57b5d64` 及归档变更） | `GatewayRoutesController.java` 已删除；`echannel-agent-web/src/App.vue` 无网关视图；`openspec/specs/gateway-rate-limit/spec.md` |
 | 网关 Agent 路由限流 | 已实现并提交（commit `57b5d64`） | `echannel-agent-gateway/.../filter/RateLimitFilter.java`、`config/GatewayProps.java`、`application.yml:52-54`、`src/test/.../TokenBucketTest.java`、`RateLimitFilterTest.java`、`openspec/specs/gateway-rate-limit/spec.md` |
-| 前端四视图 + 统一出口 + Element Plus | 已实现并验证（浏览器走查、控制台 0 error） | `echannel-agent-web/src/App.vue`（四视图）、`src/views/*.vue`、`src/components/ChatPanel.vue`、`StatusPanel.vue`、`src/api/http.ts`、`src/api/rdmp.ts`、`src/api/client.ts` |
+| 前端四视图 + 统一出口 + Element Plus | 已实现并验证（浏览器走查、控制台 0 error；运维台于 2026-12-29 接回 `/api/v1/admin` 两接口） | `echannel-agent-web/src/App.vue`（四视图）、`src/views/*.vue`、`src/components/ChatPanel.vue`、`src/views/StatusView.vue`、`src/api/http.ts`、`src/api/rdmp.ts`、`src/api/client.ts` |
 | 前端请求超时 / 429 提示 | 已实现并提交（commit `57b5d64`） | `echannel-agent-web/src/api/http.ts:34,68-98`、`src/api/client.ts:30-36`、`openspec/specs/web-request-timeout/spec.md` |
 | 共享配置模块与日志脱敏 | 已实现（commit `9ff64fa`） | `echannel-agent-config/src/main/resources/config/{datasource,redis,logging}.yml`、`logback-common.xml`、`LogMasker.java`、`MaskingMessageConverter.java` |
 
