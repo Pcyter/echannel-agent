@@ -50,6 +50,7 @@ import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.tool.Toolkit;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
@@ -91,18 +92,29 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
     private final ToolRegistry toolRegistry;
     private final SessionStore sessionStore;
     private final AgentProperties properties;
+    private final RequirementDecompositionService decompositionService;
     private final String modelName;
     /** 单轮整体超时：带思维链的通道单次调用就几十秒，ReAct 一轮还可能多次调模型，不写死 90 秒。 */
     private final Duration timeout;
 
+    @Autowired
     public AgentScopeDialogueRuntime(ModelGateway modelGateway, ToolRegistry toolRegistry,
-                                     SessionStore sessionStore, AgentProperties properties) {
+                                     SessionStore sessionStore, AgentProperties properties,
+                                     RequirementDecompositionService decompositionService) {
         this.modelGateway = modelGateway;
         this.toolRegistry = toolRegistry;
         this.sessionStore = sessionStore;
         this.properties = properties;
+        this.decompositionService = decompositionService;
         this.modelName = properties.model().provider();
         this.timeout = Duration.ofSeconds(properties.dialogue().effectiveTimeoutSeconds());
+    }
+
+    /** 供既有测试构造：默认按同一通道装配解构服务。 */
+    public AgentScopeDialogueRuntime(ModelGateway modelGateway, ToolRegistry toolRegistry,
+                                     SessionStore sessionStore, AgentProperties properties) {
+        this(modelGateway, toolRegistry, sessionStore, properties,
+                new RequirementDecompositionService(modelGateway, properties));
     }
 
     /** 需求平台访问入口：实体解析与只读核对用；测试可注入 mock。 */
@@ -127,6 +139,7 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
     @Override
     public AgentReply invokeStream(AgentRequest request, ToolContext context,
                                    Consumer<ThinkingEvent> progress) {
+        long startedAt = System.nanoTime();
         String taskId = TraceContext.taskId().orElseGet(() -> UUID.randomUUID().toString());
         DialogueExchange exchange = exchangeOf(request);
         // 会话按 (userId, sessionId) 复合键隔离（SEC-01）：不同用户共用同一 sessionId 时互不可见槽位
@@ -230,9 +243,11 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         }
         // 实体解析与审批编排：上游不可达必须据实降级，不得吞成「编号不存在」或机械追问编号（D-07）
         try {
+            Duration remainingBudget = timeout.minus(Duration.ofNanos(System.nanoTime() - startedAt));
             return resolveAndReview(taskId, request, context, session, slots, intent, pendingTurn,
                     currentIntent, effectiveInput, recentUserMessages, isResume, entityResolutionEnabled,
-                    pendingTurnEnabled, adapter, recorder, thinking, exchange, usageOf(adapter), reply, correction);
+                    pendingTurnEnabled, adapter, recorder, thinking, exchange, usageOf(adapter), reply, correction,
+                    remainingBudget);
         } catch (RdmpUnavailableException e) {
             return degradeTurn(taskId, e.getMessage(), usageOf(adapter),
                     request.input(), intent.withKind(currentIntent), recorder, thinking, exchange, pendingTurnEnabled);
@@ -246,7 +261,8 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
                                         boolean entityResolutionEnabled, boolean pendingTurnEnabled,
                                         AgentScopeModelAdapter adapter,
                                         ToolRunRecorder recorder, ThinkingRecorder thinking,
-                                        DialogueExchange exchange, Usage usage, Msg reply, boolean correction) {
+                                        DialogueExchange exchange, Usage usage, Msg reply, boolean correction,
+                                        Duration remainingBudget) {
         DialogueIntent nextIntent = intent.withKind(currentIntent);
         Map<String, String> userFacts = new UserInputFacts().extract(effectiveInput);
         // 实体解析：本轮输入/历史/工具结果中的编码与数字标识统一为 ResolvedReference
@@ -315,7 +331,9 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         boolean suppressQueryConclusion = wantsReview && lastRun != null && isPrecheckQuery(recorder, lastRun);
         if (lastRun != null && lastRun.ok() && !suppressQueryConclusion) {
             publishState(exchange, slots, nextIntent, null);
-            return executed(taskId, lastRun, usage, slots, thinking);
+            RequirementDecompositionService.DecompositionOutcome outcome =
+                    decomposeIfApplicable(lastRun, recorder, nextIntent, remainingBudget);
+            return executed(taskId, lastRun, usage, slots, thinking, outcome);
         }
 
         // 缺必填字段优先于模型解释：把「还差什么」结构化地告诉用户，而不是让模型自由发挥
@@ -841,6 +859,12 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
 
     private static AgentReply executed(String taskId, ToolRunRecorder.Run run,
                                        Usage usage, DialogueSlots slots, ThinkingRecorder thinking) {
+        return executed(taskId, run, usage, slots, thinking, null);
+    }
+
+    private static AgentReply executed(String taskId, ToolRunRecorder.Run run,
+                                       Usage usage, DialogueSlots slots, ThinkingRecorder thinking,
+                                       RequirementDecompositionService.DecompositionOutcome outcome) {
         String action = UserFacingText.actionName(run.tool());
         StringBuilder text = new StringBuilder();
         text.append("结论：").append(run.summary()).append('\n');
@@ -851,13 +875,207 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
             text.append("已记下的信息：").append(facts).append("。\n");
         }
         text.append("置信度：中（操作已执行成功，结果以上游平台数据为准）。");
+        if (outcome != null) {
+            appendDecomposition(text, outcome);
+        }
         RiskLevel risk = isReadOnly(run.tool()) ? RiskLevel.LOW : RiskLevel.MEDIUM;
+        Usage mergedUsage = mergeUsage(usage, outcome);
+        String finalStep = outcome != null && outcome.succeeded() ? "拆解查询结果" : "整理结果";
         return new AgentReply(taskId, text.toString(),
                 List.of(new Evidence(action, 0L, Instant.now().toString(), run.summary(), false)),
                 Confidence.MEDIUM,
                 List.of(new Action("已执行「" + action + "」", risk, false)),
-                usage, false, null, TurnStatus.COMPLETED,
-                thinking.finish("整理结果"), null);
+                mergedUsage, false, null, TurnStatus.COMPLETED,
+                thinking.finish(finalStep), null);
+    }
+
+    /** 仅在纯查询成功轮触发解构；所有不满足条件的情况返回 null，保持原有查询口径。 */
+    private RequirementDecompositionService.DecompositionOutcome decomposeIfApplicable(
+            ToolRunRecorder.Run lastRun, ToolRunRecorder recorder, DialogueIntent intent, Duration remainingBudget) {
+        if (!properties.decomposition().isEnabled()
+                || !"rdmp_requirement_query".equals(lastRun.tool())
+                || recorder.anyWriteAttempted()
+                || !DialogueIntent.QUERY.equals(intent.kind())
+                || recorder.lastResultTruncated()) {
+            return null;
+        }
+        List<?> records = queryRecordsOf(recorder);
+        if (records == null || records.isEmpty()) {
+            records = fetchQueryRecords(lastRun);
+        }
+        if (records == null || records.isEmpty()) {
+            return null;
+        }
+        Duration configured = Duration.ofSeconds(properties.decomposition().timeoutSeconds());
+        Duration budget = remainingBudget == null || remainingBudget.compareTo(configured) <= 0
+                ? remainingBudget : configured;
+        return decompositionService.decompose(records, recorder.lastResultTruncated(), budget);
+    }
+
+    /** 查询工具结果只含分布统计时，按本轮相同条件只读回查当前页需求明细，不改动工具契约。 */
+    private List<?> fetchQueryRecords(ToolRunRecorder.Run lastRun) {
+        RdmpClient rdmp = rdmpClient();
+        if (rdmp == null) {
+            return null;
+        }
+        Map<String, Object> args = lastRun.arguments();
+        String status = str(args.get("status"));
+        String priority = str(args.get("priority"));
+        String type = str(args.get("type"));
+        String keyword = str(args.get("keyword"));
+        int page = num(args.get("page"), 1);
+        int size = num(args.get("size"), 20);
+        try {
+            return rdmp.page(status, priority, type, keyword, page, size).records();
+        } catch (RdmpUnavailableException e) {
+            log.warn("解构前回查需求明细失败 taskId={}", TraceContext.taskIdOr("-"), e);
+            return null;
+        }
+    }
+
+    private static String str(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private static int num(Object value, int fallback) {
+        if (value instanceof Number number) {
+            return Math.max(1, number.intValue());
+        }
+        if (value instanceof String s && !s.isBlank()) {
+            try {
+                return Math.max(1, Integer.parseInt(s.trim()));
+            } catch (NumberFormatException ignored) {
+                return fallback;
+            }
+        }
+        return fallback;
+    }
+
+    /** 从查询工具的业务数据中取当前页需求列表（只认带 total/data 的结果集）。 */
+    private static List<?> queryRecordsOf(ToolRunRecorder recorder) {
+        List<?> records = null;
+        for (Map<String, Object> data : recorder.resultData()) {
+            if (data.containsKey("total") && data.get("data") instanceof List<?> list) {
+                records = list;
+            }
+        }
+        return records;
+    }
+
+    private static void appendDecomposition(StringBuilder text,
+                                            RequirementDecompositionService.DecompositionOutcome outcome) {
+        if (!outcome.succeeded()) {
+            appendSkipNote(text);
+            return;
+        }
+        StringBuilder block = new StringBuilder("\n")
+                .append(toMarkdown(outcome))
+                .append("\n解读：").append(interpretation(outcome));
+        if (outcome.decomposedCount() < outcome.totalCount()) {
+            block.append("\n本次只解构前 ").append(outcome.decomposedCount()).append(" 条，其余可指定条件再查。");
+        }
+        for (String term : DialoguePersona.forbiddenTerms()) {
+            if (block.toString().contains(term)) {
+                appendSkipNote(text);
+                return;
+            }
+        }
+        text.append(block);
+    }
+
+    private static void appendSkipNote(StringBuilder text) {
+        text.append("\n结构化拆解这次没能生成，可以继续按上面的查询结果处理，"
+                + "或缩小范围后重试（追踪号：").append(TraceContext.traceIdOr("-")).append("）。");
+    }
+
+    /** 把解构结果渲染为 Markdown（标题 + 表格 + 跨需求视角），供前端渲染。 */
+    private static String toMarkdown(RequirementDecompositionService.DecompositionOutcome outcome) {
+        RequirementDecompositionService.RequirementDecomposition d = outcome.decomposition();
+        StringBuilder md = new StringBuilder();
+        md.append("## 结构化拆解（由大模型生成，仅供参考）\n\n");
+        String summary = d.summary() == null ? "" : d.summary().strip();
+        if (!summary.isEmpty()) {
+            md.append("> ").append(summary).append("\n\n");
+        }
+        List<RequirementDecompositionService.RequirementDecomposition.Item> items =
+                d.items() == null ? List.of() : d.items();
+        if (!items.isEmpty()) {
+            md.append("| 需求编号 | 标题 | 目标 | 子任务 | 验收标准 | 风险 | 影响范围 |\n")
+                    .append("| --- | --- | --- | --- | --- | --- | --- |\n");
+            for (RequirementDecompositionService.RequirementDecomposition.Item item : items) {
+                md.append("| ").append(cell(item.reqCode()))
+                        .append(" | ").append(cell(item.title()))
+                        .append(" | ").append(cell(item.objective()))
+                        .append(" | ").append(cells(item.subtasks()))
+                        .append(" | ").append(cells(item.acceptanceCriteria()))
+                        .append(" | ").append(cells(item.risks()))
+                        .append(" | ").append(cells(item.impactScope()))
+                        .append(" |\n");
+            }
+            md.append('\n');
+        }
+        RequirementDecompositionService.RequirementDecomposition.CrossCutting cross = d.crossCutting();
+        if (cross != null) {
+            appendMarkdownList(md, "主题", cross.themes());
+            appendMarkdownList(md, "依赖关系", cross.dependencies());
+            appendMarkdownList(md, "建议下一步", cross.suggestedNextSteps());
+        }
+        return md.toString();
+    }
+
+    private static void appendMarkdownList(StringBuilder md, String label, List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return;
+        }
+        md.append("**").append(label).append("**：");
+        for (int i = 0; i < values.size(); i++) {
+            if (i > 0) {
+                md.append("；");
+            }
+            md.append(values.get(i));
+        }
+        md.append("\n\n");
+    }
+
+    /** 单列单元格：换行与竖线做转义，保留原文可读性。 */
+    private static String cell(String value) {
+        return value == null || value.isBlank() ? "—" : value.replace("|", "\\|").replace('\n', ' ');
+    }
+
+    /** 多值单元格：以「；」连接，逐条做转义。 */
+    private static String cells(List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return "—";
+        }
+        String joined = String.join("；", values);
+        return cell(joined);
+    }
+
+    private static String interpretation(RequirementDecompositionService.DecompositionOutcome outcome) {
+        RequirementDecompositionService.RequirementDecomposition decomposition = outcome.decomposition();
+        StringBuilder sb = new StringBuilder();
+        String summary = decomposition.summary() == null ? "" : decomposition.summary().strip();
+        sb.append("本页共拆解 ").append(outcome.decomposedCount()).append(" 条需求。");
+        if (!summary.isEmpty()) {
+            sb.append(summary.endsWith("。") || summary.endsWith("！") ? summary : summary + "。");
+        }
+        RequirementDecompositionService.RequirementDecomposition.CrossCutting cross = decomposition.crossCutting();
+        if (cross != null && !cross.suggestedNextSteps().isEmpty()) {
+            sb.append("建议下一步：").append(String.join("；", cross.suggestedNextSteps())).append("。");
+        }
+        return sb.toString();
+    }
+
+    private static Usage mergeUsage(Usage base, RequirementDecompositionService.DecompositionOutcome outcome) {
+        if (outcome == null || outcome.usage() == null
+                || (outcome.usage().promptTokens() == 0 && outcome.usage().completionTokens() == 0)) {
+            return base;
+        }
+        return new Usage(base.promptTokens() + outcome.usage().promptTokens(),
+                base.completionTokens() + outcome.usage().completionTokens(),
+                base.latencyMs() + outcome.usage().latencyMs(),
+                outcome.usage().model() == null || "n/a".equals(outcome.usage().model())
+                        ? base.model() : outcome.usage().model());
     }
 
     private static boolean isReadOnly(String tool) {

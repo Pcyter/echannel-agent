@@ -85,6 +85,12 @@ agent:
     task-store-dir: ${A2A_TASK_STORE_DIR:./data/a2a-tasks}
   runtime:
     mode: embedded
+  decomposition:
+    # 需求查询结果结构化解构：默认关闭，由 newland profile 在真实模型通道下开启
+    enabled: false
+    max-items: 10
+    timeout-seconds: 20
+    max-tokens: 4096
 
 logging:
   level:

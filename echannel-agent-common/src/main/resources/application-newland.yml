@@ -8,10 +8,18 @@ agent:
     # 该通道模型必先输出思维链，1024 会把预算吃光导致正文为空；默认 4096，改后需重启
     max-tokens: 4096
     newland:
-      # 输出被截断时的一次性重试上限（单轮最多重试一次）
-      retry-max-tokens: 8192
+      # 输出被截断时的一次性重试上限（单轮最多重试一次），须大于解构 max-tokens 才能放大重试
+      retry-max-tokens: 16384
       # 首次调用超过该耗时就不再重试，避免整轮被拖到超时（见 design.md D9）
       retry-budget-ms: 90000
   dialogue:
     # 单轮整体超时：思维链通道单次 20~70 秒，ReAct 一轮可能多次调用；默认 180，收敛到 [30,600]
     timeout-seconds: 180
+  decomposition:
+    # 需求查询结果结构化解构：真实模型通道下默认开启，可用环境变量关闭或调参
+    enabled: ${AGENT_DECOMPOSITION_ENABLED:true}
+    max-items: ${AGENT_DECOMPOSITION_MAX_ITEMS:10}
+    # 思维链通道首次响应可能超过默认 20 秒，给足预算且不超过单轮对话超时
+    timeout-seconds: ${AGENT_DECOMPOSITION_TIMEOUT_SECONDS:120}
+    # 大于对话通道上限，并低于 newland.retry-max-tokens 以保留截断放大重试空间
+    max-tokens: ${AGENT_DECOMPOSITION_MAX_TOKENS:12288}

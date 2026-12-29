@@ -3,32 +3,35 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ChatPanel from './ChatPanel.vue'
 
 /**
- * AI 助手入口（ADR 后续调整）：右下浮动按钮 + 右侧抽屉。
- * 抽屉永远不遮罩：宽度按视口比例算（上限 520px），同时把宽度写进
- * body 的 --ai-drawer-w，由 style.css 让 .shell 让出同样的空白，
- * 页面按钮在任何窗口宽度下都不会被抽屉压住。仅手机宽度（≤640）退回覆盖式。
+ * AI 助手入口（大屏模式）：右下浮动按钮 + 右侧大尺寸抽屉。
+ * 宽屏（≥1200px）采用“推开主体”：宽度按视口 72% 计算（640~1360px），
+ * 同时至少给主内容区预留 560px，并把宽度写进 body 的 --ai-drawer-w，
+ * 由 style.css 让 .shell 让出同样的空白，页面按钮不会被抽屉压住。
+ * 窄屏（<1200px）主体已没有足够空间可让，退回覆盖式抽屉，不再挤压页面。
  */
 
-const MAX_WIDTH = 520
-const MIN_WIDTH = 360
-const OVERLAY_BREAKPOINT = 640
+const MAX_WIDTH = 1360
+const MIN_WIDTH = 640
+const WIDTH_RATIO = 0.72
+const MIN_MAIN_WIDTH = 560
+const PUSH_MIN_VIEWPORT = MIN_WIDTH + MIN_MAIN_WIDTH
 
 const open = ref(false)
 const drawerWidth = ref(MAX_WIDTH)
 
-function computeWidth(): number {
-  const vw = window.innerWidth
-  if (vw <= OVERLAY_BREAKPOINT) {
-    return vw
-  }
-  return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(vw * 0.44)))
+function computeWidth(vw: number): number {
+  if (vw <= 640) return vw
+  if (vw < PUSH_MIN_VIEWPORT) return Math.min(vw, Math.round(vw * 0.92))
+  const preferred = Math.round(vw * WIDTH_RATIO)
+  return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, preferred, vw - MIN_MAIN_WIDTH))
 }
 
 /** 抽屉宽度与页面让位宽度必须同源，避免两处常量漂移 */
 function syncLayout(): void {
-  drawerWidth.value = computeWidth()
+  const vw = window.innerWidth
+  drawerWidth.value = computeWidth(vw)
   document.body.style.setProperty('--ai-drawer-w', `${drawerWidth.value}px`)
-  const pushed = open.value && window.innerWidth > OVERLAY_BREAKPOINT
+  const pushed = open.value && vw >= PUSH_MIN_VIEWPORT
   document.body.classList.toggle('ai-drawer-open', pushed)
 }
 

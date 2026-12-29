@@ -30,6 +30,7 @@ public final class ToolRunRecorder {
     private final List<String> denied = new ArrayList<>();
     private final Map<String, Run> executed = new LinkedHashMap<>();
     private final List<Map<String, Object>> resultData = new ArrayList<>();
+    private boolean lastResultTruncated;
 
     /** 成功执行：同一次请求内相同入参只真正执行一次，后续命中返回首次结果。 */
     public Optional<Run> previous(String tool, Map<String, Object> arguments) {
@@ -44,14 +45,25 @@ public final class ToolRunRecorder {
 
     /** 记录成功执行的业务数据（供实体解析从工具结果中取标识）。 */
     public void recordData(Map<String, Object> data) {
+        recordData(data, false);
+    }
+
+    /** 记录成功执行的业务数据与是否因长度上限被截断。 */
+    public void recordData(Map<String, Object> data, boolean truncated) {
         if (data != null) {
             resultData.add(data);
+            lastResultTruncated = truncated;
         }
     }
 
     /** 本请求内全部工具返回的业务数据。 */
     public List<Map<String, Object>> resultData() {
         return List.copyOf(resultData);
+    }
+
+    /** 最近一次业务数据是否因长度上限被截断。 */
+    public boolean lastResultTruncated() {
+        return lastResultTruncated;
     }
 
     /** 最近一次成功写操作（approve/reject/create）；无则 empty。 */

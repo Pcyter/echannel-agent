@@ -82,25 +82,49 @@ button {
 }
 
 /* ===== AI 抽屉：推开主体而非遮罩（AssistantDock 切换 body.ai-drawer-open） ===== */
-/* --ai-drawer-w 由 AssistantDock 按视口算出（360~520px，手机为全宽），
+/* --ai-drawer-w 由 AssistantDock 按视口算出（宽屏 ≥1200px 才推开主体，
+   抽屉 640~1360px 且主体至少留 560px；窄屏退回覆盖式，手机为全宽），
    抽屉宽度与让位宽度同源，页面按钮不会被抽屉压住 */
 .shell {
   transition: padding-right 0.22s ease;
 }
 
 body.ai-drawer-open .shell {
-  padding-right: var(--ai-drawer-w, 520px);
+  padding-right: var(--ai-drawer-w, 1360px);
 }
 
-/* 让位后统计卡由 8 列降为 4 列，避免挤成细条 */
+/* 大屏抽屉让位后，统计卡按“容器实际宽度”降列（容器查询，媒体查询感知不到让位）：
+   让位时容器 <680px → 2 列，≥680px → 3 列，≥920px → 4 列。
+   仅在 body.ai-drawer-open 时生效；关闭抽屉后保持 RequirementsView 原有 8/4 列规则。 */
+body.ai-drawer-open .rdmp-view {
+  container-type: inline-size;
+}
+
 body.ai-drawer-open .stat-cards {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-/* 让位后内容窄于 760px 时再降到 2 列，避免卡片文字被挤断 */
-@media (max-width: 1280px) {
+@container (min-width: 680px) {
+  body.ai-drawer-open .stat-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 920px) {
+  body.ai-drawer-open .stat-cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* 容器查询不支持的旧浏览器兜底：按视口宽度降列 */
+@supports not (container-type: inline-size) {
   body.ai-drawer-open .stat-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  @media (min-width: 1600px) {
+    body.ai-drawer-open .stat-cards {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
   }
 }
 

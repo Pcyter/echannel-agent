@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  */
 @ConfigurationProperties(prefix = "agent")
 public record AgentProperties(String env, Guard guard, Model model, Session session,
-                              Dialogue dialogue) {
+                              Dialogue dialogue, Decomposition decomposition) {
 
     public AgentProperties {
         env = env == null || env.isBlank() ? "local" : env;
@@ -17,11 +17,12 @@ public record AgentProperties(String env, Guard guard, Model model, Session sess
         model = model == null ? new Model(null, 0, null, null, null, null) : model;
         session = session == null ? new Session(null, 0) : session;
         dialogue = dialogue == null ? new Dialogue(0, 0, true, true) : dialogue;
+        decomposition = decomposition == null ? new Decomposition(null, 0, 0, 0) : decomposition;
     }
 
     /** 全默认值实例：等价于"配置里什么都没写"，测试与兜底用。 */
     public static AgentProperties defaults() {
-        return new AgentProperties(null, null, null, null, null);
+        return new AgentProperties(null, null, null, null, null, null);
     }
 
     /** 默认数据分级与单次出网载荷上限（字节）。 */
@@ -111,6 +112,25 @@ public record AgentProperties(String env, Guard guard, Model model, Session sess
         /** 收敛到 [30,600]，避免误配成 0 或无限等待。 */
         public int effectiveTimeoutSeconds() {
             return Math.min(Math.max(timeoutSeconds, 30), 600);
+        }
+    }
+
+    /** 需求查询结果的大模型结构化解构参数；默认关闭，需真实模型通道再开启。 */
+    public record Decomposition(Boolean enabled, int maxItems, int timeoutSeconds, int maxTokens) {
+        public Decomposition {
+            enabled = enabled == null ? Boolean.FALSE : enabled;
+            maxItems = maxItems == 0 ? 10 : Math.min(Math.max(maxItems, 1), 20);
+            timeoutSeconds = timeoutSeconds == 0 ? 20 : Math.min(Math.max(timeoutSeconds, 5), 180);
+            maxTokens = maxTokens == 0 ? 4096 : maxTokens;
+        }
+
+        public boolean isEnabled() {
+            return Boolean.TRUE.equals(enabled);
+        }
+
+        /** 解构输出上限不低于对话通道上限，避免思维链模型被过小预算截断。 */
+        public int effectiveMaxTokens(int modelMaxTokens) {
+            return Math.max(maxTokens, modelMaxTokens);
         }
     }
 

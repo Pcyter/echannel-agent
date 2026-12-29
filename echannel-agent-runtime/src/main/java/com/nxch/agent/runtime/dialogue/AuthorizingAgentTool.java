@@ -109,7 +109,7 @@ public class AuthorizingAgentTool implements io.agentscope.core.tool.AgentTool {
                 if (result instanceof ToolResult toolResult && toolResult.data() instanceof Map<?, ?> data) {
                     @SuppressWarnings("unchecked")
                     Map<String, Object> typed = (Map<String, Object>) data;
-                    recorder.recordData(typed);
+                    recorder.recordData(typed, toolResult.truncated());
                 }
                 return ToolResultBlock.text(text);
             } catch (RuntimeException e) {

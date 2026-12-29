@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { marked } from 'marked'
+import DOMPurify from 'dompurify'
 import ConversationSidebar from './ConversationSidebar.vue'
 import { api, newTaskId } from '../api/client'
 import { AGUI_EVENTS, aguiStream, extractInterrupt, newAguiThreadId } from '../api/agui'
@@ -100,6 +102,12 @@ function stepsOf(steps: string[] | undefined): ThinkingStep[] {
     summary,
     elapsedMs: 0
   }))
+}
+
+function renderMarkdown(text: string): string {
+  if (!text) return ''
+  const raw = marked.parse(text, { breaks: true, gfm: true }) as string
+  return DOMPurify.sanitize(raw)
 }
 
 function toMeta(assistant: ConversationAssistant): ChatResponse {
@@ -436,7 +444,12 @@ onMounted(async () => {
             class="msg"
             :class="[`msg--${item.role}`, item.error ? 'msg--error' : '']"
           >
-            <div class="msg__body pre">{{ item.text }}</div>
+            <div
+              v-if="item.role === 'assistant' && !item.error"
+              class="msg__body md"
+              v-html="renderMarkdown(item.text)"
+            ></div>
+            <div v-else class="msg__body pre">{{ item.text }}</div>
 
             <div v-if="item.meta" class="msg__meta">
               <span class="tag" :class="confidenceClass(item.meta)">
@@ -538,7 +551,7 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px 16px;
+  padding: 14px 24px;
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
 }
@@ -627,7 +640,7 @@ onMounted(async () => {
 .chat__list {
   flex: 1;
   overflow: auto;
-  padding: 16px;
+  padding: 20px 24px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -651,15 +664,17 @@ onMounted(async () => {
   gap: 8px;
 }
 
+/* 大屏模式：助手消息占满主列，长表格与长文案有足够横向空间 */
 .msg {
-  max-width: 88%;
+  max-width: 96%;
   border-radius: 10px;
-  padding: 10px 12px;
+  padding: 12px 16px;
   border: 1px solid var(--line);
 }
 
 .msg--user {
   align-self: flex-end;
+  max-width: 72%;
   background: var(--primary-soft);
   border-color: transparent;
 }
@@ -754,7 +769,7 @@ onMounted(async () => {
 
 .chat__input {
   border-top: 1px solid var(--line);
-  padding: 12px 16px 14px;
+  padding: 12px 24px 14px;
   flex-shrink: 0;
 }
 
@@ -808,5 +823,74 @@ onMounted(async () => {
 .chat__actions button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* 助手回复按 Markdown 渲染（结构化拆解等）：表格横向可滚动，避免 88% 气泡被撑破 */
+.msg__body.md {
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.7;
+  font-size: 13px;
+}
+
+.msg__body.md :deep(h2) {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 8px 0 6px;
+  color: var(--primary);
+}
+
+.msg__body.md :deep(h3) {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 6px 0 4px;
+}
+
+.msg__body.md :deep(p) {
+  margin: 4px 0;
+}
+
+.msg__body.md :deep(ul),
+.msg__body.md :deep(ol) {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+
+.msg__body.md :deep(blockquote) {
+  margin: 6px 0;
+  padding: 4px 10px;
+  border-left: 3px solid var(--primary);
+  background: var(--primary-soft);
+  color: var(--muted);
+  border-radius: 4px;
+}
+
+.msg__body.md :deep(table) {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 8px 0;
+  font-size: 12px;
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.msg__body.md :deep(thead th),
+.msg__body.md :deep(tbody td) {
+  border: 1px solid var(--line);
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+  min-width: 72px;
+}
+
+.msg__body.md :deep(thead th) {
+  background: var(--warn-soft);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.msg__body.md :deep(tbody tr:nth-child(even)) {
+  background: #fafbfc;
 }
 </style>
