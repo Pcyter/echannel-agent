@@ -45,7 +45,7 @@ mvn -B -o -llr <goal>
 
 ### 4.2 容器装配（tasks 10.2）
 
-`com.nxch.agent.AgentApplicationTests`（Spring 上下文启动）通过：`Tests run: 1, Failures: 0, Errors: 0, Time elapsed: 9.192 s`。启动过程未出现 "No default constructor found" 与 "expected single matching bean" 类错误。
+`com.nxch.agent.app.AgentApplicationTests`（Spring 上下文启动）通过：`Tests run: 1, Failures: 0, Errors: 0, Time elapsed: 9.192 s`。启动过程未出现 "No default constructor found" 与 "expected single matching bean" 类错误。
 
 ### 4.3 残留检查（tasks 10.3）
 
