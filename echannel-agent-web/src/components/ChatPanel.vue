@@ -47,7 +47,6 @@ interface Item {
 /** AG-UI 事件流开关：默认关闭保持既有 SSE 契约；开启后走独立运行时 :8082 */
 const aguiEnabled = import.meta.env.VITE_AGUI_ENABLED === 'true'
 
-const STORAGE_KEY = 'echannel-agent.conversation'
 let seq = 0
 const sessionId = ref(newTrace())
 const input = ref('')
@@ -75,22 +74,6 @@ function useExample(text: string) {
 
 function newTrace(): string {
   return 'sess-' + Math.random().toString(16).slice(2, 10)
-}
-
-function readStoredSession(): string {
-  try {
-    return localStorage.getItem(STORAGE_KEY) ?? ''
-  } catch {
-    return ''
-  }
-}
-
-function persistSession() {
-  try {
-    localStorage.setItem(STORAGE_KEY, sessionId.value)
-  } catch {
-    // 本地存储不可用时只在本次页面生命周期内保留会话
-  }
 }
 
 async function scrollToBottom() {
@@ -158,7 +141,6 @@ async function openConversation(id: string) {
     return
   }
   sessionId.value = id
-  persistSession()
   historyOpen.value = false
   try {
     const detail = await api.conversation(id)
@@ -174,7 +156,6 @@ function newConversation() {
   sessionId.value = newTrace()
   items.value = []
   historyOpen.value = false
-  persistSession()
 }
 
 async function renameConversation(id: string, title: string) {
@@ -206,7 +187,6 @@ function applyResult(item: Item, data: ChatResponse) {
   }
   // 思考完成后自动收起，最终结果留在对话区
   item.thinkingOpen = false
-  persistSession()
   refreshHistory()
 }
 
@@ -319,7 +299,6 @@ function runAguiTurn(item: Item, text: string, traceId: string, taskId: string,
           clarification: null
         }
       }
-      persistSession()
       refreshHistory()
     } else if (event.type === AGUI_EVENTS.RUN_ERROR) {
       onResult()
@@ -405,14 +384,7 @@ function confidenceClass(meta?: ChatResponse): string {
 }
 
 onMounted(async () => {
-  const stored = readStoredSession()
-  if (stored) {
-    sessionId.value = stored
-  }
   await refreshHistory()
-  if (stored) {
-    await openConversation(stored)
-  }
 })
 </script>
 
