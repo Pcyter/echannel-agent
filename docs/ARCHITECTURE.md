@@ -2,6 +2,7 @@
 
 > 生成日期：2026-12-12，更新 2026-12-25　|　适用版本：1.0.0-SNAPSHOT（JDK 21 + Spring Boot 4.2.1）
 > §1–§8 为迁移前三进程基线；**§9 为当前五进程实现（权威口径）**。事实来源为源码与 `pom.xml`，不依赖 README 的历史描述。
+> **路径与章节时效（2026-12-29，变更 `audit-spec-doc-paths`）**：本文件章节结构仍为 2026-12-12 版（未重写），但反引号路径引用已按当时代码普查校正；逐条判定见 `openspec/changes/archive/2026-12-29-audit-spec-doc-paths/path-audit.md`。已下线的实现（如内存审批 `ApprovalService`、网关健康聚合 `HealthProbeService`）保留原条目并就地标注「已下线」，不再作为当前实现描述。
 
 ---
 
@@ -44,10 +45,10 @@ flowchart TB
 
 | 模块 | 职责 | 关键包 / 类 |
 | --- | --- | --- |
-| `echannel-agent-common` | 无业务语义叶子。配置资源（`application-*.yml`、`config/*.yml`、`logback-spring.xml`）、日志脱敏、统一信封与分页、唯一链路上下文、启动报告（`common.startup`，自动配置注册，五个服务共用） | `common.api`、`common.trace`、`common.log`、`common.startup`、`src/main/resources/config/` |
+| `echannel-agent-common` | 无业务语义叶子。配置资源（`application-*.yml`、`config/*.yml`、`logback-spring.xml`）、日志脱敏、统一信封与分页、唯一链路上下文、启动报告（`common.startup`，自动配置注册，五个服务共用） | `common.api`、`common.trace`、`common.log`、`common.startup`、`echannel-agent-common/src/main/resources/config/` |
 | `echannel-agent-core` | 契约 + 能力实现。工具接口与注册表、运行时端口与 DTO、数据分级/脱敏/守门、会话、审批状态机、审计；并入原 `model`（`core.model`，五通道 + `GuardedModelGateway`）与 `tools`（`core.tool.impl`，2 个只读工具） | `core.tool`、`core.runtime`、`core.guard`、`core.session`、`core.approval`、`core.model` |
 | `echannel-agent-app` | 启动与接入。HTTP Controller、配置属性、Redis 会话、`TraceIdFilter` | `app.controller`、`app.dto`、`app.config`、`app.session` |
-| `echannel-agent-web` | Vue 3 + Vite + TS 控制台，独立构建，Vite 代理 `/api` 到 `:8081` | `web/src/` |
+| `echannel-agent-web` | Vue 3 + Vite + TS 控制台，独立构建，Vite 代理 `/api` 到 `:8081` | `echannel-agent-web/src/` |
 
 > 包边界（B1）：每个服务的类只落在自己的根包下——`runtime` 的对话运行时、rdmp 工具、会话/历史存储、配置属性统一在 `com.nxch.agent.runtime.{config,conversation,dialogue,rdmp,session}`，A2A/AG-UI 端点在 `com.nxch.agent.runtime.{a2a,agui}`；`app` 的类只在 `com.nxch.agent.app.*`。两模块不再共用包名（2026-12-26 由 `remediate-dev-standards-violations` 批量迁移，`git mv` 保留历史）。
 
@@ -86,13 +87,13 @@ POST /api/v1/chat
 | L2 拦截 | `DefaultDataClassifier.java` + `DefaultGatekeeper.java` | 有效；L2 命中即拒、不做部分放行 |
 | 脱敏 | `DefaultMasker.java`（手机号/证件/银行卡/JWT/AK/内网 IP/邮箱/私钥/Bearer） | 有效；无可逆映射表 |
 | 审计 | `Slf4jAuditLogger.java`，只记哈希与元数据 | 仅输出 `AUDIT` logger，未落库 |
-| 审批 | `ApprovalService.java`，`pending→approved/rejected/expired` | 仅内存 `ConcurrentHashMap`，无通知、无落库 |
+| 审批 | 原 `ApprovalService.java`（内存态 `pending→approved/rejected/expired`）已随 `remove-legacy-inmemory-approval` 整段下线；现由 `echannel-agent-graph` 工作流中断 + RDMP 状态机承担 | 无内存态审批表；审批结论落 RDMP，审批人校验在服务端 |
 | 链路追踪 | `TraceIdFilter.java` + `TraceContext.java`（ThreadLocal） | 有效；`finally` 中 clear |
 
 **已知硬问题（2026-12-12 review 核实）**
 
-1. **审批身份可伪造**：`TraceIdFilter.java:32` 信任客户端 `X-User-Id` 头；`AdminController.java:99-104` 审批人取 body `decidedBy`。无认证层，任意调用者可伪装审批人。
-2. **审批状态竞态**：`ApprovalRequest.java:39-49` check-then-set 非原子；`ApprovalService.decide()` 并发可双批准。`ConcurrentHashMap` 只保证 map 操作原子，不保证 value 内状态变更原子。
+1. **审批身份可伪造**（原内存审批链路已随 `remove-legacy-inmemory-approval` 下线，本条针对该链路的历史结论）：`TraceIdFilter.java:32` 信任客户端 `X-User-Id` 头；`AdminController.java` 审批人取 body `decidedBy`（原标注 99-104 行已越界，该文件现 67 行）。无认证层，任意调用者可伪装审批人。
+2. **审批状态竞态**（同上，已随该链路下线消失）：`ApprovalRequest.java:39-49` check-then-set 非原子；`ApprovalService.decide()` 并发可双批准。`ConcurrentHashMap` 只保证 map 操作原子，不保证 value 内状态变更原子。
 3. ~~**模型客户端无超时**~~ —— **已修复**（`openspec/changes/remediate-dev-standards-violations`）：原 `DashScopeRawModelGateway.java:34`、`OllamaRawModelGateway.java:31` 为裸 `RestClient.builder().build()`。现四个通道统一经 `ModelHttpClientPolicy` 装配，连接/读取超时由 `agent.model.<channel>.timeout-ms`、`read-timeout-ms` 配置（缺省 3000 / 60000 ms），超时按通道失败上报，不再挂住请求。
 
 ---
@@ -148,7 +149,7 @@ bash scripts/e2e-smoke.sh          # 8 段：health / summary / tools / ping / �
 
 - 本文描述**当前实现**，与 README（对外说明 + 未实现清单）互补：README 说"应该是什么"，本文说"实际是什么"。
 - 改动涉及模块依赖、安全链路、接口面、配置默认值时，必须同步更新本文对应章节。
-- 架构决策（如"为什么并发放 P1"）应另建 `docs/adr/` 记录，避免散落在聊天记录里。
+- 架构决策（如"为什么并发放 P1"）应另建 `docs/adr/` 记录（建议新建，当前仓库尚无此目录），避免散落在聊天记录里。
 
 ---
 
@@ -253,6 +254,6 @@ flowchart TB
   - `GET /api/v1/workflows/debug/trace/{workflowId}` → `data: [{node, next, state}]`，来自 `getStateHistory`，**按时间顺序**返回（框架原生为新→旧，`GraphViewQuery` 内已反转），未知实例返回空数组。
 - 只读约束：`GraphViewQuery` 只调用 `getGraph` / `getStateHistory`，不碰 `invoke` / `updateState` / `withResume`，查看在实现层无法推进流程；回归测试 `GraphViewQueryTest.traceDoesNotAdvanceWorkflow` 固定该约束。
 - 响应口径：统一信封 `{code, message, data, traceId}`（`controller/ApiResponse`），失败码 `1011`（结构图）/`1012`（轨迹），失败信息为可读中文且不含异常类名；`traceId` 优先取 `X-Trace-Id` 透传值。
-- 前端：`views/GraphWorkflowView.vue` 左图右轨迹，点某步看状态快照；Mermaid 以动态 `import()` 懒加载（独立分包，约 300KB），加载失败退化为可复制的原始文本，轨迹查询不受影响；支持 `?view=graph&workflowId=xxx` 深链与「复制链接」。
+- 前端：`echannel-agent-web/src/views/GraphWorkflowView.vue` 左图右轨迹，点某步看状态快照；Mermaid 以动态 `import()` 懒加载（独立分包，约 300KB），加载失败退化为可复制的原始文本，轨迹查询不受影响；支持 `?view=graph&workflowId=xxx` 深链与「复制链接」。
 - 顶栏约定修订：由「品牌 + 一个文字按钮」改为「品牌 + 至多两个文字按钮」，需求/字典/流程视图三态切换，任一时刻只显示另外两个入口（`App.vue`）。
 - 已知现象：一次「中断后恢复」会产生两条相邻且节点相同的检查点（中断时一条、恢复时一条），轨迹按事实全量呈现，未做去重；如需区分可后续在 UI 标注「中断点恢复」。

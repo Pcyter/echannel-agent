@@ -28,7 +28,7 @@
 | `echannel-agent-common` | 公共底座：配置资源（`application-*.yml`、`config/*.yml`、logback）、日志脱敏、统一信封与分页、唯一 `TraceContext` | 无（本项目内零依赖） |
 | `echannel-agent-core` | 契约与能力实现：工具契约与注册表、运行时端口、数据分级/脱敏/守门、会话；模型适配（`core.model`，Mock / DashScope / Ollama / agnes / newland 统一走出网守门）与内置只读工具（`core.tool.impl`）已并入本模块 | common |
 | `echannel-agent-app` | 启动模块：HTTP 接入、交互 DTO（`app.dto`）、配置装配、A2A 调用适配（:8081）；`agent.runtime.mode=embedded\|a2a` 切换运行时归属 | common + core + runtime |
-| `echannel-agent-runtime` | 独立 AgentScope 问答服务（:8082）：多轮思考、工具执行、会话/历史存储、守门、A2A 1.0 与 AG-UI 事件流；可执行包为 `echannel-agent-runtime-exec.jar` | common + core |
+| `echannel-agent-runtime` | 独立 AgentScope 问答服务（:8082）：多轮思考、工具执行、会话/历史存储、守门、A2A 1.0 与 AG-UI 事件流；可执行包为 `echannel-agent-runtime.jar` | common + core |
 | `echannel-agent-graph` | 需求审批工作流服务（:8085）：四节点 `StateGraph`、HITL 中断恢复、文件检查点、A2A 1.0 服务端；交互类型在 `graph.dto` | common + core + graph-core |
 | `echannel-agent-rdmp` | 需求平台管理（RDMP）：需求/评论/历史/统计/字典与受控 MCP 工具面，自有 MySQL（:8084）；交互类型在 `rdmp.dto`，实体转视图在 `service.ViewMapper`；项目管理能力已下线（`t_req_project` 为历史遗留表） | common（不依赖 core/app） |
 | `echannel-agent-gateway` | 后端网关：统一出口、yml 路由、前缀剥离、Agent/Graph/Runtime 路由限流（:8080） | common |
@@ -275,7 +275,7 @@ curl -s -X DELETE -H "X-User-Id: web-console" "http://localhost:8081/api/v1/conv
 ### 运行归属与前端分支
 
 - **运行时归属**：`agent.runtime.mode` 默认 `embedded`，工具就在 `:8081` 进程内执行；改 `a2a` 则由 `A2aAgentRuntime` 转发 `:8082`，工具动作只出现在 `:8082` 日志里——排查「工具没执行」时先确认这一项。
-- **前端两个入口**：`ChatPanel.vue` 按 `VITE_AGUI_ENABLED === 'true'` 分支，默认走 `src/api/client.ts` 的 `chatStream`（`/api/agent/api/v1/chat/stream`）；置 `true` 才走 `src/api/agui.ts` 的 `/api/runtime/agui`（网关 → `:8082`）。`.env.development` 未定义该变量，即默认关闭。
+- **前端两个入口**：`ChatPanel.vue` 按 `VITE_AGUI_ENABLED === 'true'` 分支，默认走 `echannel-agent-web/src/api/client.ts` 的 `chatStream`（`/api/agent/api/v1/chat/stream`）；置 `true` 才走 `echannel-agent-web/src/api/agui.ts` 的 `/api/runtime/agui`（网关 → `:8082`）。`.env.development` 未定义该变量，即默认关闭。
 - **会话与轮次**：会话按 `(userId, sessionId)` 复合键隔离；单轮 ReAct 轮数上限默认 8、硬上限 16（`AgentRequest.DEFAULT_MAX_ROUNDS` / `HARD_MAX_ROUNDS`）。
 - **回退口径**：仅在「零 `thinking` 帧」的连接失败时回退同步 `/chat`，复用同一 `taskId`；已收到阶段帧后中断不自动重放写操作。
 
@@ -342,7 +342,7 @@ curl -s -X POST -H "Content-Type: application/json" -H "X-User-Id: reviewer" \
 - **开关**：写入口由构建期变量 `VITE_WORKFLOW_WRITE_PATH=on` 打开，未设置即为关闭（`.env.development` 当前为 `on`，即本机开发默认走工作流写入口），关闭时新建与评审仍直连 `/api/rdmp`，工作流不被调用。
 - **流程标识**：`wf-<uuid>` 由前端生成并随提交带上，同一意图重提复用同一标识，命中既有检查点保证幂等。
 - **版本校验**：抽屉提交携带当前 `version`，预检发现需求已被他人修改时拒绝流转并提示复核。
-- **只读与写入口分离**：流程视图不受开关影响、也不推进流程；`getWorkflow`（`GET .../{workflowId}`）虽已在 `src/api/graphWorkflow.ts` 暴露，但页面当前未调用，查流程状态仍走只读流程视图。
+- **只读与写入口分离**：流程视图不受开关影响、也不推进流程；`getWorkflow`（`GET .../{workflowId}`）虽已在 `echannel-agent-web/src/api/graphWorkflow.ts` 暴露，但页面当前未调用，查流程状态仍走只读流程视图。
 
 ## A2A / AG-UI 协议分工
 
