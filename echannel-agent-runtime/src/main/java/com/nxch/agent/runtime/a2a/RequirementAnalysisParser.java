@@ -108,18 +108,16 @@ final class RequirementAnalysisParser {
         return text;
     }
 
-    /** 识别「小标题:内容」行；全角冒号按等长替换处理，保证索引可直接回取原文。 */
+    /** 识别「小标题:内容」或 Markdown 标题行；全角冒号按等长替换处理，保证索引可直接回取原文。 */
     private static String[] sectionOf(String line) {
         String probe = line.replace('：', ':');
         int colon = probe.indexOf(':');
-        if (colon <= 0) {
-            return null;
-        }
-        String kind = kindOf(probe.substring(0, colon));
+        String label = colon > 0 ? probe.substring(0, colon) : probe;
+        String kind = kindOf(label);
         if (kind == null) {
             return null;
         }
-        return new String[]{kind, line.substring(colon + 1).trim()};
+        return new String[]{kind, colon > 0 ? line.substring(colon + 1).trim() : ""};
     }
 
     private static String kindOf(String label) {

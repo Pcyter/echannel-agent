@@ -280,21 +280,27 @@ public class A2aRuntimeEndpoint {
                 && (reason.contains("ToolNotAllowed") || reason.contains("授权"));
     }
 
-    /** 组装只读需求分析输入；要求固定小标题，便于被调侧解析成结构化产物。 */
+    /** 组装只读需求分析输入；要求固定 Markdown 小标题，便于被调侧解析成结构化产物。 */
     private static String delegationInput(Map<String, Object> params, String fallbackText) {
+        String reqCode = firstText(params.get(A2aProtocol.PARAM_REQUIREMENT_CODE), "");
         String title = firstText(params.get(A2aProtocol.PARAM_REQUIREMENT_TITLE), "");
         String description = firstText(params.get(A2aProtocol.PARAM_REQUIREMENT_DESCRIPTION), "");
         String priority = firstText(params.get(A2aProtocol.PARAM_REQUIREMENT_PRIORITY), "");
         String requirement = title.isBlank() && description.isBlank()
                 ? "需求内容：\n" + fallbackText
-                : "需求标题：" + title + "\n"
+                : "需求编号：" + (reqCode.isBlank() ? "未提供" : reqCode) + "\n"
+                + "需求标题：" + title + "\n"
                 + "需求描述：" + description + "\n"
                 + "优先级：" + (priority.isBlank() ? "未指定" : priority);
-        return "请仅做只读需求分析（不要修改任何数据），严格按下面三个小标题输出中文内容，"
-                + "每个小标题各起一行：\n"
-                + "摘要：一句话结论\n"
-                + "风险点：每行一条，最多 3 条\n"
-                + "建议：每行一条，最多 3 条\n\n"
+        String dataRule = reqCode.isBlank()
+                ? ""
+                : "提供了需求编号时，必须先按该编号精确查询需求平台数据并以查到的真实记录为依据；"
+                        + "未查到时明确说明「未查到需求」和置信度低，不得臆测实际状态、版本或方案。\n";
+        return "请仅做只读需求分析（不要修改任何数据）。" + dataRule
+                + "严格按下面三个 Markdown 二级标题输出中文内容，每个标题独占一行，风险点与建议用列表：\n"
+                + "## 摘要\n一句话结论，注明数据依据与置信度（高/中/低）\n"
+                + "## 风险点\n最多 3 条\n"
+                + "## 建议\n最多 3 条\n\n"
                 + requirement;
     }
 

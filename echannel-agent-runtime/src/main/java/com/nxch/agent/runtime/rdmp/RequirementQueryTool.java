@@ -13,6 +13,8 @@ import org.springframework.stereotype.Component;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 对话查询需求工具：调用 RDMP U06（GET /api/v1/requirements）。只读，默认放行。
@@ -22,6 +24,9 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class RequirementQueryTool implements AgentTool<RequirementQueryTool.Input, ToolResult> {
 
+    /** 需求编码格式 REQ-YYYYMMDD-NNNN；误传进 keyword 时按编码精确查询。 */
+    private static final Pattern CODE_PATTERN = Pattern.compile("REQ-\\d{8}-\\d{4}");
+
     private final RdmpClient rdmpClient;
 
     /** 供运行时取需求平台访问入口（实体解析、只读核对）。 */
@@ -30,7 +35,7 @@ public class RequirementQueryTool implements AgentTool<RequirementQueryTool.Inpu
     }
 
     public record Input(String status, String priority, String type, String keyword,
-                        int page, int size) {
+                        String reqCode, int page, int size) {
     }
 
     @Override
@@ -42,7 +47,9 @@ public class RequirementQueryTool implements AgentTool<RequirementQueryTool.Inpu
     public String description() {
         return "按条件分页查询需求平台(RDMP)的需求列表，返回总数与简要分布。"
                 + "必填参数：无（全部可选，不传即查全部）。"
-                + "适用于「有哪些需求/列出需求/查询状态=X的需求」；"
+                + "reqCode 为需求编号精确匹配（如 REQ-20261229-0002），按指定编号查询时必须使用 reqCode；"
+                + "keyword 仅按标题模糊匹配，不能用来查需求编号。"
+                + "适用于「有哪些需求/列出需求/查询状态=X的需求/按需求编号查详情」；"
                 + "不要用于修改需求，也不要在用户要求新增或审批时调用。";
     }
 
@@ -62,9 +69,20 @@ public class RequirementQueryTool implements AgentTool<RequirementQueryTool.Inpu
     // 所以「模型没调工具」不能推断成「本次没有写入」。
     @Override
     public ToolResult invoke(Input input, ToolContext ctx) {
-        Input in = input == null ? new Input(null, null, null, null, 1, 20) : input;
-        PageResult<RequirementView> page = rdmpClient.page(
-                in.status(), in.priority(), in.type(), in.keyword(), in.page(), in.size());
+        Input in = input == null ? new Input(null, null, null, null, null, 1, 20) : input;
+        String reqCode = in.reqCode();
+        String keyword = in.keyword();
+        // 模型可能把需求编号误放进标题关键词；按编号精确匹配，避免「编号存在却查出 0 条」
+        if ((reqCode == null || reqCode.isBlank()) && keyword != null) {
+            Matcher code = CODE_PATTERN.matcher(keyword.toUpperCase());
+            if (code.find()) {
+                reqCode = code.group();
+                keyword = null;
+            }
+        }
+        PageResult<RequirementView> page = reqCode == null || reqCode.isBlank()
+                ? rdmpClient.page(in.status(), in.priority(), in.type(), keyword, in.page(), in.size())
+                : rdmpClient.page(in.status(), in.priority(), in.type(), keyword, reqCode, in.page(), in.size());
 
         Map<String, Object> statusDist = new LinkedHashMap<>();
         Map<String, Object> priorityDist = new LinkedHashMap<>();

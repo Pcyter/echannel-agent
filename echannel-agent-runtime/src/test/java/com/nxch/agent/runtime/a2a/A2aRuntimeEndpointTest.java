@@ -202,6 +202,40 @@ class A2aRuntimeEndpointTest {
     }
 
     @Test
+    @DisplayName("委托携带需求编号并要求按编号精确查证，Markdown 输出解析为结构化产物")
+    void delegationCarriesReqCodeAndParsesMarkdown() throws Exception {
+        AtomicReference<String> receivedInput = new AtomicReference<>("");
+        A2aRuntimeEndpoint delegating = endpointWith(new AgentRuntime() {
+            @Override
+            public AgentReply invoke(AgentRequest request, ToolContext context) {
+                receivedInput.set(request.input());
+                return new AgentReply("t-1",
+                        "## 摘要\n置信度低；未查到需求 REQ-20261229-0002\n"
+                                + "## 风险点\n- 状态与版本无法校验\n"
+                                + "## 建议\n- 按需求编号精确查询", List.of(),
+                        Confidence.LOW, List.of(),
+                        Usage.unavailable(), false, null,
+                        TurnStatus.COMPLETED, List.of(), null);
+            }
+        });
+        Map<String, Object> params = delegationParams("a2a-analyze-wf-code");
+        params.put(A2aProtocol.PARAM_REQUIREMENT_CODE, "REQ-20261229-0002");
+        params.put(A2aProtocol.PARAM_REQUIREMENT_TITLE, "既有需求评审 REQ-20261229-0002");
+        params.put(A2aProtocol.PARAM_REQUIREMENT_DESCRIPTION, "既有需求评审：目标 REQ-20261229-0002，当前状态 REVIEWING，版本 2。");
+
+        delegating.jsonRpc(request(A2aProtocol.METHOD_SEND_MESSAGE, params),
+                "user-1", "trace-code", "a2a-analyze-wf-code", null).getBody();
+        A2aTask task = awaitTerminal(delegating, "a2a-analyze-wf-code", "user-1", "trace-code");
+
+        assertThat(receivedInput.get()).contains("需求编号：REQ-20261229-0002")
+                .contains("精确查询").contains("## 摘要");
+        A2aProtocol.RequirementAnalysis analysis = A2aProtocol.analysisFromMetadata(task.metadata());
+        assertThat(analysis.summary()).contains("置信度低");
+        assertThat(analysis.risks()).containsExactly("状态与版本无法校验");
+        assertThat(analysis.suggestions()).containsExactly("按需求编号精确查询");
+    }
+
+    @Test
     @DisplayName("委托产物不暴露异常类名、内部地址与系统提示词")
     void delegationSummaryExcludesInternalDetails() throws Exception {
         A2aRuntimeEndpoint delegating = endpointWith(new AgentRuntime() {

@@ -22,6 +22,7 @@ public final class A2aProtocol {
     /** 工作流委托问答服务执行需求分析的技能与参数键。 */
     public static final String SKILL_REQUIREMENT_ANALYSIS = "requirement_analysis";
     public static final String PARAM_ANALYSIS_MODE = "analysisMode";
+    public static final String PARAM_REQUIREMENT_CODE = "requirementCode";
     public static final String PARAM_REQUIREMENT_TITLE = "requirementTitle";
     public static final String PARAM_REQUIREMENT_DESCRIPTION = "requirementDescription";
     public static final String PARAM_REQUIREMENT_PRIORITY = "requirementPriority";

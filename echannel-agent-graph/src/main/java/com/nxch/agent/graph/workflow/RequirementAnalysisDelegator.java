@@ -17,13 +17,20 @@ public interface RequirementAnalysisDelegator {
         return command -> null;
     }
 
-    /** 委托入参，含身份与追踪上下文。 */
+    /** 委托入参，含身份与追踪上下文；既有需求评审携带 reqCode 供对端精确查询真实数据。 */
     record AnalysisCommand(
             String workflowId,
             String title,
             String description,
             String priority,
+            String reqCode,
             String traceId,
             String userId) {
+
+        /** 新建需求（无目标编号）的兼容构造。 */
+        public AnalysisCommand(String workflowId, String title, String description,
+                               String priority, String traceId, String userId) {
+            this(workflowId, title, description, priority, "", traceId, userId);
+        }
     }
 }

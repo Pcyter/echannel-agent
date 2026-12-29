@@ -182,6 +182,7 @@ class RequirementApprovalGraphTest {
         RequirementAnalysisDelegator delegator = command -> {
             calls[0]++;
             assertThat(command.title()).contains("REQ-20261223-0001");
+            assertThat(command.reqCode()).isEqualTo("REQ-20261223-0001");
             assertThat(command.description()).contains("REVIEWING");
             return new RequirementAnalysis(
                     "COMPLETED", "既有需求范围与验收口径需确认", List.of("验收口径缺失"),
@@ -196,11 +197,40 @@ class RequirementApprovalGraphTest {
                 new ApprovalWorkflowService.ReviewTarget("8", "REQ-20261223-0001"));
 
         assertThat(submitted.status()).isEqualTo(RequirementWorkflowState.STATUS_AWAITING_APPROVAL);
-        assertThat(submitted.analysis()).contains("验收口径缺失").contains("补充验收标准");
+        assertThat(submitted.analysis()).contains("### 分析摘要").contains("### 风险点")
+                .contains("### 建议").contains("### 评审对象")
+                .contains("验收口径缺失").contains("补充验收标准");
         assertThat(submitted.approvalOpinion()).contains("既有需求范围与验收口径需确认");
         assertThat(calls[0]).isEqualTo(1);
         assertThat(tools.calls).containsExactly("precheck");
         assertThat(tools.persisted).isEmpty();
+    }
+
+    @Test
+    @DisplayName("低置信度分析：不生成同意立项意见，改给证据不足提示且结论以 Markdown 整理")
+    void lowConfidenceAnalysisDoesNotSuggestApproval() throws Exception {
+        RecordingTools tools = new RecordingTools();
+        RequirementAnalysisDelegator delegator = command -> new RequirementAnalysis(
+                "COMPLETED",
+                "置信度低；本次需求查询结果为 0 条，且仅有标题和描述，无法校验实际状态与版本",
+                List.of("无法校验实际状态", "版本 2 无变更内容"),
+                List.of("核对需求编号后重新只读查询"),
+                "a2a-analyze-wf-low-confidence");
+
+        WorkflowView view = delegatedService(tools, MemorySaver.builder().build(), delegator)
+                .submit(newCmd("wf-low-confidence", null, null, null, "t", "user-1"),
+                        new ApprovalWorkflowService.ReviewTarget("8", "REQ-20261229-0002"));
+
+        assertThat(view.status()).isEqualTo(RequirementWorkflowState.STATUS_AWAITING_APPROVAL);
+        assertThat(view.approvalOpinion())
+                .contains("信息不足，暂不形成审批结论")
+                .contains("不建议直接批准")
+                .contains("置信度低")
+                .doesNotContain("同意立项");
+        assertThat(view.analysis()).contains("### 分析摘要").contains("### 风险点")
+                .contains("### 建议").contains("### 评审对象")
+                .contains("- 无法校验实际状态");
+        assertThat(tools.transitions).isEmpty();
     }
 
     @Test

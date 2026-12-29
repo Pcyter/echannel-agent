@@ -235,12 +235,17 @@ public class RequirementApprovalGraph {
                                     "既有需求评审 " + safe(existing.reqCode()),
                                     base + "请给出评审关注点、风险点与处理建议。",
                                     "",
+                                    safe(existing.reqCode()),
                                     text(state, TRACE_ID),
                                     text(state, RequirementWorkflowState.USER_ID)));
                     if (analysis != null) {
                         update.put(RequirementWorkflowState.DELEGATED_TASK_ID, safe(analysis.taskId()));
                         update.put(RequirementWorkflowState.ANALYSIS_SUMMARY, safe(analysis.summary()));
-                        update.put(ANALYSIS, delegatedAnalysisText(analysis) + "（" + base + "）");
+                        update.put(ANALYSIS, delegatedAnalysisText(analysis)
+                                + "\n\n### 评审对象\n"
+                                + "- 需求编号：" + safe(existing.reqCode()) + "\n"
+                                + "- 当前状态：" + safe(existing.status()) + "\n"
+                                + "- 版本：" + existing.version() + "\n");
                         update.put(STATUS, RequirementWorkflowState.STATUS_ANALYZED);
                         return update;
                     }
@@ -344,38 +349,71 @@ public class RequirementApprovalGraph {
         try {
             List<String> similar = tools.findSimilarRequirements(title);
             if (similar == null || similar.isEmpty()) {
-                return " 未匹配到可参考的历史需求。";
+                return "\n\n### 历史需求参考\n未匹配到可参考的历史需求。";
             }
-            return " 参考历史需求：" + String.join("、", similar) + "。";
+            return "\n\n### 历史需求参考\n参考历史需求：" + String.join("、", similar) + "。";
         } catch (RuntimeException e) {
             log.warn("委托成功后补充历史需求失败 traceId={}", traceId, e);
-            return " 历史需求查询暂不可用。";
+            return "\n\n### 历史需求参考\n历史需求查询暂不可用。";
         }
     }
 
-    /** 将结构化分析产物拼成中文分析结论，供落库与审批意见引用。 */
-    private static String delegatedAnalysisText(
-            RequirementAnalysis analysis) {
-        StringBuilder sb = new StringBuilder(safe(analysis.summary()));
+    /** 将结构化分析产物整理为 Markdown 分析结论，供界面展示与审批意见引用。 */
+    private static String delegatedAnalysisText(RequirementAnalysis analysis) {
+        StringBuilder md = new StringBuilder("### 分析摘要\n")
+                .append(safe(analysis.summary()).strip()).append('\n');
         if (!analysis.risks().isEmpty()) {
-            sb.append(" 风险点：").append(String.join("；", analysis.risks()));
+            md.append("\n### 风险点\n");
+            for (String risk : analysis.risks()) {
+                md.append("- ").append(bullet(risk)).append('\n');
+            }
         }
         if (!analysis.suggestions().isEmpty()) {
-            sb.append(" 建议：").append(String.join("；", analysis.suggestions()));
+            md.append("\n### 建议\n");
+            for (String suggestion : analysis.suggestions()) {
+                md.append("- ").append(bullet(suggestion)).append('\n');
+            }
         }
-        return sb.toString();
+        return md.toString().stripTrailing();
     }
 
-    /** 审批意见生成：基于分析摘要产出待人工确认的审批意见。 */
+    private static String bullet(String value) {
+        return safe(value).strip().replace('\n', ' ');
+    }
+
+    /** 证据不足或低置信度时，不得生成「同意立项」这类肯定性审批建议。 */
+    private static final List<String> LOW_CONFIDENCE_MARKERS = List.of(
+            "置信度低", "置信度：低", "置信度:低", "查询结果为 0 条", "查询结果为0条",
+            "未查到需求", "未找到需求", "查不到", "未命中", "无法校验",
+            "暂不能形成", "信息不足", "数据不足", "信息补齐前",
+            "暂无可展示的中文摘要", "无有效数据");
+
+    /** 审批意见生成：基于分析摘要产出待人工确认的审批意见；证据不足时明确不给出通过建议。 */
     private static Map<String, Object> approvalOpinion(OverAllState state) {
         String basis = text(state, RequirementWorkflowState.ANALYSIS_SUMMARY);
         if (basis.isBlank()) {
             basis = text(state, ANALYSIS);
         }
+        basis = basis.strip();
+        String prefix = insufficientEvidence(basis)
+                ? "信息不足，暂不形成审批结论（不建议直接批准）；"
+                : "同意立项。";
         Map<String, Object> update = new LinkedHashMap<>();
-        update.put(APPROVAL_OPINION, "同意立项。" + basis);
+        update.put(APPROVAL_OPINION, prefix + basis);
         update.put(STATUS, STATUS_AWAITING_APPROVAL);
         return update;
+    }
+
+    private static boolean insufficientEvidence(String basis) {
+        if (basis.isBlank()) {
+            return true;
+        }
+        for (String marker : LOW_CONFIDENCE_MARKERS) {
+            if (basis.contains(marker)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String safe(String value) {

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import DOMPurify from 'dompurify'
+import { marked } from 'marked'
 import type { WorkflowView } from '../api/graphWorkflow'
 
 /**
@@ -41,9 +43,14 @@ const isExisting = computed(() => props.view?.reviewMode === 'EXISTING')
 
 const title = computed(() => (isExisting.value ? '需求评审确认' : '新建需求审批确认'))
 
-const summary = computed(() => props.view?.analysis?.trim() || '（本次没有生成分析摘要）')
+function renderMarkdown(text: string): string {
+  if (!text) return ''
+  return DOMPurify.sanitize(marked.parse(text, { breaks: true, gfm: true }) as string)
+}
 
-const opinionText = computed(() => props.view?.approvalOpinion?.trim() || '（本次没有生成审批意见）')
+const summary = computed(() => renderMarkdown(props.view?.analysis?.trim() || '（本次没有生成分析摘要）'))
+
+const opinionText = computed(() => renderMarkdown(props.view?.approvalOpinion?.trim() || '（本次没有生成审批意见）'))
 
 const traceLink = computed(() => {
   const id = props.view?.workflowId
@@ -84,12 +91,12 @@ function decide(decision: 'APPROVE' | 'MODIFY' | 'REJECT'): void {
 
       <div class="wf-approval__block">
         <span class="wf-approval__label">需求分析</span>
-        <div class="wf-approval__text">{{ summary }}</div>
+        <div class="wf-approval__text" v-html="summary" />
       </div>
 
       <div class="wf-approval__block">
         <span class="wf-approval__label">审批意见</span>
-        <div class="wf-approval__text">{{ opinionText }}</div>
+        <div class="wf-approval__text" v-html="opinionText" />
       </div>
 
       <div v-if="view?.missingFields?.length" class="wf-approval__missing">
@@ -150,8 +157,31 @@ function decide(decision: 'APPROVE' | 'MODIFY' | 'REJECT'): void {
 .wf-approval__text {
   font-size: 13px;
   line-height: 1.6;
-  white-space: pre-wrap;
   word-break: break-word;
+
+  :deep(h3) {
+    margin: 8px 0 4px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #303133;
+  }
+
+  :deep(h3:first-child) {
+    margin-top: 0;
+  }
+
+  :deep(ul) {
+    margin: 0 0 8px;
+    padding-left: 18px;
+  }
+
+  :deep(p) {
+    margin: 0 0 6px;
+  }
+
+  :deep(p:last-child) {
+    margin-bottom: 0;
+  }
 }
 
 .wf-approval__missing {

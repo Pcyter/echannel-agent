@@ -71,6 +71,9 @@ public class A2aRequirementAnalysisDelegator implements RequirementAnalysisDeleg
         extraParams.put("taskId", delegatedTaskId);
         extraParams.put("sessionId", sessionId);
         extraParams.put(A2aProtocol.PARAM_ANALYSIS_MODE, A2aProtocol.SKILL_REQUIREMENT_ANALYSIS);
+        if (!safe(command.reqCode()).isBlank()) {
+            extraParams.put(A2aProtocol.PARAM_REQUIREMENT_CODE, safe(command.reqCode()));
+        }
         extraParams.put(A2aProtocol.PARAM_REQUIREMENT_TITLE, safe(command.title()));
         extraParams.put(A2aProtocol.PARAM_REQUIREMENT_DESCRIPTION, safe(command.description()));
         extraParams.put(A2aProtocol.PARAM_REQUIREMENT_PRIORITY, safe(command.priority()));

@@ -35,6 +35,19 @@ class RequirementAnalysisParserTest {
     }
 
     @Test
+    @DisplayName("Markdown 二级标题与列表可解析成结构化产物")
+    void parsesMarkdownHeadings() {
+        RequirementAnalysisParser.Parsed parsed = RequirementAnalysisParser.parse(
+                "## 摘要\n置信度低；未查到需求 REQ-20261229-0002\n"
+                        + "## 风险点\n- 无法校验实际状态\n- 版本 2 无变更内容\n"
+                        + "## 建议\n- 按需求编号精确查询\n");
+
+        assertThat(parsed.summary()).contains("置信度低").contains("REQ-20261229-0002");
+        assertThat(parsed.risks()).containsExactly("无法校验实际状态", "版本 2 无变更内容");
+        assertThat(parsed.suggestions()).containsExactly("按需求编号精确查询");
+    }
+
+    @Test
     @DisplayName("结构不可识别时只给摘要，不猜风险点与建议")
     void plainTextBecomesSummaryOnly() {
         RequirementAnalysisParser.Parsed parsed =

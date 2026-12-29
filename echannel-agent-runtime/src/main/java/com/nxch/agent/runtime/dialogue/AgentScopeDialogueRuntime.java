@@ -923,10 +923,14 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         String priority = str(args.get("priority"));
         String type = str(args.get("type"));
         String keyword = str(args.get("keyword"));
+        String reqCode = str(args.get("reqCode"));
         int page = num(args.get("page"), 1);
         int size = num(args.get("size"), 20);
         try {
-            return rdmp.page(status, priority, type, keyword, page, size).records();
+            List<?> records = reqCode == null || reqCode.isBlank()
+                    ? rdmp.page(status, priority, type, keyword, page, size).records()
+                    : rdmp.page(status, priority, type, keyword, reqCode, page, size).records();
+            return records;
         } catch (RdmpUnavailableException e) {
             log.warn("解构前回查需求明细失败 taskId={}", TraceContext.taskIdOr("-"), e);
             return null;
