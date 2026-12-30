@@ -1,6 +1,0 @@
-# 本地联调剖面：五进程演示时需求平台（8084）随栈启动，工作流工具走真实数据面。
-# 单测与无业务库场景不激活本剖面，仍用进程内实现。
-agent:
-  workflow-tools:
-    mode: local
-    rdmp-url: ${RDMP_URL:http://localhost:8084}
