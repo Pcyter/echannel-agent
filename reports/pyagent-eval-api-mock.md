@@ -1,6 +1,6 @@
 # echannel-agent 智能体评测报告
 
-- 运行批次：`20261230-153758`
+- 运行批次：`20261230-184742`
 - 目标基址：`http://127.0.0.1:9081/api/agent`（rdmp `http://127.0.0.1:9081/api/rdmp` / graph `http://127.0.0.1:9081/api/graph` / runtime `http://127.0.0.1:9081/api/runtime` / gateway `http://127.0.0.1:9080`）
 - 用例集版本：`1.0.0`，共 55 条
 

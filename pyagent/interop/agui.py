@@ -16,6 +16,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
 from pyagent.runtime.chat import ChatService
+from pyagent.runtime.streaming import split_answer_chunks
 from pyagent.tracing import current_trace_id, current_user_id, get_header
 
 logger = logging.getLogger("pyagent.agui")
@@ -80,9 +81,10 @@ def _reply_frames(thread_id: str, run_id: str, reply: dict[str, Any], trace: str
         _frame("TOOL_CALL_START", thread_id, run_id, message_id=message_id),
         _frame("TOOL_CALL_END", thread_id, run_id, message_id=message_id),
         _frame("TEXT_MESSAGE_START", thread_id, run_id, message_id=message_id),
-        _frame("TEXT_MESSAGE_CONTENT", thread_id, run_id, message_id=message_id, delta=text),
-        _frame("TEXT_MESSAGE_END", thread_id, run_id, message_id=message_id),
     ]
+    for delta in split_answer_chunks(text):
+        frames.append(_frame("TEXT_MESSAGE_CONTENT", thread_id, run_id, message_id=message_id, delta=delta))
+    frames.append(_frame("TEXT_MESSAGE_END", thread_id, run_id, message_id=message_id))
     interrupted = _has_interrupt(reply)
     outcome: dict[str, Any] = {
         "status": "interrupted" if interrupted else ("failed" if reply.get("degraded") else "completed"),

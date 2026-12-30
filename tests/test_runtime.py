@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,6 +24,7 @@ from pyagent.runtime.model_gateway import (
     UsageInfo,
 )
 from pyagent.runtime.persona import filter_user_text
+from pyagent.runtime.streaming import split_answer_chunks
 from pyagent.runtime.tools import ToolResult
 from pyagent.state import build_state
 
@@ -129,6 +131,61 @@ def test_gateway_truncation_retry_and_usage() -> None:
     with pytest.raises(ModelOutputIncomplete) as excinfo3:
         gateway3.chat([ChatMessage(role="user", content="你好")])
     assert excinfo3.value.reason == "EMPTY"
+
+
+def test_langchain_call_uses_sdk_compatible_timeout_fields(monkeypatch) -> None:
+    import langchain_anthropic
+    import langchain_openai
+
+    captured: dict[str, dict] = {}
+
+    class FakeClient:
+        def __init__(self, tag: str, **kwargs):
+            captured[tag] = kwargs
+
+        def bind_tools(self, tools):
+            return self
+
+        def invoke(self, messages):
+            return SimpleNamespace(content="ok", tool_calls=[], response_metadata={}, usage_metadata={})
+
+    class FakeAnthropic(FakeClient):
+        model_fields: ClassVar[dict[str, None]] = {"default_request_timeout": None}
+
+        def __init__(self, **kwargs):
+            super().__init__("anthropic", **kwargs)
+
+    class FakeOpenAI(FakeClient):
+        model_fields: ClassVar[dict[str, None]] = {"request_timeout": None}
+
+        def __init__(self, **kwargs):
+            super().__init__("openai", **kwargs)
+
+    monkeypatch.setattr(langchain_anthropic, "ChatAnthropic", FakeAnthropic)
+    monkeypatch.setattr(langchain_openai, "ChatOpenAI", FakeOpenAI)
+
+    messages = [ChatMessage(role="user", content="你好")]
+    newland = GuardedModelGateway(
+        _settings(
+            model_provider="newland",
+            newland_base_url="http://example.invalid",
+            newland_auth_token="dummy-token",
+        )
+    )
+    assert newland._langchain_call(newland.provider, messages, None, 4096)[0] == "ok"
+    assert "default_request_timeout" in captured["anthropic"]
+    assert "timeout" not in captured["anthropic"]
+    assert type(captured["anthropic"]["default_request_timeout"]).__name__ == "Timeout"
+
+    dashscope = GuardedModelGateway(_settings(model_provider="dashscope", dashscope_api_key="dummy-key"))
+    assert dashscope._langchain_call(dashscope.provider, messages, None, 4096)[0] == "ok"
+    assert "request_timeout" in captured["openai"]
+    assert "timeout" not in captured["openai"]
+
+    FakeAnthropic.model_fields = {"timeout": None}  # 旧版 SDK 回退
+    newland._langchain_call(newland.provider, messages, None, 4096)
+    assert "timeout" in captured["anthropic"]
+    assert "default_request_timeout" not in captured["anthropic"]
 
 
 def test_clamp_iterations_and_persona_filter() -> None:
@@ -285,6 +342,67 @@ def test_chat_idempotency_and_stream(chat_ctx) -> None:
     assert "text/event-stream" in (cached.headers.get("content-type") or "")
     assert "event: result" in cached.text
     assert "event: thinking" not in cached.text
+    assert "event: answer" not in cached.text
+
+
+def _parse_sse(raw: str) -> list[tuple[str, dict]]:
+    frames: list[tuple[str, dict]] = []
+    for block in raw.split("\n\n"):
+        event = None
+        data_lines: list[str] = []
+        for line in block.split("\n"):
+            if line.startswith("event:"):
+                event = line[len("event:"):].strip()
+            elif line.startswith("data:"):
+                data_lines.append(line[len("data:"):].strip())
+        if event and data_lines:
+            frames.append((event, json.loads("\n".join(data_lines))))
+    return frames
+
+
+def test_answer_chunk_splitter_roundtrip() -> None:
+    cases = [
+        "",
+        "你好。",
+        "第一句话。第二句话，还有第三句！",
+        "这是一段没有标点且超长的连续文字" * 5,
+        "短文本\n换行后继续写一段更长的内容，确保切块按边界进行。",
+    ]
+    for text in cases:
+        chunks = split_answer_chunks(text)
+        assert "".join(chunks) == text
+        assert all(chunks)
+        assert all(len(chunk) <= 24 for chunk in chunks)
+    assert split_answer_chunks("") == []
+    assert len(split_answer_chunks("第一句话。第二句话，还有第三句！")) > 1
+
+
+def test_chat_stream_answer_deltas_align_with_result(chat_ctx) -> None:
+    headers = {"X-User-Id": "user-answer", "X-Task-Id": "S-ANSWER-1", "Accept": "text/event-stream"}
+    resp = chat_ctx.client.post(
+        "/api/v1/chat/stream", headers=headers, json={"sessionId": "s-answer", "input": "你好"}
+    )
+    assert resp.status_code == 200
+    frames = _parse_sse(resp.text)
+    events = [name for name, _ in frames]
+    assert "thinking" in events and "answer" in events and events.count("result") == 1
+    assert events.index("answer") < events.index("result")
+    answer_deltas = [data["delta"] for name, data in frames if name == "answer"]
+    assert len(answer_deltas) > 1
+    result = next(data for name, data in frames if name == "result")
+    assert "".join(answer_deltas) == result["text"]
+    assert "rdmp_" not in result["text"] and "ToolNotAllowed" not in result["text"]
+    assert {"text", "status", "steps", "usage", "confidence", "evidence", "actions", "degraded", "degradeReason"} <= set(result)
+
+    sensitive = chat_ctx.client.post(
+        "/api/v1/chat/stream",
+        headers={"X-User-Id": "user-answer-pii", "Accept": "text/event-stream"},
+        json={"sessionId": "s-answer-pii", "input": "我的手机号是13812345678"},
+    )
+    pii_frames = _parse_sse(sensitive.text)
+    pii_answer = "".join(data["delta"] for name, data in pii_frames if name == "answer")
+    assert "13812345678" not in pii_answer
+    assert pii_answer == next(data for name, data in pii_frames if name == "result")["text"]
 
 
 def test_agent_native_tool_call_flow(monkeypatch) -> None:

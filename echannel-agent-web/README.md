@@ -9,7 +9,11 @@ npm install
 npm run dev
 ```
 
-默认 `http://localhost:5173`，`/api` 代理到后端网关 `http://localhost:8080`（前缀剥离与转发由网关负责）。
+默认 `http://localhost:5173`，`/api` 代理到 Python 后端网关 `http://localhost:9080`（前缀剥离与转发由网关负责）。如前后端分域部署，可设置 `VITE_GATEWAY_URL=http://localhost:9080` 直连网关。
+
+## 对话流式输出
+
+AI 助手对话经 `/api/agent/api/v1/chat/stream` 消费 SSE：先实时展示阶段进展，再按 `answer` 增量帧逐段输出正文，最终 `result` 帧落地置信度、证据、用量等元信息并收起思考过程。若设置 `VITE_AGUI_ENABLED=true`，则改走 `/api/runtime/agui`，按 `TEXT_MESSAGE_CONTENT` 多帧增量渲染。断流或超时时保留已输出正文并展示可读错误与追踪号，用户可按同一任务标识手动重试。
 
 ## 构建
 

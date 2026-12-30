@@ -35,6 +35,10 @@ interface Item {
   text: string
   meta?: ChatResponse
   error?: boolean
+  /** 正文增量帧到达后、最终结果帧落地前为 true */
+  streaming?: boolean
+  /** 断流/超时错误文案；已渲染的正文增量保留在 text 中 */
+  errorMessage?: string
   /** 从历史记录回填的消息不展示本轮模型用量 */
   fromHistory?: boolean
   /** 本轮思考过程；完成后自动收起，可手动展开回看 */
@@ -190,6 +194,9 @@ async function deleteConversation(id: string) {
 function applyResult(item: Item, data: ChatResponse) {
   item.text = data.text
   item.meta = data
+  item.streaming = false
+  item.error = false
+  item.errorMessage = undefined
   if (item.thinking.length === 0) {
     item.thinking = stepsOf(data.steps)
   }
@@ -199,8 +206,10 @@ function applyResult(item: Item, data: ChatResponse) {
 }
 
 function applyError(item: Item, e: unknown) {
-  item.text = e instanceof Error ? e.message : '请求失败'
+  // 保留已渲染的正文增量，错误单独展示，避免断流时清空内容
+  item.errorMessage = e instanceof Error ? e.message : '请求失败'
   item.error = true
+  item.streaming = false
   item.thinkingOpen = false
 }
 
@@ -224,17 +233,23 @@ async function runTurn(text: string, allowed: string[], reuse?: RetryContext) {
   loadingSummary.value = '正在理解并处理…'
   await scrollToBottom()
 
-  let gotThinking = false
+  let gotAnyFrame = false
   let gotResult = false
   try {
     const handle = aguiEnabled
-      ? runAguiTurn(item, text, traceId, taskId, [], () => { gotThinking = true }, () => { gotResult = true })
+      ? runAguiTurn(item, text, traceId, taskId, [], () => { gotAnyFrame = true }, () => { gotResult = true })
       : api.chatStream(sessionId.value, text, allowed, traceId, taskId, (event) => {
       if (event.event === 'thinking') {
-        gotThinking = true
+        gotAnyFrame = true
         item.thinking.push(event.data)
         item.thinkingOpen = true
         loadingSummary.value = event.data.summary
+        scrollToBottom()
+      } else if (event.event === 'answer') {
+        gotAnyFrame = true
+        item.streaming = true
+        item.text += event.data.delta ?? ''
+        loadingSummary.value = '正在输出回复…'
         scrollToBottom()
       } else if (event.event === 'result') {
         gotResult = true
@@ -251,7 +266,7 @@ async function runTurn(text: string, allowed: string[], reuse?: RetryContext) {
       throw new ApiError(-1, '连接已中断，未收到最终结果。', traceId)
     }
   } catch (e) {
-    if (!gotThinking && !gotResult) {
+    if (!gotAnyFrame && !gotResult) {
       // 尚未收到任何阶段帧：自动回退同步接口，沿用同一任务标识保证幂等
       try {
         const data = await api.chat(sessionId.value, text, allowed, traceId, taskId)
@@ -285,10 +300,15 @@ function runAguiTurn(item: Item, text: string, traceId: string, taskId: string,
       loadingSummary.value = event.delta
       scrollToBottom()
     } else if (event.type === AGUI_EVENTS.TEXT_MESSAGE_CONTENT && event.delta) {
+      item.streaming = true
       item.text += event.delta
+      loadingSummary.value = '正在输出回复…'
       scrollToBottom()
     } else if (event.type === AGUI_EVENTS.RUN_FINISHED) {
       onResult()
+      item.streaming = false
+      item.error = false
+      item.errorMessage = undefined
       item.interrupt = extractInterrupt(event.outcome)
       item.thinkingOpen = false
       if (!item.meta) {
@@ -326,6 +346,8 @@ async function resumeInterrupt(item: Item, decision: 'APPROVE' | 'REJECT') {
   item.text = ''
   item.thinking = []
   item.error = false
+  item.errorMessage = undefined
+  item.streaming = false
   item.meta = undefined
   loading.value = true
   loadingSummary.value = decision === 'APPROVE' ? '正在按授权继续执行…' : '已取消本次操作…'
@@ -442,14 +464,16 @@ onMounted(async () => {
             v-for="item in items"
             :key="item.id"
             class="msg"
-            :class="[`msg--${item.role}`, item.error ? 'msg--error' : '']"
+            :class="[`msg--${item.role}`]"
           >
             <div
-              v-if="item.role === 'assistant' && !item.error"
+              v-if="item.role === 'assistant'"
               class="msg__body md"
+              :class="{ 'msg__body--streaming': item.streaming }"
               v-html="renderMarkdown(item.text)"
             ></div>
             <div v-else class="msg__body pre">{{ item.text }}</div>
+            <div v-if="item.errorMessage" class="warnbox warnbox--error">{{ item.errorMessage }}</div>
 
             <div v-if="item.meta" class="msg__meta">
               <span class="tag" :class="confidenceClass(item.meta)">
@@ -892,5 +916,26 @@ onMounted(async () => {
 
 .msg__body.md :deep(tbody tr:nth-child(even)) {
   background: #fafbfc;
+}
+
+/* 正文增量输出时的光标提示 */
+.msg__body--streaming::after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 13px;
+  margin-left: 4px;
+  vertical-align: -2px;
+  background: var(--primary);
+  animation: cursor-blink 0.8s steps(1) infinite;
+}
+
+@keyframes cursor-blink {
+  50% { opacity: 0; }
+}
+
+.warnbox--error {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 </style>

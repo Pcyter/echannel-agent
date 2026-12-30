@@ -51,7 +51,7 @@ export const api = {
     })
   },
 
-  /** 流式对话：思考阶段与最终结果分帧回调，返回可取消句柄。 */
+  /** 流式对话：思考阶段、正文增量与最终结果分帧回调，返回可取消句柄。 */
   chatStream(sessionId: string, input: string, allowedTools: string[],
              traceId: string, taskId: string,
              onEvent: (event: ChatStreamEvent) => void): StreamHandle {
@@ -63,7 +63,7 @@ export const api = {
       taskId,
       timeoutMs: 210_000,
       onEvent: (event, data) => {
-        if (event === 'thinking' || event === 'result' || event === 'error') {
+        if (event === 'thinking' || event === 'answer' || event === 'result' || event === 'error') {
           onEvent({ event, data } as ChatStreamEvent)
         }
       }

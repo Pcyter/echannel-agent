@@ -77,6 +77,12 @@ async def chat_stream(request: Request, req: ChatRequest) -> StreamingResponse:
             except Exception:
                 pass
 
+        def on_answer(delta: str) -> None:
+            try:
+                loop.call_soon_threadsafe(queue.put_nowait, ("answer", delta))
+            except Exception as exc:  # noqa: BLE001 - 流式推送为旁路
+                logger.debug("chat.answer 入队失败 type=%s", type(exc).__name__)
+
         async def worker() -> None:
             try:
                 data = await asyncio.to_thread(
@@ -89,6 +95,7 @@ async def chat_stream(request: Request, req: ChatRequest) -> StreamingResponse:
                     task_id=task_id,
                     trace_id=trace_id,
                     on_step=on_step,
+                    on_answer=on_answer,
                 )
                 await queue.put(("result", data))
             except BizError as exc:
@@ -114,6 +121,9 @@ async def chat_stream(request: Request, req: ChatRequest) -> StreamingResponse:
                     "elapsedMs": int((time.perf_counter() - started) * 1000),
                 }
                 yield _sse("thinking", frame)
+                continue
+            if kind == "answer":
+                yield _sse("answer", {"delta": payload})
                 continue
             if kind == "result":
                 yield _sse("result", payload)

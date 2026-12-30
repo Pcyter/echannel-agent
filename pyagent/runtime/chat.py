@@ -13,6 +13,7 @@ from pyagent.runtime.decomposition import decompose_query_result
 from pyagent.runtime.guard import mask_obj, mask_text
 from pyagent.runtime.model_gateway import UsageInfo
 from pyagent.runtime.persona import filter_user_text
+from pyagent.runtime.streaming import emit_answer_chunks
 from pyagent.session.history import prompt_history_from_detail
 from pyagent.session.store import SessionData
 from pyagent.state import AppState
@@ -84,6 +85,7 @@ class ChatService:
         task_id: str | None = None,
         trace_id: str | None = None,
         on_step: Callable[[str, str], None] | None = None,
+        on_answer: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
         self.validate(session_id, input_text)
         user = user_id or current_user_id()
@@ -105,6 +107,7 @@ class ChatService:
                 task_id=task_id,
                 trace_id=trace,
                 on_step=on_step,
+                on_answer=on_answer,
             )
             if idem_key and not data.get("degraded"):
                 self.state.idempotency_store.put(idem_key, data)
@@ -131,6 +134,7 @@ class ChatService:
         task_id: str | None,
         trace_id: str,
         on_step: Callable[[str, str], None] | None,
+        on_answer: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
         settings = self.settings
         state = self.state
@@ -226,6 +230,7 @@ class ChatService:
                 final_text = f"{final_text}\n{decomp.failure_note}"
 
         final_text = filter_user_text(final_text)
+        emit_answer_chunks(final_text, on_answer)
 
         data: dict[str, Any] = {
             "sessionId": session_id,

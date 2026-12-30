@@ -6,9 +6,9 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      // V1.4：所有 /api/** 统一转发后端网关 :8080（前缀剥离与转发由网关负责）
+      // 所有 /api/** 统一转发 Python 网关 :9080（前缀剥离与转发由网关负责）
       '/api': {
-        target: 'http://localhost:8080',
+        target: 'http://127.0.0.1:9080',
         changeOrigin: true
       }
     }

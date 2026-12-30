@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from dataclasses import replace
@@ -304,7 +305,14 @@ def test_agui_stream_and_reject_resume(ctx) -> None:
     assert '"status":"completed"' in raw
     assert '"traceId":"trace-agui"' in raw
     assert "REASONING_MESSAGE_CONTENT" in raw
-    assert "event: TEXT_MESSAGE_CONTENT" in raw
+    frames = _agui_frames(raw)
+    types = [frame["type"] for frame in frames]
+    assert types.count("TEXT_MESSAGE_CONTENT") > 1
+    content_frames = [frame for frame in frames if frame["type"] == "TEXT_MESSAGE_CONTENT"]
+    assert len({frame["messageId"] for frame in content_frames}) == 1
+    assert types.index("TEXT_MESSAGE_CONTENT") < types.index("TEXT_MESSAGE_END") < types.index("RUN_FINISHED")
+    assert "rdmp_" not in "".join(frame["delta"] for frame in content_frames)
+    assert "ToolNotAllowed" not in "".join(frame["delta"] for frame in content_frames)
 
     reject = ctx.client.post(
         "/agui",
@@ -317,11 +325,43 @@ def test_agui_stream_and_reject_resume(ctx) -> None:
         },
     )
     assert reject.status_code == 200
-    assert "已取消本次操作，未写入任何数据" in reject.text
     assert "event: RUN_FINISHED" in reject.text
+    reject_frames = _agui_frames(reject.text)
+    reject_deltas = [frame["delta"] for frame in reject_frames if frame["type"] == "TEXT_MESSAGE_CONTENT"]
+    assert len(reject_deltas) > 1
+    assert "".join(reject_deltas) == "已取消本次操作，未写入任何数据"
 
 
-def test_gateway_rate_limit_cors_trace_and_logs(tmp_path, caplog) -> None:
+def _agui_frames(raw: str) -> list[dict]:
+    frames: list[dict] = []
+    for block in raw.split("\n\n"):
+        data_lines = [line[len("data:"):].strip() for line in block.split("\n") if line.startswith("data:")]
+        if data_lines:
+            frames.append(json.loads("\n".join(data_lines)))
+    return frames
+
+
+def test_agui_reply_frames_chunked_with_interrupt_contract() -> None:
+    from pyagent.interop.agui import _reply_frames
+
+    text = "新建需求需要你授权后才能继续，请确认是否批准。这条说明较长，便于验证多帧增量。"
+    reply = {"text": text, "status": "NEEDS_CLARIFICATION", "degraded": True, "degradeReason": "需要授权"}
+    frames = _reply_frames("thread-int", "run-int", reply, "trace-int")
+    contents = [frame for frame in frames if frame["type"] == "TEXT_MESSAGE_CONTENT"]
+    assert len(contents) > 1
+    assert len({frame["messageId"] for frame in contents}) == 1
+    assert "".join(frame["delta"] for frame in contents) == text
+    types = [frame["type"] for frame in frames]
+    assert types.index("TEXT_MESSAGE_END") < types.index("RUN_FINISHED")
+    finished = frames[-1]
+    assert finished["outcome"]["status"] == "interrupted"
+    assert finished["outcome"]["interrupts"][0]["prompt"] == text
+    assert finished["outcome"]["interrupts"][0]["interruptId"] == "thread-int-write-confirm"
+    assert finished["outcome"]["resume"][0]["interruptId"] == "thread-int-write-confirm"
+
+
+def test_gateway_rate_limit_cors_trace_and_logs(tmp_path, caplog, monkeypatch) -> None:
+    monkeypatch.setattr("pyagent.rdmp.db.ping_db", lambda settings: True)
     settings = _settings(
         tmp_path,
         rate_limit_capacity=10,

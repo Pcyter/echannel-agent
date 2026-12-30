@@ -52,6 +52,10 @@ export interface ThinkingStep {
   elapsedMs: number
 }
 
+export interface StreamAnswerFrame {
+  delta: string
+}
+
 export interface StreamErrorFrame {
   message: string
   traceId?: string
@@ -59,6 +63,7 @@ export interface StreamErrorFrame {
 
 export type ChatStreamEvent =
   | { event: 'thinking'; data: ThinkingStep }
+  | { event: 'answer'; data: StreamAnswerFrame }
   | { event: 'result'; data: ChatResponse }
   | { event: 'error'; data: StreamErrorFrame }
 

@@ -469,18 +469,29 @@ class GuardedModelGateway:
     ) -> tuple[str, list[ToolCall], str | None, int, int]:
         lc_messages = _to_lc_messages(messages)
         timeout = _timeout_bundle(provider)
+        connect = timeout.connect or 3.0
+        read = timeout.read or 60.0
         if provider.name == "dashscope":
             from langchain_openai import ChatOpenAI
 
-            model = ChatOpenAI(
-                model=provider.model,
-                base_url=provider.base_url,
-                api_key=provider.api_key or "sk-placeholder",
-                timeout=timeout,
-                max_tokens=max_tokens,
-                max_retries=0,
-                temperature=0,
-            )
+            kwargs: dict[str, Any] = {
+                "model": provider.model,
+                "base_url": provider.base_url,
+                "api_key": provider.api_key or "sk-placeholder",
+                "max_tokens": max_tokens,
+                "max_retries": 0,
+                "temperature": 0,
+            }
+            if "request_timeout" in ChatOpenAI.model_fields:
+                try:
+                    import httpx2
+
+                    kwargs["request_timeout"] = httpx2.Timeout(read, connect=connect, write=read, pool=connect)
+                except ImportError:
+                    kwargs["request_timeout"] = read
+            else:
+                kwargs["timeout"] = timeout
+            model = ChatOpenAI(**kwargs)
         else:
             from langchain_anthropic import ChatAnthropic
 
@@ -490,16 +501,22 @@ class GuardedModelGateway:
             headers = {"anthropic-version": provider.anthropic_version}
             if provider.name == "newland":
                 headers["Authorization"] = f"Bearer {provider.auth_token}"
-            model = ChatAnthropic(
-                model=provider.model,
-                base_url=base,
-                api_key=provider.auth_token if provider.name == "newland" else provider.api_key,
-                max_tokens=max_tokens,
-                timeout=timeout,
-                default_headers=headers,
-                max_retries=0,
-                temperature=0,
-            )
+            kwargs = {
+                "model": provider.model,
+                "base_url": base,
+                "api_key": provider.auth_token if provider.name == "newland" else provider.api_key,
+                "max_tokens": max_tokens,
+                "default_headers": headers,
+                "max_retries": 0,
+                "temperature": 0,
+            }
+            if "default_request_timeout" in ChatAnthropic.model_fields:
+                import anthropic
+
+                kwargs["default_request_timeout"] = anthropic.Timeout(read, connect=connect, write=read, pool=connect)
+            else:
+                kwargs["timeout"] = timeout
+            model = ChatAnthropic(**kwargs)
         if tools:
             model = model.bind_tools(tools)
         ai_message = model.invoke(lc_messages)
