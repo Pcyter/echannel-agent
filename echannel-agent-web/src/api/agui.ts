@@ -2,7 +2,7 @@ import { httpStream, newTraceId } from './http'
 import type { StreamHandle } from './http'
 
 /**
- * AG-UI 事件帧契约（前端 ↔ 独立 AgentScope 运行时 :8082）。
+ * AG-UI 事件帧契约（前端 ↔ 单体入口 /api/runtime/agui 后的问答运行时）。
  * 仅承载面向用户的中文摘要与恢复字段，不解析原始思维链或工具入参原文。
  */
 export interface AguiEvent {
@@ -74,7 +74,7 @@ export function extractInterrupt(outcome?: AguiOutcome | null): AguiInterrupt | 
   return Array.isArray(list) && list.length > 0 ? list[0] : null
 }
 
-/** AG-UI 流入口：经网关 /api/runtime/agui 转发到独立问答运行时（:8082）。 */
+/** AG-UI 流入口：经单体入口 /api/runtime/agui 分发到进程内问答运行时。 */
 export function aguiStream(
   threadId: string,
   message: string,

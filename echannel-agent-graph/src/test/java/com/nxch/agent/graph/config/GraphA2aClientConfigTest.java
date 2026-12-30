@@ -17,6 +17,7 @@ class GraphA2aClientConfigTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(ConfigurationPropertiesAutoConfiguration.class))
+            .withPropertyValues("agent.graph.standalone=true")
             .withUserConfiguration(GraphA2aClientConfig.class);
 
     @Test

@@ -10,11 +10,14 @@ import org.springframework.context.annotation.Configuration;
 import java.time.Duration;
 
 /**
- * app 侧 A2A 客户端装配。业务侧只依赖 {@link A2aClient} 接口，
+ * app 侧 HTTP A2A 客户端装配。业务侧只依赖 {@link A2aClient} 接口，
  * 后续替换为 `spring-ai-agent` 实现时只改本配置类。
+ *
+ * <p>单体默认 {@code agent.monolith.inprocess=true} 使用进程内客户端；
+ * 置为 false 时回退 HTTP 客户端（工作流分析委托与 {@code agent.runtime.mode=a2a} 共用）。</p>
  */
 @Configuration
-@ConditionalOnProperty(name = "agent.runtime.mode", havingValue = "a2a")
+@ConditionalOnProperty(name = "agent.monolith.inprocess", havingValue = "false", matchIfMissing = true)
 public class A2aClientConfig {
 
     @Bean

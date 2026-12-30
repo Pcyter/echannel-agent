@@ -29,11 +29,15 @@ public class WorkflowToolsModeReporter {
 
     @EventListener(ApplicationReadyEvent.class)
     public void report() {
+        if ("inprocess".equalsIgnoreCase(mode)) {
+            log.info("需求工具模式=inprocess：模块化单体进程内直连需求平台服务层，数据面不经过 HTTP 端口");
+            return;
+        }
         if ("rdmp".equalsIgnoreCase(mode)) {
             log.info("需求工具模式=rdmp：预检与流转走需求平台真实接口，数据面 {}", rdmpUrl);
             return;
         }
         log.warn("需求工具模式={}：进程内桩实现，新建需求只落内存、既有需求评审会被直接拒绝；"
-                + "需要真实写库请设置 agent.workflow-tools.mode=rdmp（或启动参数 --agent.workflow-tools.mode=rdmp）", mode);
+                + "需要真实写库请设置 agent.workflow-tools.mode=rdmp（或 inprocess）后重试", mode);
     }
 }

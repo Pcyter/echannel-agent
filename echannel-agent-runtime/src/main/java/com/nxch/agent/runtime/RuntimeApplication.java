@@ -4,6 +4,8 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 
+import java.util.Map;
+
 /**
  * 独立 AgentScope 问答服务入口（:8082）。
  *
@@ -19,6 +21,16 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 public class RuntimeApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(RuntimeApplication.class, args);
+        SpringApplication application = new SpringApplication(RuntimeApplication.class);
+        application.setDefaultProperties(Map.of(
+                "spring.application.name", "echannel-agent-runtime",
+                "server.port", "8082",
+                "spring.profiles.active", "newland",
+                "spring.config.import",
+                "classpath:config/logging.yml,classpath:config/redis.yml,classpath:config/runtime.yml",
+                "agent.runtime.standalone", "true",
+                "agent.runtime.a2a.endpoint-prefix", ""
+        ));
+        application.run(args);
     }
 }

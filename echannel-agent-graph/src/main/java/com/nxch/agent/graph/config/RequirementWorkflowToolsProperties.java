@@ -8,7 +8,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * <p>{@code mode=local} 使用进程内实现，只够跑通流程、不写业务库；
  * {@code mode=rdmp} 走需求平台受控 REST 接口，预检与流转会真正改变业务库状态。</p>
  *
- * @param mode       数据面实现：{@code local}（默认）或 {@code rdmp}
+ * @param mode       数据面实现：{@code local}（默认，无业务库桩）、{@code rdmp}（HTTP 调需求平台）
+ *                   或 {@code inprocess}（单体进程内直连需求平台服务层）
  * @param rdmpUrl    需求平台基地址
  * @param timeoutMs  单次调用超时（毫秒）
  * @param defaultUserId 调用方未提供身份时的兜底操作人

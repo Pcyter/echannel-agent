@@ -47,7 +47,7 @@ class RdmpClientTest {
         server.start();
         RdmpProperties props = new RdmpProperties();
         props.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
-        client = new RdmpClient(props);
+        client = new HttpRdmpClient(props);
     }
 
     @AfterEach

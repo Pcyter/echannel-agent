@@ -8,7 +8,7 @@ import com.nxch.agent.rdmp.service.BizException;
 import com.nxch.agent.rdmp.service.DictService;
 import com.nxch.agent.rdmp.service.RequirementService;
 import com.nxch.agent.rdmp.controller.DictController;
-import com.nxch.agent.rdmp.controller.GlobalExceptionHandler;
+import com.nxch.agent.rdmp.controller.RdmpGlobalExceptionHandler;
 import com.nxch.agent.rdmp.controller.RequirementController;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,7 +54,7 @@ class RequirementApiContractTest {
         mvc = MockMvcBuilders.standaloneSetup(
                         new RequirementController(requirementService),
                         new DictController(dictService))
-                .setControllerAdvice(new GlobalExceptionHandler())
+                .setControllerAdvice(new RdmpGlobalExceptionHandler())
                 .build();
     }
 

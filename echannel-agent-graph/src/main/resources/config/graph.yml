@@ -1,10 +1,5 @@
-server:
-  port: 8085
-  shutdown: graceful
-
+# 需求审批工作流专属配置（独立启动由 GraphApplication 导入；模块化单体由 app 统一导入）
 spring:
-  application:
-    name: echannel-agent-graph
   config:
     import:
       - classpath:config/logging.yml
@@ -20,8 +15,7 @@ graph:
 
 agent:
   a2a:
-    base-url: ${A2A_BASE_URL:http://localhost:8085}
-    # 委托独立 AgentScope 问答运行时执行只读需求分析（零写授权）
+    # 委托 AgentScope 问答运行时执行只读需求分析（零写授权）
     runtime-url: ${A2A_RUNTIME_URL:http://localhost:8082}
     # 建连超时、单次 HTTP 请求上限与委托轮询总预算三者分离
     connect-timeout-ms: ${A2A_CONNECT_TIMEOUT_MS:2000}
@@ -29,9 +23,8 @@ agent:
     poll-timeout-ms: ${A2A_POLL_TIMEOUT_MS:120000}
     delegate-enabled: ${A2A_DELEGATE_ENABLED:true}
   workflow-tools:
-    # local：进程内实现，只跑流程不写业务库；
-    # rdmp：走需求平台真实接口（预检/流转真改库）
-    mode: ${WORKFLOW_TOOLS_MODE:rdmp}
+    # local：进程内骨架实现，只跑流程不写业务库；
+    # rdmp：走需求平台真实接口（预检/流转真改库）；inprocess：单体进程内直连需求平台服务层
     rdmp-url: ${RDMP_URL:http://localhost:8084}
     timeout-ms: ${WORKFLOW_TOOLS_TIMEOUT_MS:5000}
     default-user-id: ${WORKFLOW_TOOLS_USER_ID:workflow-agent}
@@ -42,7 +35,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics
   endpoint:
     health:
       show-details: always

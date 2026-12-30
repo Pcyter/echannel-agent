@@ -14,6 +14,7 @@ import com.nxch.agent.core.runtime.AgentRuntime;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.runtime.dialogue.UserFacingText;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,21 +43,38 @@ import java.util.concurrent.Executors;
  * 同一任务标识已有在跑分析时不重复发起第二轮。对话链路仍保持同步返回。</p>
  */
 @RestController
-@RequestMapping
+@RequestMapping("${agent.runtime.a2a.endpoint-prefix:/runtime}")
 @Slf4j
 public class A2aRuntimeEndpoint {
 
     private final AgentRuntime runtime;
     private final A2aTaskStore tasks;
-    private final String baseUrl;
+    private final String rpcUrl;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
+    @Autowired
     public A2aRuntimeEndpoint(AgentRuntime runtime,
                               A2aTaskStore tasks,
-                              @Value("${agent.a2a.base-url:http://localhost:8082}") String baseUrl) {
+                              @Value("${agent.a2a.base-url:http://localhost:8082}") String baseUrl,
+                              @Value("${agent.monolith.public-base-url:}") String publicBaseUrl) {
         this.runtime = runtime;
         this.tasks = tasks;
-        this.baseUrl = baseUrl;
+        this.rpcUrl = resolveRpcUrl(baseUrl, publicBaseUrl);
+    }
+
+    /** 兼容独立启动与既有单测的三参构造。 */
+    public A2aRuntimeEndpoint(AgentRuntime runtime, A2aTaskStore tasks, String baseUrl) {
+        this(runtime, tasks, baseUrl, "");
+    }
+
+    private static String resolveRpcUrl(String baseUrl, String publicBaseUrl) {
+        if (publicBaseUrl != null && !publicBaseUrl.isBlank()) {
+            String base = publicBaseUrl.endsWith("/")
+                    ? publicBaseUrl.substring(0, publicBaseUrl.length() - 1) : publicBaseUrl;
+            return base + "/api/runtime/a2a";
+        }
+        String base = baseUrl == null || baseUrl.isBlank() ? "http://localhost:8082" : baseUrl;
+        return (base.endsWith("/") ? base.substring(0, base.length() - 1) : base) + "/a2a";
     }
 
     /**
@@ -66,7 +84,6 @@ public class A2aRuntimeEndpoint {
      */
     @GetMapping("/.well-known/agent-card.json")
     public AgentCard agentCard() {
-        String rpcUrl = baseUrl + "/a2a";
         return new AgentCard(
                 "echannel-agent-runtime",
                 "独立 AgentScope 多轮问答运行时，承接多轮思考、多工具调用与长会话记忆",

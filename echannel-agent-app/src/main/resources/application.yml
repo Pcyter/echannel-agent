@@ -1,15 +1,21 @@
 server:
-  port: 8081
+  # 模块化单体：默认监听原网关端口 8080，可用 --server.port 覆盖
+  port: 8080
   shutdown: graceful
 
 spring:
   application:
     name: echannel-agent
-  # 共享配置（echannel-agent-common）：日志格式 + Redis 参数已抽到 common 模块（echannel-agent-common）
+  # 共享配置（echannel-agent-common）与各模块专属配置（config/<module>.yml）
   config:
     import:
       - classpath:config/logging.yml
       - classpath:config/redis.yml
+      - classpath:config/datasource.yml
+      - classpath:config/runtime.yml
+      - classpath:config/graph.yml
+      - classpath:config/rdmp.yml
+      - classpath:config/gateway.yml
   profiles:
     active: newland
   threads:
@@ -77,23 +83,53 @@ agent:
   tools:
     config-snapshot:
       allow-demo: true
-  # RDMP 上游：app 与 rdmp 编译零依赖，仅运行时 HTTP 调用（:8084）
+  # RDMP 地址（独立启动/回退时使用；单体进程内实现不经过 HTTP）
   rdmp:
     base-url: ${RDMP_BASE_URL:http://localhost:8084}
     connect-timeout-ms: 1000
     read-timeout-ms: 3000
-  # 运行时拓扑开关：embedded=内嵌（兼容/回滚）；a2a=通过 A2A 调用独立问答运行时（:8082）
+    # 单体由统一入口过滤链处理 TraceContext/CORS，关闭独立 rdmp 的 TraceIdFilter 与 CorsFilter
+    standalone: false
+  # 运行时拓扑开关：embedded=内嵌（单体默认，已在本进程）；a2a=通过 A2A 客户端调用问答运行时
   runtime:
     mode: embedded
+    # 单体由统一入口过滤链处理 TraceContext，关闭独立 runtime 的 TraceIdFilter
+    standalone: false
+  # 独立启动回退组件的装配开关：单体由 app 进程内实现/入口过滤链等价提供，统一关闭
+  graph:
+    standalone: false
+  gateway:
+    standalone: false
   a2a:
     runtime-url: ${A2A_RUNTIME_URL:http://localhost:8082}
     graph-url: ${A2A_GRAPH_URL:http://localhost:8085}
     timeout-seconds: 30
+    # 任务状态落盘目录：重启后仍能按同一任务标识取回结果，空值表示只保留进程内缓存
+    task-store-dir: ${A2A_TASK_STORE_DIR:./data/a2a-tasks}
+    # 委托独立 AgentScope 问答运行时执行只读需求分析（零写授权）
+    connect-timeout-ms: ${A2A_CONNECT_TIMEOUT_MS:2000}
+    delegate-timeout-ms: ${A2A_DELEGATE_TIMEOUT_MS:30000}
+    poll-timeout-ms: ${A2A_POLL_TIMEOUT_MS:120000}
+    delegate-enabled: ${A2A_DELEGATE_ENABLED:true}
+  # 工作流节点工具面：单体默认进程内直连需求平台服务层，不经过 HTTP 端口
+  workflow-tools:
+    mode: inprocess
+  # 需求查询结果结构化解构：默认关闭，由 newland profile 在真实模型通道下开启
+  decomposition:
+    enabled: false
+    max-items: 10
+    timeout-seconds: 20
+    max-tokens: 4096
+  monolith:
+    # 模块化单体开关：进程内调用模块能力（false 时回退 HTTP 客户端，需要独立服务在运行）
+    inprocess: true
+    # 单体对外基地址：用于 AgentCard 等自描述端点，按 /api/{runtime,graph} 前缀可达
+    public-base-url: ${AGENT_PUBLIC_BASE_URL:http://localhost:8080}
 
 logging:
   level:
     root: INFO
     com.nxch.agent: DEBUG
+    com.nxch.agent.gateway: INFO
     AUDIT: INFO
-  # pattern.console 已上移至 config/logging.yml（三服务统一，优先级高于本文件）
-
+  # pattern.console 已上移至 config/logging.yml（各形态统一，优先级高于本文件）

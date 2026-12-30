@@ -1,21 +1,13 @@
-server:
-  port: 8080
-
+# 独立网关专属路由表（仅 GatewayApplication 导入；模块化单体由进程内入口过滤链分发，不启用本路由）
 spring:
-  application:
-    name: echannel-agent-gateway
-  # 共享配置（echannel-agent-common）：日志格式已抽到 common 模块（echannel-agent-common）；路由为本服务专有
-  config:
-    import: classpath:config/logging.yml
   main:
     web-application-type: servlet
   cloud:
     gateway:
       server:
         webmvc:
-          # G01：路由表。D3 已定 yml 起步，预置路由只读（G02 管理页只读展示）
-          # 上游地址一律走占位符（P6-2）：默认值仅覆盖本地单机演示，部署时用环境变量覆盖，
-          # 避免"打进产物就是 localhost"导致上线后全部 502。
+          # 路由表只读：预置路由固定在此 yml，无运行时增删改入口
+          # 上游地址一律走占位符：默认值仅覆盖本地单机演示，部署时用环境变量覆盖
           routes:
             - id: rdmp
               uri: ${GATEWAY_ROUTE_RDMP_URI:http://localhost:8084}
@@ -26,7 +18,7 @@ spring:
                 - StripPrefix=2
                 # 去除上游自带的 CORS 头，避免与网关 CORS 叠加成两份导致浏览器判失败
                 - RemoveResponseHeader=Access-Control-Allow-Origin
-                - RemoveResponseHeader=Access-Control-Allow-Credentials                
+                - RemoveResponseHeader=Access-Control-Allow-Credentials
             - id: agent
               uri: ${GATEWAY_ROUTE_AGENT_URI:http://localhost:8081}
               predicates:
@@ -53,25 +45,3 @@ spring:
                 - StripPrefix=2
                 - RemoveResponseHeader=Access-Control-Allow-Origin
                 - RemoveResponseHeader=Access-Control-Allow-Credentials
-
-# 网关配置
-gateway:
-  # 对话类路由全局限流（拦 /api/agent|graph|runtime/**，共用同一令牌桶；ADR-20261220-03）
-  rate-limit:
-    capacity: 10
-    refill-per-second: 5
-    # 限流拒绝日志每秒上限：缺省 20；写 0 表示不限制（每条都落）。超出部分合并为一条 summary
-    log-max-per-second: 20
-
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info
-  endpoint:
-    health:
-      show-details: always
-
-logging:
-  level:
-    com.nxch.agent.gateway: INFO

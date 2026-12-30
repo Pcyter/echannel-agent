@@ -24,10 +24,48 @@
             <groupId>com.nxch</groupId>
             <artifactId>echannel-agent-core</artifactId>
         </dependency>
-        <!-- 独立问答运行时的共享实现（迁移自本模块，保持包路径与契约不变） -->
+        <!-- 独立问答运行时的共享实现（迁移自本模块，保持包路径与契约不变）。
+             AgentScope 传递的旧版 MCP SDK 与 RDMP 的 Spring AI MCP 2.2.1 冲突，单体统一使用 2.2.1。 -->
         <dependency>
             <groupId>com.nxch</groupId>
             <artifactId>echannel-agent-runtime</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>io.modelcontextprotocol.sdk</groupId>
+                    <artifactId>mcp</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>io.modelcontextprotocol.sdk</groupId>
+                    <artifactId>mcp-core</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>io.modelcontextprotocol.sdk</groupId>
+                    <artifactId>mcp-json</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>io.modelcontextprotocol.sdk</groupId>
+                    <artifactId>mcp-json-jackson2</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <!-- 模块化单体聚合：启动进程内装配工作流、需求平台与网关能力 -->
+        <dependency>
+            <groupId>com.nxch</groupId>
+            <artifactId>echannel-agent-graph</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.nxch</groupId>
+            <artifactId>echannel-agent-rdmp</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.nxch</groupId>
+            <artifactId>echannel-agent-gateway</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.springframework.cloud</groupId>
+                    <artifactId>spring-cloud-starter-gateway-server-webmvc</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
 
         <dependency>
@@ -51,6 +89,24 @@
         <dependency>
             <groupId>io.agentscope</groupId>
             <artifactId>agentscope-core</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>io.modelcontextprotocol.sdk</groupId>
+                    <artifactId>mcp</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>io.modelcontextprotocol.sdk</groupId>
+                    <artifactId>mcp-core</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>io.modelcontextprotocol.sdk</groupId>
+                    <artifactId>mcp-json</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>io.modelcontextprotocol.sdk</groupId>
+                    <artifactId>mcp-json-jackson2</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
 
         <dependency>

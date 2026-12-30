@@ -4,6 +4,8 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 
+import java.util.Map;
+
 /**
  * 需求审批工作流服务。
  *
@@ -15,6 +17,16 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 public class GraphApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(GraphApplication.class, args);
+        SpringApplication application = new SpringApplication(GraphApplication.class);
+        application.setDefaultProperties(Map.of(
+                "spring.application.name", "echannel-agent-graph",
+                "server.port", "8085",
+                "spring.config.import", "classpath:config/logging.yml,classpath:config/graph.yml",
+                "agent.workflow-tools.mode", "rdmp",
+                "agent.a2a.base-url", "http://localhost:8085",
+                "agent.graph.standalone", "true",
+                "agent.graph.a2a.endpoint-prefix", ""
+        ));
+        application.run(args);
     }
 }

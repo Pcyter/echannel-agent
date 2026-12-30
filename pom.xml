@@ -53,6 +53,30 @@
                 <artifactId>echannel-agent-common</artifactId>
                 <version>${echannel-agent.version}</version>
             </dependency>
+            <!-- MCP 2.2.1 的注解工具需要 jsonschema 5.x 的 JacksonSchemaModule；
+                 锁定 5.x 且必须排在 BOM import 之前（dependencyManagement 先声明者生效），
+                 避免被其他依赖仲裁回 4.38.0 导致单体启动缺类 -->
+            <dependency>
+                <groupId>com.github.victools</groupId>
+                <artifactId>jsonschema-generator</artifactId>
+                <version>5.0.0</version>
+            </dependency>
+            <dependency>
+                <groupId>com.github.victools</groupId>
+                <artifactId>jsonschema-module-jackson</artifactId>
+                <version>5.0.0</version>
+            </dependency>
+            <dependency>
+                <groupId>com.github.victools</groupId>
+                <artifactId>jsonschema-module-swagger-2</artifactId>
+                <version>5.0.0</version>
+            </dependency>
+            <!-- MCP 2.2.1 的 json-schema 校验器要求 3.x；同样锁定在 BOM import 之前 -->
+            <dependency>
+                <groupId>com.networknt</groupId>
+                <artifactId>json-schema-validator</artifactId>
+                <version>3.0.8</version>
+            </dependency>
             <dependency>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-dependencies</artifactId>
@@ -108,6 +132,11 @@
             <dependency>
                 <groupId>com.nxch</groupId>
                 <artifactId>echannel-agent-runtime</artifactId>
+                <version>${echannel-agent.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.nxch</groupId>
+                <artifactId>echannel-agent-rdmp</artifactId>
                 <version>${echannel-agent.version}</version>
             </dependency>
 

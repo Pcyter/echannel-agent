@@ -1,10 +1,5 @@
-server:
-  port: 8084
-
+# 需求平台专属配置（独立启动由 RdmpApplication 导入；模块化单体由 app 统一导入）
 spring:
-  application:
-    name: echannel-agent-rdmp
-  # 共享配置（echannel-agent-common）：日志格式 + 数据库参数已抽到 common 模块（echannel-agent-common）
   config:
     import:
       - classpath:config/logging.yml
@@ -21,11 +16,11 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics
   endpoint:
     health:
-      show-details: when_authorized
+      show-details: always
 
 logging:
   level:
-    root: info
+    root: INFO

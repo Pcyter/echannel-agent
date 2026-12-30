@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BASE="${AGENT_BASE:-http://localhost:8081}"
+BASE="${AGENT_BASE:-http://localhost:8080/api/agent}"
+ROOT="${BASE%/api/agent}"
 
 section() {
   echo
@@ -9,7 +10,7 @@ section() {
 }
 
 section "1. health"
-health=$(curl -sf "$BASE/actuator/health")
+health=$(curl -sf "$ROOT/actuator/health")
 echo "$health"
 echo "$health" | grep -q '"status":"UP"' || { echo "service not ready"; exit 1; }
 

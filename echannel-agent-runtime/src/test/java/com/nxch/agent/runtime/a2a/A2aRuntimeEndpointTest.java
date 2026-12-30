@@ -102,6 +102,18 @@ class A2aRuntimeEndpointTest {
     }
 
     @Test
+    @DisplayName("单体形态：AgentCard 地址使用单体入口前缀地址")
+    void agentCardUsesMonolithPublicBaseUrl() {
+        A2aRuntimeEndpoint monolith = new A2aRuntimeEndpoint((AgentRequest request, ToolContext context) ->
+                new AgentReply("t-2", "已收到", List.of(), Confidence.HIGH, List.of(),
+                        Usage.unavailable(), false, null, TurnStatus.COMPLETED, List.of(), null),
+                tasks, "http://localhost:8082", "http://localhost:8080/");
+
+        assertThat(monolith.agentCard().supportedInterfaces().get(0).url())
+                .isEqualTo("http://localhost:8080/api/runtime/a2a");
+    }
+
+    @Test
     @DisplayName("对话链路 SendMessage 保持同步：可用 GetTask 查到同一任务，重复发送不重复执行")
     void sendMessageAndGetTask() {
         Map<String, Object> params = Map.of(

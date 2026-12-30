@@ -2,12 +2,18 @@
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-$base = "http://localhost:8081"
+$base = "http://localhost:8080/api/agent"
 if ($env:AGENT_BASE) { $base = $env:AGENT_BASE }
+$root = $base -replace '/api/agent$', ''
 
 function Decode($response) {
     $json = [System.Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray())
     return $json | ConvertFrom-Json
+}
+
+function Get-RootJson($path) {
+    $response = Invoke-WebRequest -Uri "$root$path" -UseBasicParsing
+    return Decode $response
 }
 
 function Get-Json($path) {
@@ -29,7 +35,7 @@ function Section($name) {
 }
 
 Section "1. health"
-$health = Get-Json "/actuator/health"
+$health = Get-RootJson "/actuator/health"
 Write-Host "status: $($health.status)"
 if ($health.status -ne "UP") { throw "service not ready" }
 

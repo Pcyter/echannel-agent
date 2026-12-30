@@ -17,6 +17,8 @@
 
 > **路径普查说明（2026-12-29，变更 `audit-spec-doc-paths`）**：本文件（连同 `README.md`、`docs/ARCHITECTURE.md`）的反引号路径引用已按当时代码做全量普查，逐条判定与处置见 `openspec/changes/archive/2026-12-29-audit-spec-doc-paths/path-audit.md`；仍保留的行号引用以该清单标注的基线提交为准，代码变动后行号可能漂移，以路径为准。
 
+> **单体口径提示（2026-12-30，变更 `convert-to-modular-monolith` / `monolith v1.0`）**：项目已改造为**模块化单体**：`echannel-agent-app` 为聚合组装根，唯一可执行包 `echannel-agent-app/target/echannel-agent.jar` 单进程监听 `8080`；`/api/agent/**`、`/api/rdmp/**`、`/api/graph/**`、`/api/runtime/**` 旧前缀由进程内入口过滤链分发（StripPrefix 等价、限流与路由日志同原网关口径）；模块间默认进程内调用（`agent.monolith.inprocess=true`，置 `false` 回退 HTTP 需独立服务）。各模块独立启动入口与端口（`gateway 8080 / app 8081 / runtime 8082 / rdmp 8084 / graph 8085`）仅保留为回退形态。本提示之后正文中仍保留的「五进程/多进程/跨进程 HTTP/A2A 直连根路径」等表述属于 V3.0 及更早快照，现行拓扑、端口、路由与验收以本提示、`README.md` 与 `docs/ARCHITECTURE.md` 为准；接口/业务语义未变，不以历史端口描述作为现行验收依据。
+
 **修订记录**
 
 | 版本 | 日期 | 变更 |
@@ -71,7 +73,7 @@
 
 ### 2.4 演示成功标准（摘要，可验证）
 
-- 通过 `scripts/demo-up.ps1 -WithWeb`（或 `scripts/demo-up.sh up local --web`）启动后，前端 `:5173`、网关 `:8080`、rdmp `:8084`、Agent `:8081` 均可达。
+- 通过 `scripts/demo-up.ps1 -WithWeb`（或 `scripts/demo-up.sh up local --web`）启动后，前端 `:5173` 与模块化单体入口 `:8080` 可达；经 `:8080` 的 `/api/agent/**`、`/api/rdmp/**`、`/api/graph/**`、`/api/runtime/**` 旧前缀均可在同一进程内访问（独立回退端口 `:8081`/`:8082`/`:8084`/`:8085` 仅在单模块独立启动时使用）。
 - `scripts/e2e-smoke.ps1`（app 8 段，第 8 段为「任务执行入口已下线」404 断言）全通过；`scripts/smoke-rdmp.sh` 26/26 通过（含项目接口 404/1001 断言）。
 - 经网关端到端 25 项断言通过（历史基线，含需求主链与工具调用）；浏览器全视图走查通过且控制台 0 error。
 - `newland` 模式：`GET /api/v1/admin/model/ping` 返回 `newland-coding`；经网关 `/api/agent/api/v1/chat` 两轮同会话成功；前端对话返回真实模型的结构化输出。
@@ -128,10 +130,10 @@
 
 ### 4.1 In Scope
 
-- 内网单机演示部署与启停脚本（`scripts/demo-up.ps1` / `scripts/demo-up.sh`、`scripts/mysql/*`）。
+- 内网单机演示部署与启停脚本（`scripts/demo-up.ps1` / `scripts/demo-up.sh` 默认启动模块化单体单进程、`scripts/mysql/*`）。
 - **Agent**：对话（守门/脱敏/L2 拦截/审计日志/会话）、**基于 AgentScope 的多轮思考与问答（本期新增，§7）**、友好度优化（§8）、运行摘要、工具清单、模型通道（mock / dashscope / ollama / agnes / newland；以 `local` 与 `newland` 演示为主）、对话式 RDMP 工具（当前 4 个：需求 create/query/approve/reject，另有 2 个只读演示工具，工具调用必经大模型整理 JSON，WRITE 默认拒绝、显式授权）。
 - **RDMP**：需求编号、分页/详情、编辑 diff + 乐观锁、8 状态机流转、评论、历史、统计、字典、错误码、自有 MySQL；`t_req_project` 为历史遗留表（保留列与数据，无读写路径）。
-- **网关**：yml 路由与 StripPrefix、Trace/User 头透传、`/api/agent/**` 令牌桶限流（已实现，`RateLimitFilter`）；`/routes`、`/health/{id}` 与健康聚合 `/api/v1/gateway/health` 均已下线（后者随 `slim-code-30`），现以各服务 `/actuator/health` 为准。
+- **网关**：模块化单体由 `app` 进程内入口过滤链等价提供 yml 路由与 StripPrefix、Trace/User 头透传、`/api/agent/**` 等三前缀令牌桶限流（`MonolithEntryFilter`）及路由日志；独立 `echannel-agent-gateway` 作为回退形态保留原路由与限流实现。`/routes`、`/health/{id}` 与健康聚合 `/api/v1/gateway/health` 均已下线（后者随 `slim-code-30`），现以单体/各服务 `/actuator/health` 为准。
 - **前端控制台**：四视图（需求/字典/流程/运维台，对话为右下浮动抽屉；网关只读视图已移除）、统一请求出口（默认 60s 超时、chat 180s、429 提示）、Element Plus、无路由库/无 pinia。
 - **验证基线**：`scripts/e2e-smoke.ps1`、`scripts/smoke-rdmp.sh`、`docs/rdmp-deliverables/`（1~14 号交付文档）、浏览器与 UAT 测试报告；V2.0 新增多轮问答验收用例（见 §8.6）。
 
@@ -159,29 +161,33 @@
 ### 5.1 运行拓扑
 
 ```text
-浏览器（前端控制台 :5173，Vue3 + Vite）
-  |  /api/**  （Vite proxy -> http://localhost:8080；或 VITE_GATEWAY_URL 指定的网关）
+浏览器（前端控制台 :5173，Vue3 + Vite，/api 代理到单体 http://localhost:8080）
+  |
   v
-后端网关 echannel-agent-gateway（:8080）
-  |-- /api/rdmp/**  (StripPrefix=2) --> rdmp（:8084） --MySQL--> rdmpdb（:3306）
-  `-- /api/agent/** (StripPrefix=2) --> app（:8081） --守门--> 模型通道（newland 默认 / local Mock 等）
-网关 -- 30s 轮询各上游 /actuator/health --> rdmp / app
+模块化单体 echannel-agent-app（:8080，唯一可执行包 echannel-agent.jar）
+  |-- /api/rdmp/**   (StripPrefix=2 等价) --> 需求平台能力（同一进程） --MySQL--> rdmpdb（:3306）
+  `-- /api/agent/**  (StripPrefix=2 等价) --> Agent 编排能力（同一进程） --守门--> 模型通道（newland 默认 / local Mock 等）
+      /api/graph/**  (StripPrefix=2 等价) --> 需求审批 Graph 工作流能力（同一进程）
+      /api/runtime/** (模块路径)          --> AgentScope 问答运行时协议能力（同一进程）
 ```
 
-| 服务/进程 | 端口 | 说明 | 关键配置/入口 |
-|---|---|---|---|
+| 服务/进程 | 端口（单体 / 独立回退） | 说明 | 关键配置/入口 |
+| --- | --- | --- | --- |
 | 前端 `echannel-agent-web` | 5173 | Vue 3 + Vite + TS + Element Plus；顶栏四视图（需求/字典/流程/运维台，对话为右下浮动抽屉）；Vite proxy `/api` → 8080 | `echannel-agent-web/vite.config.ts`、`echannel-agent-web/src/App.vue` |
-| 后端网关 `echannel-agent-gateway` | 8080 | yml 路由 + StripPrefix=2 + Trace/User 透传 + Agent 路由限流（健康聚合与 30s 探活已随 `slim-code-30` 下线，现以各服务 `/actuator/health` 为准） | `echannel-agent-gateway/src/main/resources/application.yml` |
-| Agent 启动模块 `echannel-agent-app` | 8081 | 对话/多轮问答/管理/对话式需求；默认 profile `newland`；演示脚本默认 `local` | `echannel-agent-app/src/main/resources/application.yml` |
-| 需求平台 `echannel-agent-rdmp` | 8084 | 需求/流转/评论/历史/统计/字典；自有 MySQL，运行期不调用 app | `echannel-agent-rdmp/src/main/resources/application.yml` |
+| 模块化单体 `echannel-agent-app` | **8080**（回退 8081） | 聚合 common/core/runtime/graph/rdmp/gateway 单进程运行：HTTP 接入、进程内入口过滤链（旧前缀分发/限流/路由日志）、对话/多轮问答/管理/对话式需求/工作流/需求平台；默认 profile `newland`，演示脚本默认 `local` | `echannel-agent-app/src/main/resources/application.yml`、`AgentApplication` |
+| 独立回退网关 `echannel-agent-gateway` | 回退 8080 | 原 yml 路由 + StripPrefix=2 + Trace/User 透传 + Agent 路由限流（仅独立启动时使用） | `echannel-agent-gateway/src/main/resources/config/gateway-routes.yml` |
+| 独立回退运行时 `echannel-agent-runtime` | 回退 8082 | AgentScope 问答运行时、A2A / AG-UI（单体中由 app 装配） | `echannel-agent-runtime/src/main/resources/config/runtime.yml` |
+| 独立回退工作流 `echannel-agent-graph` | 回退 8085 | 需求审批工作流、A2A 端点（单体中由 app 装配） | `echannel-agent-graph/src/main/resources/config/graph.yml` |
+| 独立回退需求平台 `echannel-agent-rdmp` | 回退 8084 | 需求/流转/评论/历史/统计/字典；自有 MySQL（单体中由 app 装配） | `echannel-agent-rdmp/src/main/resources/config/rdmp.yml` |
 | MySQL 8 | 3306 | RDMP 自有库 `rdmpdb`（7 张表） | `scripts/mysql/01_schema.sql`、`02_dict_init.sql`、`03_dict_item_version.sql`、`04_requirement_project_id_nullable.sql` |
 
-**路由与转发规则**（`echannel-agent-gateway/src/main/resources/application.yml:17-35`）：
+**路由与转发规则**（单体为进程内入口过滤链 `MonolithEntryFilter`，独立网关同原 yml 路由）：
 
-- `/api/rdmp/**` → `http://localhost:8084`，`StripPrefix=2`（例：`/api/rdmp/api/v1/requirements` → `8084/api/v1/requirements`）。
-- `/api/agent/**` → `http://localhost:8081`，`StripPrefix=2`。
-- 网关移除上游 `Access-Control-Allow-Origin` / `Access-Control-Allow-Credentials`，避免与网关自身 CORS 叠加。
-- `GuardedModelGateway` 是唯一模型出网口；Raw 模型通道不暴露为 `@Primary` Bean（`echannel-agent-core/src/main/java/com/nxch/agent/core/model/ModelGatewayConfig.java:15-21`）。
+- `/api/rdmp/**` → 去两段前缀（例：`/api/rdmp/api/v1/requirements` → `/api/v1/requirements`）。
+- `/api/agent/**` → 去两段前缀（例：`/api/agent/api/v1/chat` → `/api/v1/chat`）。
+- `/api/graph/**` → 去两段前缀（例：`/api/graph/api/v1/workflows/debug/diagram` → `/api/v1/workflows/debug/diagram`）；协议端点 `/api/graph/a2a`、`/api/graph/.well-known/agent-card.json` 重写到模块路径 `/graph/**`。
+- `/api/runtime/**` → 重写到 `/runtime/**`（`/api/runtime/a2a`、`/api/runtime/.well-known/agent-card.json`、`/api/runtime/agui`）。
+- 单体响应不出现重复 CORS 头（由 gateway 模块统一 CORS 配置负责）；`GuardedModelGateway` 是唯一模型出网口（Raw 模型通道不暴露为 `@Primary` Bean，`echannel-agent-core/src/main/java/com/nxch/agent/core/model/ModelGatewayConfig.java`）。
 
 ### 5.2 模型通道
 
@@ -205,15 +211,15 @@
 | `agent.dialogue.timeout-seconds` | `180`（收敛 `[30,600]`） | 单轮对话整体超时；思维链通道单次即 20~70s，写死 90s 会误判成「模型服务不可用」 | `AgentProperties.Dialogue`、`AgentScopeDialogueRuntime.java`、`application-newland.yml` |
 | `RDMP_DB_URL` / `RDMP_DB_USER` / `RDMP_DB_PASSWORD` | `jdbc:mysql://localhost:3306/rdmpdb?...` / `root` / `123456` | rdmp 数据源（联调环境覆盖） | `echannel-agent-common/src/main/resources/config/datasource.yml` |
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | `127.0.0.1` / `6379` / 空 | app Redis（prod 会话） | `echannel-agent-common/src/main/resources/config/redis.yml` |
-| `AGENT_BASE` | `http://localhost:8081` | 冒烟脚本目标地址 | `scripts/e2e-smoke.sh/.ps1` |
+| `AGENT_BASE` | `http://localhost:8080/api/agent` | 冒烟脚本目标地址（旧前缀入口） | `scripts/e2e-smoke.sh/.ps1` |
 | `VITE_API_BASE` / `VITE_GATEWAY_URL` | `/api/agent/api/v1` / 空（同源相对路径） | 前端出口配置 | `echannel-agent-web/.env.development`、`echannel-agent-web/src/gateway/config.ts` |
 | `agent.guard.default-class` / `agent.guard.max-payload-bytes` | `L1` / `32768` | 守门分级与出网体积上限 | `echannel-agent-app/src/main/resources/application.yml`（33-35 行） |
 | `agent.session.store` / `agent.session.ttl-minutes` | `memory` / `120` | 会话存储与 TTL | 同上 `:56-58` |
 | `agent.dialogue.history-rounds` | `10` | 对话规划注入模型的最近会话消息条数 | `echannel-agent-runtime/src/main/java/com/nxch/agent/runtime/config/AgentProperties.java`（原标注 274-285 行已越界，该文件现 120 行） |
-| `agent.rdmp.*` | `http://localhost:8084`，connect 1000ms / read 3000ms | app 调 RDMP 的超时 | `Application.yml:65-68`、`RdmpProperties.java:10-18` |
+| `agent.rdmp.*` | `http://localhost:8084`，connect 1000ms / read 3000ms | 回退 HTTP 时 app 调 RDMP 的超时；单体默认进程内实现不使用 | `echannel-agent-app/src/main/resources/application.yml`、`RdmpProperties.java` |
 | `agent.approval.timeout-minutes` | `10` | 审批超时默认拒绝 | `application.yml:59-60` |
 | ~~`gateway.health.interval-ms` / `gateway.health.timeout-ms`~~ | ~~`30000` / `2000`~~ | 原网关探活周期与超时（已随 `slim-code-30` 下线，`echannel-agent-gateway/src/main/resources/application.yml` 已无 `gateway.health.*` 键） | — |
-| `gateway.rate-limit.capacity` / `gateway.rate-limit.refill-per-second` | `10` / `5` | Agent 路由令牌桶 | 同上 `:52-54`（已实现） |
+| `gateway.rate-limit.capacity` / `gateway.rate-limit.refill-per-second` | `10` / `5` | 三前缀共用令牌桶（单体入口过滤链与独立网关共用配置） | `echannel-agent-gateway/src/main/resources/config/gateway.yml`（单体由 app 导入） |
 
 > V2.0 新增能力所需配置（`agent.runtime.type` 等，待实施，见 §7.6）：需在实施时加入 `AgentProperties` 与 `application.yml`，默认值与开关策略待确认（Q-06）。
 

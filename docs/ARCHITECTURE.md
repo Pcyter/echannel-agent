@@ -1,7 +1,7 @@
 # echannel-agent 架构说明
 
 > 生成日期：2026-12-12，更新 2026-12-25　|　适用版本：1.0.0-SNAPSHOT（JDK 21 + Spring Boot 4.2.1）
-> §1–§8 为迁移前三进程基线；**§9 为当前五进程实现（权威口径）**。事实来源为源码与 `pom.xml`，不依赖 README 的历史描述。
+> §1–§8 为迁移前三进程基线；**§9 为拆分形态实现记录**。**现行口径（2026-12-30，变更 `convert-to-modular-monolith` / `monolith v1.0`）**：项目默认以模块化单体运行——`echannel-agent-app` 为聚合组装根，唯一可执行包 `echannel-agent-app/target/echannel-agent.jar` 单进程监听 `8080`；`/api/agent/**`、`/api/rdmp/**`、`/api/graph/**`、`/api/runtime/**` 旧前缀由进程内入口过滤链分发（StripPrefix 等价、限流与路由日志同原网关口径）；模块间调用默认进程内适配（`agent.monolith.inprocess=true`，`false` 时回退 HTTP）；各模块独立启动入口与端口（8081/8082/8084/8085/8080）仅作回退保留。§1–§9 中与上述冲突的端口/多进程/跨进程描述以本提示与 README 为准。事实来源为源码与 `pom.xml`，不依赖 README 的历史描述。
 > **路径与章节时效（2026-12-29，变更 `audit-spec-doc-paths`）**：本文件章节结构仍为 2026-12-12 版（未重写），但反引号路径引用已按当时代码普查校正；逐条判定见 `openspec/changes/archive/2026-12-29-audit-spec-doc-paths/path-audit.md`。已下线的实现（如内存审批 `ApprovalService`、网关健康聚合 `HealthProbeService`）保留原条目并就地标注「已下线」，不再作为当前实现描述。
 
 ---
@@ -48,7 +48,7 @@ flowchart TB
 | `echannel-agent-common` | 无业务语义叶子。配置资源（`application-*.yml`、`config/*.yml`、`logback-spring.xml`）、日志脱敏、统一信封与分页、唯一链路上下文、启动报告（`common.startup`，自动配置注册，五个服务共用） | `common.api`、`common.trace`、`common.log`、`common.startup`、`echannel-agent-common/src/main/resources/config/` |
 | `echannel-agent-core` | 契约 + 能力实现。工具接口与注册表、运行时端口与 DTO、数据分级/脱敏/守门、会话、审批状态机、审计；并入原 `model`（`core.model`，五通道 + `GuardedModelGateway`）与 `tools`（`core.tool.impl`，2 个只读工具） | `core.tool`、`core.runtime`、`core.guard`、`core.session`、`core.approval`、`core.model` |
 | `echannel-agent-app` | 启动与接入。HTTP Controller、配置属性、Redis 会话、`TraceIdFilter` | `app.controller`、`app.dto`、`app.config`、`app.session` |
-| `echannel-agent-web` | Vue 3 + Vite + TS 控制台，独立构建，Vite 代理 `/api` 到 `:8081` | `echannel-agent-web/src/` |
+| `echannel-agent-web` | Vue 3 + Vite + TS 控制台，独立构建，Vite 代理 `/api` 到 `:8080`（单体入口） | `echannel-agent-web/src/` |
 
 > 包边界（B1）：每个服务的类只落在自己的根包下——`runtime` 的对话运行时、rdmp 工具、会话/历史存储、配置属性统一在 `com.nxch.agent.runtime.{config,conversation,dialogue,rdmp,session}`，A2A/AG-UI 端点在 `com.nxch.agent.runtime.{a2a,agui}`；`app` 的类只在 `com.nxch.agent.app.*`。两模块不再共用包名（2026-12-26 由 `remediate-dev-standards-violations` 批量迁移，`git mv` 保留历史）。
 
@@ -153,22 +153,22 @@ bash scripts/e2e-smoke.sh          # 8 段：health / summary / tools / ping / �
 
 ---
 
-## 9. 当前实现：五进程 + Graph / A2A / AG-UI（权威）
+## 9. 当前实现：模块化单体（默认）/ 独立回退形态 + Graph / A2A / AG-UI
 
-> 变更 `graph-agentscope-a2a-split` 落地后的实际拓扑；与 §1–§8 冲突时以本节为准。
+> **现行拓扑（monolith v1.0）**：单进程 `echannel-agent-app`（唯一可执行包，默认 `:8080`）聚合全部模块；`/api/{agent,rdmp,graph,runtime}/**` 由进程内入口过滤链分发，模块间默认进程内调用。下列五节点拓扑为拆分与独立回退形态（保留的模块边界与回退端口）：`gateway :8080`、`app :8081`、`runtime :8082`、`graph :8085`、`rdmp :8084`。与 §1–§8 冲突时以本提示与本节的单体口径为准。
 
 ```mermaid
 flowchart TB
-    Web[Vue 3 控制台 :5173<br/>SSE /chat/stream 或 VITE_AGUI_ENABLED=true] -->|/api| GW
-    GW[echannel-agent-gateway :8080<br/>StripPrefix=2 + 限流]
-    GW -->|/api/agent/**| APP[echannel-agent-app :8081<br/>HTTP 接入 / 编排 / 契约适配]
-    GW -->|/api/runtime/**| RT[echannel-agent-runtime :8082<br/>AgentScope 多轮问答 / A2A / AG-UI]
-    GW -->|/api/graph/**| GRAPH[echannel-agent-graph :8085<br/>StateGraph / HITL / A2A]
-    GW -->|/api/rdmp/**| RDMP[echannel-agent-rdmp :8084<br/>需求平台 / MySQL / MCP 工具面]
-    APP -->|A2A 1.0 JSON-RPC| RT
-    GRAPH -->|A2A 1.0 只读委托分析| RT
-    GRAPH -->|MCP 受控工具| RDMP
-    RT -->|REST| RDMP
+    Web[Vue 3 控制台 :5173<br/>SSE /chat/stream 或 VITE_AGUI_ENABLED=true] -->|/api 代理到 :8080| MONO
+    MONO[echannel-agent-app 单体进程 :8080<br/>进程内入口过滤链：旧前缀分发 / 限流 / 路由日志]
+    MONO -->|/api/agent/**| APP[app 能力 :8081<br/>HTTP 接入 / 编排 / 契约适配]
+    MONO -->|/api/runtime/**| RT[runtime 能力 :8082<br/>AgentScope 多轮问答 / A2A / AG-UI]
+    MONO -->|/api/graph/**| GRAPH[graph 能力 :8085<br/>StateGraph / HITL / A2A]
+    MONO -->|/api/rdmp/**| RDMP[rdmp 能力 :8084<br/>需求平台 / MySQL / MCP 工具面]
+    APP -.->|进程内 A2A 适配（回退 HTTP）| RT
+    GRAPH -.->|进程内只读委托（回退 A2A）| RT
+    GRAPH -.->|进程内工具（回退 MCP/REST）| RDMP
+    RT -.->|进程内 RdmpClient（回退 REST）| RDMP
     subgraph Shared[共享依赖]
         CORE[echannel-agent-core<br/>守门 / 会话 / A2A / AG-UI 契约 / 模型适配 / 内置工具]
         COMMON[echannel-agent-common<br/>配置资源 / 脱敏 / 信封 / TraceContext]
@@ -178,22 +178,22 @@ flowchart TB
     GRAPH --> CORE
     CORE --> COMMON
     RDMP --> COMMON
-    GW --> COMMON
+    GW[独立回退 echannel-agent-gateway :8080<br/>原 yml 路由 + 限流] --> COMMON
 ```
 
 ### 9.1 模块与依赖
 
-| 模块 | 端口 | 职责 | 依赖 |
+| 模块 | 端口（单体内：进程内入口 `:8080`；独立回退端口） | 职责 | 依赖 |
 | --- | --- | --- | --- |
 | `echannel-agent-common` | — | 配置资源、日志脱敏、统一信封与分页、唯一 `TraceContext`、启动报告（`common.startup`，自动配置注册） | 无（本项目内零依赖） |
 | `echannel-agent-core` | — | 契约、守门、会话、审批、A2A/AG-UI 协议实现、模型适配（`core.model`）、内置只读工具（`core.tool.impl`） | common |
-| `echannel-agent-runtime` | 8082 | 从 app 抽出的 `AgentScopeDialogueRuntime`、rdmp 工具、会话/历史存储、A2A 与 AG-UI 端点 | common + core |
-| `echannel-agent-graph` | 8085 | `RequirementApprovalGraph`、`ApprovalWorkflowService`、文件检查点、A2A 端点 | common + core + `spring-ai-alibaba-graph-core:2.1.0.1` |
-| `echannel-agent-app` | 8081 | `ChatController`、`ChatTurnOrchestrator`、A2A 客户端适配 | common + core + runtime |
-| `echannel-agent-rdmp` | 8084 | 需求平台 + `spring-ai-starter-mcp-server-webmvc` 受控工具面 | common |
-| `echannel-agent-gateway` | 8080 | 四条前缀路由与令牌桶限流（`/api/agent/`、`/api/graph/`、`/api/runtime/`） | common |
+| `echannel-agent-runtime` | 回退 8082 | 从 app 抽出的 `AgentScopeDialogueRuntime`、rdmp 工具、会话/历史存储、A2A 与 AG-UI 端点（单体路径 `/runtime/**`，经 `/api/runtime/**` 访问） | common + core |
+| `echannel-agent-graph` | 回退 8085 | `RequirementApprovalGraph`、`ApprovalWorkflowService`、文件检查点、A2A 端点（单体协议路径 `/graph/**`，经 `/api/graph/**` 访问） | common + core + `spring-ai-alibaba-graph-core:2.1.0.1` |
+| `echannel-agent-app` | **单体入口 8080**（回退 8081） | 模块化单体组装根：聚合全部服务模块、统一入口过滤链（`app.monolith`）、`ChatController`、`ChatTurnOrchestrator`、进程内调用适配、A2A 客户端适配 | common + core + runtime + graph + rdmp + gateway |
+| `echannel-agent-rdmp` | 回退 8084 | 需求平台 + `spring-ai-starter-mcp-server-webmvc` 受控工具面与需求服务层 | common |
+| `echannel-agent-gateway` | 回退 8080 | 独立回退网关：四条前缀路由与令牌桶限流；单体形态由 app 进程内入口过滤链提供等价能力，共享 `gateway` 配置与限流/路由日志口径 | common |
 
-依赖方向：`common → core → 服务`。`app`/`graph`/`runtime` 依赖 `{common, core}`，`gateway`/`rdmp` 只依赖 `common`（不依赖 `core`——为减少模块数而反向依赖判违反）；`runtime` 的启动类由 `app` 显式排除（`AgentApplication` 用 `@SpringBootConfiguration + @EnableAutoConfiguration + @AutoConfigurationPackage + @ComponentScan(excludeFilters=RuntimeApplication.class)`）。`runtime` 可执行包加 `<classifier>exec</classifier>`，避免 `repackage` 覆盖被 `app` 依赖的主 artifact。
+依赖方向：`common → core → 服务`。`runtime`/`graph` 依赖 `{common, core}`，`gateway`/`rdmp` 只依赖 `common`（不依赖 `core`——为减少模块数而反向依赖判违反）；`app` 是唯一聚合根，依赖全部服务模块；跨服务进程内调用经调用方模块端口接口与 `app.monolith` 适配解耦。`AgentApplication` 扫描全局包并排除 `RuntimeApplication`、`GraphApplication`、`RdmpApplication`、`GatewayApplication`，同时 `@MapperScan("com.nxch.agent.rdmp.mapper")` 扫描需求平台 Mapper。`graph`/`rdmp`/`gateway`/`runtime` 可执行包均加 `<classifier>exec</classifier>`（主 artifact 为普通 jar 供聚合依赖，独立启动包为 `*-exec.jar`）。
 
 #### 9.1.1 对话能力与工具目录（`improve-dialogue-graph-approval-flow` 后口径）
 
@@ -221,12 +221,12 @@ flowchart TB
 - 驳回决策空意见直接返回可读失败且不 `updateState`，流程停留中断点；`persist` 的 REJECT 分支写意见与 `STATUS_REJECTED`，需求不落库；既有评审经 `transitionExisting` 流转（REJECT 必填意见）。
 - HITL 中断态判据为检查点快照 `StateSnapshot.next()` 指向非 `__END__`/`__START__` 的待执行节点（`getPendingInterruption` 对编译期 `interruptBefore` 返回空）；恢复走 `updateState` + `invoke(Map.of(), updated.withResume())`，批准/修改/驳回三路径幂等，驳回不落库。
 - 检查点：`FileSystemSaver`（`graph.checkpoint.type=file`，默认 `./data/graph-checkpoints`），可选 `MemorySaver`；`workflowId` 即 checkpoint `threadId` 与落库幂等键。
-- **编排式分析委托**：`analyze` 与 `review_precheck` 两个分析节点在 `NodeToolPermissions` 校验通过后（两节点均授予 `a2a_requirement_analysis`），经 `RequirementAnalysisDelegator` / `A2aRequirementAnalysisDelegator` 按 runtime AgentCard 的 `requirement_analysis` 技能发起 A2A 只读委托（`X-Allowed-Tools` 为空，`workflowId` 派生确定性 `taskId = a2a-analyze-<workflowId>`）。委托前先按 `taskId` 调一次 `GetTask`：对端已完成则直接复用产物，不重复发起分析（runtime 侧任务状态落 `agent.a2a.task-store-dir`，默认 `./data/a2a-tasks`，重启后仍可命中）；已失败则允许重新委托，其余非终态转 `GetTask` 轮询。
+- **编排式分析委托**：`analyze` 与 `review_precheck` 两个分析节点在 `NodeToolPermissions` 校验通过后（两节点均授予 `a2a_requirement_analysis`），经 `RequirementAnalysisDelegator` / `A2aRequirementAnalysisDelegator` 按 runtime AgentCard 的 `requirement_analysis` 技能发起只读委托（`X-Allowed-Tools` 为空，`workflowId` 派生确定性 `taskId = a2a-analyze-<workflowId>`）。**单体默认经进程内 `A2aClient`（`InProcessRuntimeA2aClient`）复用运行时 A2A 端点逻辑，不依赖 8082 端口；`agent.monolith.inprocess=false` 或独立 graph 启动时走 HTTP JSON-RPC A2A。** 委托前先按 `taskId` 调一次 `GetTask`：对端已完成则直接复用产物，不重复发起分析（runtime 侧任务状态落 `agent.a2a.task-store-dir`，默认 `./data/a2a-tasks`，重启后仍可命中）；已失败则允许重新委托，其余非终态转 `GetTask` 轮询。
 - **产物与降级**：runtime 要求模型按「摘要 / 风险点 / 建议」三行小标题输出，`RequirementAnalysisParser` 解析成 `status`/`summary`/`risks`/`suggestions`/`taskId`（结构不可识别时只给摘要，不猜风险与建议）；Graph 侧写入 `ANALYSIS`（委托结论 + 本地历史需求补充）、`ANALYSIS_SUMMARY`、`DELEGATED_TASK_ID`，`approvalOpinion` 基于中文摘要生成。不可达/版本不匹配/超时/产物非法均进入可读 `FAILED` 并保留检查点与任务标识，不生成审批意见、不写 RDMP；写工具被守门拒绝时被调侧返回 A2A `auth-required` 态与 `AUTHORIZATION_REQUIRED` 结论，调用方提示「需要写操作授权」，与「信息不足」（`input-required`）分开报。`agent.a2a.delegate-enabled=false` 回退 `LocalRequirementWorkflowTools` 本地只读查询；`agent.a2a.runtime-url` 默认 `http://localhost:8082`，`agent.a2a.delegate-timeout-ms` 默认 `15000`。
 - rdmp MCP 工具面：`rdmp_requirement_search`（只读）、`rdmp_requirement_write_opinion`（写）、`rdmp_requirement_persist`（写，事务+幂等）。`McpToolAuthorization` 校验 `X-User-Id`/`X-Trace-Id` 必填与写工具 `X-Allowed-Tools` 显式授权；Graph 侧 `NodeToolPermissions` 最小化绑定，双侧默认拒绝。
-- REST：`POST /api/v1/workflows/requirements`、`GET /api/v1/workflows/requirements/{workflowId}`、`POST /api/v1/workflows/requirements/{workflowId}/decision`（经网关加 `/api/graph` 前缀）。
+- REST：`POST /api/v1/workflows/requirements`、`GET /api/v1/workflows/requirements/{workflowId}`、`POST /api/v1/workflows/requirements/{workflowId}/decision`（单体经统一入口加 `/api/graph` 前缀，独立回退经网关加前缀）。
 - **既有需求评审的对外入口**：同一条 REST 提交接口以 `mode=existing` + `requirementId`/`reqCode` 进入评审链路（`ReviewTarget`），标题与描述可空；未声明 `mode` 时保持新建语义、标题与描述必填（缺失返回 400，`mode=existing` 但缺目标标识同样 400）。A2A 侧在 `SendMessage` 的 `submit` 分支接受同名 `mode`/`requirementId`/`reqCode` 参数，缺目标返回 `-32602`，任务 `metadata` 回带 `reviewMode`/`targetRequirementId`/`targetReqCode`，便于调用方核对命中的是哪条既有需求。
-- **当前边界与数据面切换**：`agent.workflow-tools.mode` 显式二选一——`local`（`LocalRequirementWorkflowTools` 进程内实现，只跑流程、不写业务库；仅用于单测与无业务库演示，默认取 `rdmp`）与 `rdmp`（`RdmpRequirementWorkflowTools` 走需求平台受控 REST：按编号/标识预检、按版本+操作人流转、创建需求并写审批意见）。两个实现都用显式 `@ConditionalOnProperty` 声明，不依赖 `@ConditionalOnMissingBean`。`application-local.yml` 已把五进程演示切到 `rdmp`，因此演示中的预检与流转会真正改动 rdmpdb；RDMP 的业务错误（如 1008「仅审批人可执行」）以响应体 `code/message` 上报，Graph 只把中文业务原因透给用户，内部细节统一降级为「请稍后重试」。注意：RDMP 侧无 `workflowId` 唯一键，新建需求的重复保护仍由图侧检查点与幂等键承担；新建需求在 RDMP 是 `DRAFT`，图内审批通过后按 `agent.workflow-tools.after-persist`（默认 `submit-review`）追加一次 `submit_review` 交回平台评审队列（`DRAFT→REVIEWING`），交回失败时如实上报「需求已创建 <reqCode>，但未能进入评审」。
+- **当前边界与数据面切换**：`agent.workflow-tools.mode` 显式三选一——`local`（`LocalRequirementWorkflowTools` 进程内桩，只跑流程、不写业务库）、`rdmp`（`RdmpRequirementWorkflowTools` 走需求平台受控 REST：按编号/标识预检、按版本+操作人流转、创建需求并写审批意见）与 `inprocess`（`InProcessRequirementWorkflowTools`，单体进程内直连需求平台服务层，不经 HTTP；单体默认）。实现均用显式 `@ConditionalOnProperty`/`@ConditionalOnExpression` 声明，不依赖 `@ConditionalOnMissingBean`；单体默认 `inprocess` 与 `agent.monolith.inprocess=true` 配套，`inprocess=false` 时回退 HTTP 实现。RDMP 的业务错误（如 1008「仅审批人可执行」）以响应体 `code/message` 上报，Graph 只把中文业务原因透给用户，内部细节统一降级为「请稍后重试」。注意：RDMP 侧无 `workflowId` 唯一键，新建需求的重复保护仍由图侧检查点与幂等键承担；新建需求在 RDMP 是 `DRAFT`，图内审批通过后按 `agent.workflow-tools.after-persist`（默认 `submit-review`）追加一次 `submit_review` 交回平台评审队列（`DRAFT→REVIEWING`），交回失败时如实上报「需求已创建 <reqCode>，但未能进入评审」。
 - **审批人（reviewer）随创建写入**：REST `SubmitRequest.reviewer` 与 A2A `params.reviewer` → 状态 `reviewer` → `PersistCommand.reviewer` → 创建请求体 `reviewer`；空值不发该字段。平台 `reviewerOnly` 判定为「reviewer 非空则必须 reviewer==operator，为空则 !operator.equals(reporter)」，因此若不显式指定审批人，提交人自己创建的评审在自己名下无法批准（1008「仅审批人可执行」）。历史数据同样适用：`REQ-20261227-0073` 已补 `submit_review` 到 `REVIEWING`，但其 reviewer 为空，仍需他人审批。
 - **新建必须登记审批人**：新建模式提交在进入状态图之前校验 `reviewer`，为空直接返回 `NEEDS_INPUT`（`missingFields=["需求审批人"]`）且**不创建检查点**；`reviewer` 已显式纳入 `keyStrategyFactory`，随快照持久化。REST 侧同一规则以 400「新建需求必须指定审批人」前置拦截；`mode=existing` 不登记审批人。对话链路的新建工具在未指定审批人时默认取当前操作人，避免对话创建后无人可批。
 - **决策身份校验**：`POST .../decision` 与 A2A `action=decide` 都必须携带 `X-User-Id`；服务端与快照登记的审批人比对，缺失、不一致或流程未登记审批人时返回可读 `failure` 并保持中断态，**不恢复流程、零写入**。既有需求评审只校验身份存在（审批人由数据面流转规则判定），不重复比对。
@@ -235,15 +235,17 @@ flowchart TB
 
 ### 9.3 A2A 1.0 / AG-UI 协议
 
-- A2A 零第三方依赖实现位于 `echannel-agent-core`：`A2aProtocol`（AgentCard / A2aTask / JSON-RPC 2.0，固定 `protocolVersion="1.0"`，含 `RequirementAnalysis` 结构化产物契约）、`A2aClient`、`HttpJsonRpcA2aClient`。runtime 与 graph 均发布 `GET /.well-known/agent-card.json` 与 `POST /a2a`（`SendMessage`/`GetTask`），AgentCard 仅声明已实现的 `JSONRPC` 绑定；app 侧 `A2aAgentRuntime` 经 `A2aClient` 调用 runtime，graph 侧 `A2aRequirementAnalysisDelegator` 按 runtime AgentCard 委托只读需求分析，透传身份/追踪/授权头，被调侧重新校验写授权；app 不直接调用 graph。
-- AG-UI：`AguiRuntimeEndpoint` + `AguiEventMapper` 在 `POST /agui`（网关 `/api/runtime/agui`）输出 `RUN_*`/`REASONING_MESSAGE_*`/`TOOL_CALL_*`/`TEXT_MESSAGE_*`/`CUSTOM`/`RUN_FINISHED`，只推用户可见中文摘要；`RUN_FINISHED.outcome.interrupts[]` 呈现待确认写操作，同 `threadId` 带 `resume[]` 恢复，`REJECT` 直接终止不调用运行时。
+- A2A 零第三方依赖实现位于 `echannel-agent-core`：`A2aProtocol`（AgentCard / A2aTask / JSON-RPC 2.0，固定 `protocolVersion="1.0"`，含 `RequirementAnalysis` 结构化产物契约）、`A2aClient`、`HttpJsonRpcA2aClient`。runtime 与 graph 均发布 AgentCard 与 JSON-RPC 端点（模块内 `/runtime` 与 `/graph` 前缀，对外经 `/api/runtime/**` 与 `/api/graph/**` 可达；独立回退服务仍为 `GET /.well-known/agent-card.json` 与 `POST /a2a`），AgentCard 仅声明已实现的 `JSONRPC` 绑定，单体地址按 `agent.monolith.public-base-url` 生成；app 侧 `A2aAgentRuntime` 与 graph 侧 `A2aRequirementAnalysisDelegator` 都经 `A2aClient` 端口协作——单体默认 `InProcessRuntimeA2aClient`（进程内复用运行时端点任务逻辑），`agent.monolith.inprocess=false` 时 `HttpJsonRpcA2aClient`。委托透传身份/追踪/授权头，被调侧重新校验写授权；app 不直接调用 graph。
+- AG-UI：`AguiRuntimeEndpoint` + `AguiEventMapper` 在模块内 `POST /runtime/agui`（单体对外 `/api/runtime/agui`）输出 `RUN_*`/`REASONING_MESSAGE_*`/`TOOL_CALL_*`/`TEXT_MESSAGE_*`/`CUSTOM`/`RUN_FINISHED`，只推用户可见中文摘要；`RUN_FINISHED.outcome.interrupts[]` 呈现待确认写操作，同 `threadId` 带 `resume[]` 恢复，`REJECT` 直接终止不调用运行时。
 - 前端：`echannel-agent-web/src/api/agui.ts` 解析帧，`ChatPanel.vue` 以 `VITE_AGUI_ENABLED` 切换，默认保留原 SSE `/chat/stream`。
 
 ### 9.4 模式开关与验证
 
-- `agent.runtime.mode=embedded|a2a`（默认 `embedded`）：`a2a` 时 app 侧内嵌 `AgentScopeDialogueRuntime` 与四个 rdmp 工具（query/create/approve/reject）退场，`A2aAgentRuntime` 生效；`scripts/demo-up.ps1 -Embedded` 回退三进程。
-- 启动脚本：`scripts/demo-up.ps1` 默认五进程（8080/8081/8082/8084/8085），覆盖端口占用检查、健康等待、`-Stop` 清理、`-WithWeb -Agui` 前端切换。
-- 验证口径：`mvn clean test` 全绿；`demo-up.ps1 -SkipBuild` 五进程 `/actuator/health` 均 200，双端 AgentCard 200 且 `protocolVersion=1.0`，经网关 AG-UI SSE 收到完整帧序列，`-Stop` 全部退出。
+- `agent.runtime.mode=embedded|a2a`（默认 `embedded`）：`a2a` 时 app 侧内嵌 `AgentScopeDialogueRuntime` 与四个 rdmp 工具（query/create/approve/reject）退场，`A2aAgentRuntime` 生效；单体默认经进程内 `A2aClient` 适配，`scripts/demo-up.ps1 -Embedded` 为兼容提示（单体已内置运行时）。
+- `agent.monolith.inprocess`（默认 `true`）：单体进程内调用开关（RDMP 客户端、工作流工具、A2A 客户端）；置 `false` 回退 HTTP 客户端（需独立服务在运行），入口过滤链与旧前缀分发保持不变。
+- 入口过滤链（`MonolithEntryFilter`）：`/api/agent|rdmp|graph|runtime/**` 前缀重写、Trace/User 头透传、三前缀共桶限流（`/api/rdmp/**` 与 `/actuator/health` 豁免）、`gateway.route`（`inprocess://<route>`）与 `gateway.route.miss` / 限流日志；对应 `openspec/specs/monolith-runtime`。
+- 启动脚本：`scripts/demo-up.ps1`/`demo-up.sh` 默认单进程（`echannel-agent-app/target/echannel-agent.jar`，8080），覆盖端口占用检查、健康等待、`-Stop`/`--no-build` 清理、`-WithWeb -Agui`/`--web` 前端切换；独立启动回退时的可执行包为 `echannel-agent-{gateway,rdmp,graph,runtime}-exec.jar`。
+- 验证口径：`mvn clean test` 全绿；单体 `local` 启动仅 8080 后端监听，`/actuator/health` 200，四类旧前缀与 `/api/runtime/.well-known/agent-card.json`、`/api/graph/.well-known/agent-card.json` 200（AgentCard 声明单体前缀地址），`/api/runtime/agui` SSE 帧序列完整，超限返回 429，`-Stop` 退出。
 
 ### 9.5 流程视图（只读查看）
 

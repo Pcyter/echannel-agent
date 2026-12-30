@@ -46,7 +46,7 @@ interface Item {
   interrupt?: AguiInterrupt | null
 }
 
-/** AG-UI 事件流开关：默认关闭保持既有 SSE 契约；开启后走独立运行时 :8082 */
+/** AG-UI 事件流开关：默认关闭保持既有 SSE 契约；开启后经 /api/runtime/agui 走单体入口 */
 const aguiEnabled = import.meta.env.VITE_AGUI_ENABLED === 'true'
 
 let seq = 0

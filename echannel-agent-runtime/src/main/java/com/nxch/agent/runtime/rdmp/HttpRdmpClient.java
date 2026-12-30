@@ -1,0 +1,207 @@
+package com.nxch.agent.runtime.rdmp;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nxch.agent.common.api.ApiResponse;
+import com.nxch.agent.common.api.PageResult;
+import com.nxch.agent.common.trace.TraceContext;
+import com.nxch.agent.core.tool.ToolException;
+import com.nxch.agent.runtime.config.RdmpProperties;
+import com.nxch.agent.runtime.dto.RdmpDtos.CreateRequirementRequest;
+import com.nxch.agent.runtime.dto.RdmpDtos.RequirementDetail;
+import com.nxch.agent.runtime.dto.RdmpDtos.RequirementView;
+import com.nxch.agent.runtime.dto.RdmpDtos.TransitionRequest;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+
+import java.util.Optional;
+import java.util.function.Supplier;
+
+/**
+ * RDMP HTTP 客户端实现。服务与需求平台编译零依赖时通过 8084 的 REST 接口交互。
+ * 统一处理 ApiResponse{code!=0} → ToolException，错误码进入异常 message 供证据链使用。
+ *
+ * <p>模块化单体默认使用 app 装配的进程内实现，本实现仅在独立启动或回退时生效。</p>
+ */
+@Component
+@ConditionalOnProperty(name = "agent.monolith.inprocess", havingValue = "false", matchIfMissing = true)
+public class HttpRdmpClient implements RdmpClient {
+
+    private static final ParameterizedTypeReference<ApiResponse<RequirementView>> VIEW_TYPE =
+            new ParameterizedTypeReference<>() {
+            };
+    private static final ParameterizedTypeReference<ApiResponse<RequirementDetail>> DETAIL_TYPE =
+            new ParameterizedTypeReference<>() {
+            };
+    private static final ParameterizedTypeReference<ApiResponse<PageResult<RequirementView>>> PAGE_TYPE =
+            new ParameterizedTypeReference<>() {
+            };
+
+    private final RestClient rest;
+
+    public HttpRdmpClient(RdmpProperties props) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(props.getConnectTimeoutMs());
+        factory.setReadTimeout(props.getReadTimeoutMs());
+        this.rest = RestClient.builder()
+                .baseUrl(props.getBaseUrl())
+                .requestFactory(factory)
+                .build();
+    }
+
+    /**
+     * 执行请求并统一错误语义。
+     *
+     * <p>RDMP 的业务错误（如 1004 编码重复）以 HTTP 4xx 返回，错误体仍是
+     * {@code {code,message,data,traceId}}。此处把 4xx/5xx 响应体解析回同一结构，
+     * 让错误码统一经 {@link #unwrap} 转成 {@code RDMP code=NNNN}（取体里的业务码，
+     * 解析不到时回落 HTTP 状态码），而不是把裸 HTTP 报文透给对话层。</p>
+     */
+    private <T> T call(String tool, Supplier<ApiResponse<T>> supplier) {
+        try {
+            return unwrap(tool, supplier.get());
+        } catch (HttpStatusCodeException e) {
+            throw new ToolException(tool, "RDMP code=" + errorCode(e)
+                    + " " + nullToEmpty(errorMessage(e)) + " traceId=" + nullToEmpty(errorTraceId(e)));
+        } catch (ResourceAccessException e) {
+            // D-07：连接不可达/上游故障不得与「需求不存在」混淆——文案必须带「需求平台」，
+            // UserFacingText.classify 据此命中「平台暂时不可用」分支而非「数据不存在」。
+            throw new RdmpUnavailableException(tool, "需求平台暂时不可用（" + tool + "）：" + e.getMessage(), e);
+        }
+    }
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    /** 取错误体中的业务错误码；解析不到时回落 HTTP 状态码。 */
+    private static int errorCode(HttpStatusCodeException e) {
+        String body = e.getResponseBodyAsString();
+        if (body != null && !body.isBlank()) {
+            try {
+                JsonNode node = MAPPER.readTree(body);
+                JsonNode code = node.get("code");
+                if (code != null && code.isNumber()) {
+                    return code.asInt();
+                }
+            } catch (Exception ignored) {
+                // 错误体非 JSON 时回落 HTTP 状态码
+            }
+        }
+        return e.getStatusCode().value();
+    }
+
+    /** 从错误响应体中取 message；解析失败时回落到原始报文。 */
+    private static String errorMessage(HttpStatusCodeException e) {
+        return parseErrorField(e, "message", e.getResponseBodyAsString());
+    }
+
+    private static String errorTraceId(HttpStatusCodeException e) {
+        return parseErrorField(e, "traceId", "");
+    }
+
+    private static String parseErrorField(HttpStatusCodeException e, String field, String fallback) {
+        String body = e.getResponseBodyAsString();
+        if (body == null || body.isBlank()) {
+            return fallback;
+        }
+        try {
+            JsonNode node = MAPPER.readTree(body);
+            JsonNode value = node.get(field);
+            return value == null || value.isNull() ? fallback : value.asText();
+        } catch (Exception ex) {
+            return fallback;
+        }
+    }
+
+    // [11] 数据面出口：整条对话链路真正改数据的位置，就是下面的创建/流转（含驳回）两个方法。
+    // 来源是 [10] 的工具实现与运行时审批编排；去向是需求平台 HTTP 接口；正常信号是解包出 RequirementView。
+    // 失败分界：4xx/5xx 包成 ToolException（带 code/msg/traceId），连不上包成 RdmpUnavailableException
+    //（文案必带「需求平台」，避免与「需求不存在」混淆）。
+    // 请求必须带同源 X-Trace-Id，数据面日志才能与对话侧按 traceId 串成一条链。
+    /** U05 新增需求。 */
+    @Override
+    public RequirementView create(CreateRequirementRequest body, String userId) {
+        return call(TOOL_CREATE, () -> rest.post()
+                .uri("/api/v1/requirements")
+                .header("Content-Type", "application/json")
+                .header("X-User-Id", userId)
+                .header("X-Trace-Id", TraceContext.traceIdOr("-"))
+                .body(body)
+                .retrieve()
+                .body(VIEW_TYPE));
+    }
+
+    // [11] 同属写出口：approve 与 reject 都经这一个方法，按 body.action 分流工具别名。
+    /** U09 审批流转：approve 固定走审批工具别名，reject 走驳回工具别名。 */
+    @Override
+    public RequirementView transition(long id, TransitionRequest body, String userId) {
+        String tool = "reject".equals(body == null ? null : body.action()) ? TOOL_REJECT : TOOL_APPROVE;
+        return call(tool, () -> rest.post()
+                .uri("/api/v1/requirements/{id}/transitions", id)
+                .header("Content-Type", "application/json")
+                .header("X-User-Id", userId)
+                .header("X-Trace-Id", TraceContext.traceIdOr("-"))
+                .body(body)
+                .retrieve()
+                .body(VIEW_TYPE));
+    }
+
+    /** U07 详情（审批取 version 用）。 */
+    @Override
+    public RequirementDetail detail(long id) {
+        return call(TOOL_APPROVE, () -> rest.get()
+                .uri("/api/v1/requirements/{id}", id)
+                .header("X-User-Id", "agent-reader")
+                .retrieve()
+                .body(DETAIL_TYPE));
+    }
+
+    /** U06 分页查询。 */
+    @Override
+    public PageResult<RequirementView> page(String status, String priority, String type,
+                                            String keyword, int page, int size) {
+        return page(status, priority, type, keyword, null, page, size);
+    }
+
+    /** U06 分页查询 + 可选需求编码精确过滤（reqCode eq 条件，不退化为标题模糊匹配）。 */
+    @Override
+    public PageResult<RequirementView> page(String status, String priority, String type,
+                                            String keyword, String reqCode, int page, int size) {
+        int p = Math.max(page, 1);
+        int s = size <= 0 ? 20 : Math.min(size, 100);
+        return call(TOOL_QUERY, () -> rest.get()
+                .uri(uri -> {
+                    uri.path("/api/v1/requirements")
+                            .queryParamIfPresent("status", Optional.ofNullable(status))
+                            .queryParamIfPresent("priority", Optional.ofNullable(priority))
+                            .queryParamIfPresent("type", Optional.ofNullable(type))
+                            .queryParamIfPresent("keyword", Optional.ofNullable(keyword))
+                            .queryParamIfPresent("reqCode", Optional.ofNullable(reqCode));
+                    return uri.queryParam("page", p)
+                            .queryParam("size", s)
+                            .build();
+                })
+                .header("X-User-Id", "agent-reader")
+                .retrieve()
+                .body(PAGE_TYPE));
+    }
+
+    private static <T> T unwrap(String tool, ApiResponse<T> resp) {
+        if (resp == null) {
+            throw new ToolException(tool, "上游无响应体");
+        }
+        if (resp.code() != 0) {
+            throw new ToolException(tool, "RDMP code=" + resp.code() + " " + nullToEmpty(resp.message())
+                    + " traceId=" + nullToEmpty(resp.traceId()));
+        }
+        return resp.data();
+    }
+
+    private static String nullToEmpty(String s) {
+        return s == null ? "" : s;
+    }
+}

@@ -35,7 +35,7 @@ import java.util.UUID;
  * 与 {@code resume[]} 恢复，中断前已完成的只读阶段不重跑。</p>
  */
 @RestController
-@RequestMapping
+@RequestMapping("${agent.runtime.a2a.endpoint-prefix:/runtime}")
 @Slf4j
 @RequiredArgsConstructor
 public class AguiRuntimeEndpoint {

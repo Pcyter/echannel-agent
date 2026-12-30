@@ -1,0 +1,26 @@
+# 网关共享配置（限流与日志口径；独立网关与模块化单体共用）
+spring:
+  config:
+    import:
+      - classpath:config/logging.yml
+
+gateway:
+  # 对话类路由全局限流（拦 /api/agent|graph|runtime/**，共用同一令牌桶）
+  rate-limit:
+    capacity: 10
+    refill-per-second: 5
+    # 限流拒绝日志每秒上限：缺省 20；写 0 表示不限制（每条都落）。超出部分合并为一条 summary
+    log-max-per-second: 20
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    com.nxch.agent.gateway: INFO

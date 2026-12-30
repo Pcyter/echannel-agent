@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # RDMP e2e 冒烟脚本（TASK-20261213-rdmp-be12）：健康 → 需求主链 → 评论历史 → 统计 → 字典
-# 前置：rdmp 应用已在 8084 运行（或 BASE 指定端口）、rdmpdb 可用
+# 前置：模块化单体或 rdmp 已运行（BASE 指定前缀入口，默认单体 8080 /api/rdmp）、rdmpdb 可用
 # 幂等：使用 SMOKE_ 前缀数据，重复执行前自动清理
 # 用法：bash scripts/smoke-rdmp.sh
 set -euo pipefail
-BASE=${BASE:-http://localhost:8084}
+BASE=${BASE:-http://localhost:8080/api/rdmp}
+ROOT="${BASE%/api/rdmp}"
 R="$BASE/api/v1/requirements"
 D="$BASE/api/v1/dicts"
 PASS=0; FAIL=0
@@ -18,7 +19,7 @@ assert_code() { # $1=期望 $2=实际 $3=描述
 }
 
 echo "== 0. 健康检查 =="
-HS=$(curl -s -m 5 "$BASE/actuator/health" | python -I -c "import json,sys; print(json.load(sys.stdin).get('status',''))" || echo "")
+HS=$(curl -s -m 5 "$ROOT/actuator/health" | python -I -c "import json,sys; print(json.load(sys.stdin).get('status',''))" || echo "")
 [ "$HS" = "UP" ] && ok "health UP" || { bad "health=$HS"; echo "中止：应用未就绪"; exit 1; }
 
 echo "== 1. 需求创建与主链（U05/U09） =="

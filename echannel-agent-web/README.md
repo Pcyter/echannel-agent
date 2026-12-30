@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-默认 `http://localhost:5173`，`/api` 代理到后端网关 `http://localhost:8080`（前缀剥离与转发由网关负责）。
+默认 `http://localhost:5173`，`/api` 代理到后端单体入口 `http://localhost:8080`（前缀剥离与分发由单体入口负责；独立网关形态下代理到网关同样适用）。
 
 ## 构建
 

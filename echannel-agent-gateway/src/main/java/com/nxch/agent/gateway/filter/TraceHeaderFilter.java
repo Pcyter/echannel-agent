@@ -11,6 +11,7 @@ import java.util.Enumeration;
 import java.util.List;
 import java.util.UUID;
 import org.slf4j.MDC;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -24,6 +25,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * （沿用 V1.2 软约束，网关不做鉴权）。</p>
  */
 @Component
+@ConditionalOnProperty(name = "agent.gateway.standalone", havingValue = "true", matchIfMissing = true)
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class TraceHeaderFilter extends OncePerRequestFilter {
 

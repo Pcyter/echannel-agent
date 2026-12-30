@@ -21,7 +21,7 @@ import java.util.stream.Collectors;
  * 统一异常出口。响应文案面向使用者：说明发生了什么与可以怎么做，技术细节只写日志；
  * 追踪号由 {@link ApiResponse#traceId()} 提供，便于用户报障时对齐日志。
  */
-@RestControllerAdvice
+@RestControllerAdvice(basePackages = "com.nxch.agent.app")
 @Slf4j
 public class GlobalExceptionHandler {
 

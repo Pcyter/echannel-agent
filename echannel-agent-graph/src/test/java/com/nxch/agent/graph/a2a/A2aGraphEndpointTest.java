@@ -85,6 +85,19 @@ class A2aGraphEndpointTest {
     }
 
     @Test
+    @DisplayName("单体形态：AgentCard 地址使用单体入口前缀地址")
+    void agentCardUsesMonolithPublicBaseUrl() throws Exception {
+        ApprovalWorkflowService monolithService = new ApprovalWorkflowService(
+                new RequirementApprovalGraph(tools, MemorySaver.builder().build()),
+                Duration.ofSeconds(30));
+        A2aGraphEndpoint monolith = new A2aGraphEndpoint(monolithService, "http://localhost:8085",
+                "http://localhost:8080/");
+
+        assertThat(monolith.agentCard().supportedInterfaces().get(0).url())
+                .isEqualTo("http://localhost:8080/api/graph/a2a");
+    }
+
+    @Test
     @DisplayName("A2A 提交透传 reviewer：审批人随请求参数一路带到落库命令")
     void submitCarriesReviewer() {
         call(A2aProtocol.METHOD_SEND_MESSAGE, Map.of(

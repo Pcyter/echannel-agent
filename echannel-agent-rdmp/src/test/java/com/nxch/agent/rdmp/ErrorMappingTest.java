@@ -1,7 +1,7 @@
 package com.nxch.agent.rdmp;
 
 import com.nxch.agent.rdmp.service.BizException;
-import com.nxch.agent.rdmp.controller.GlobalExceptionHandler;
+import com.nxch.agent.rdmp.controller.RdmpGlobalExceptionHandler;
 import com.nxch.agent.common.trace.TraceContext;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,7 +31,7 @@ class ErrorMappingTest {
     @BeforeEach
     void setup() {
         mvc = MockMvcBuilders.standaloneSetup(new ThrowingController())
-                .setControllerAdvice(new GlobalExceptionHandler())
+                .setControllerAdvice(new RdmpGlobalExceptionHandler())
                 .build();
     }
 
@@ -65,7 +65,7 @@ class ErrorMappingTest {
     void 静态资源不存在异常映射404_1001() {
         // standalone MockMvc 抛旧类型 NoHandlerFoundException（真机为 NoResourceFoundException，
         // 已由 e2e 验证 404+1001），此处直接断言 handler 方法语义
-        var resp = new GlobalExceptionHandler()
+        var resp = new RdmpGlobalExceptionHandler()
                 .handleNotFound(new NoResourceFoundException(
                         HttpMethod.GET, "/no/such/path", null));
         assertThat(resp.getStatusCode().value()).isEqualTo(404);
@@ -77,7 +77,7 @@ class ErrorMappingTest {
         // 例外说明（add-gateway-observability）：测试需要 ch.qos.logback.classic.Logger 具体类型才能挂
         // ListAppender，@Slf4j 生成的 SLF4J 门面引用无法 addAppender，故此处保留 LoggerFactory。
         ch.qos.logback.classic.Logger handlerLogger =
-                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(GlobalExceptionHandler.class);
+                (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(RdmpGlobalExceptionHandler.class);
         ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
                 new ch.qos.logback.core.read.ListAppender<>();
         appender.start();
@@ -116,7 +116,7 @@ class ErrorMappingTest {
     @Test
     void 未预期异常返回固定中文且不含类名() {
         // 对应 rdmp-requirement-management「未预期异常的响应文案固定」与 P4-3
-        var resp = new GlobalExceptionHandler()
+        var resp = new RdmpGlobalExceptionHandler()
                 .handleUnexpected(new IllegalStateException("db down"),
                         new MockHttpServletRequest());
 

@@ -352,7 +352,7 @@ onMounted(() => {
       type="warning"
       :closable="false"
       show-icon
-      title="RDMP 后端暂不可用（8084 可能未启动或网关地址已改），以下数据可能为空；页面保持可用。"
+      title="RDMP 后端暂不可用（单进程后端 8080 可能未启动或网关地址已改），以下数据可能为空；页面保持可用。"
       :description="[statsError, listError].filter(Boolean).join('；')"
       class="rdmp-view__alert"
     />

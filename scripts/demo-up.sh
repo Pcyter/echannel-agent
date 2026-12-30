@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# 内网演示一键启停（Linux / macOS / Git Bash）
+# 内网演示一键启停（Linux / macOS / Git Bash）—— 模块化单体
 #
 # 用法：
-#   scripts/demo-up.sh up                 # 起 gateway 8080 + app 8081(local/mock) + rdmp 8084
+#   scripts/demo-up.sh up                 # 单进程（默认 local/mock）: 8080
 #   scripts/demo-up.sh up newland         # 走内部模型（需 NEWLAND_AUTH_TOKEN）
 #   scripts/demo-up.sh up local --web     # 另起前端 dev server 5173（需先 npm install）
 #   scripts/demo-up.sh up local --no-build
 #   scripts/demo-up.sh down | status
 #
-# 前置：JDK 21；rdmp 需要本地 MySQL（默认库 rdmpdb，可用 RDMP_DB_* 覆盖）。
+# 前置：JDK 21；单体需要本地 MySQL（默认库 rdmpdb，可用 RDMP_DB_* 覆盖）。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -24,6 +24,7 @@ for arg in "$@"; do
   case "$arg" in
     --web) WITH_WEB=1 ;;
     --no-build) DO_BUILD=0 ;;
+    --embedded) echo "[demo] --embedded 为兼容参数：模块化单体已内置运行时，无需多进程回退" ;;
     *) PROFILE="$arg" ;;
   esac
 done
@@ -47,7 +48,6 @@ fi
 
 port_open() { # $1=port
   curl -s -o /dev/null -m 1 "http://127.0.0.1:$1/actuator/health" && return 0
-  # 非 2xx 也说明端口可连（例如未放行 health 时的 4xx）
   [ "$(curl -s -o /dev/null -m 1 -w '%{http_code}' "http://127.0.0.1:$1/" 2>/dev/null)" != "000" ]
 }
 
@@ -103,30 +103,20 @@ esac
 command -v java >/dev/null 2>&1 || { fail "未找到 java，请先安装 JDK 21"; exit 1; }
 
 APP_JAR="$ROOT/echannel-agent-app/target/echannel-agent.jar"
-RDMP_JAR="$ROOT/echannel-agent-rdmp/target/echannel-agent-rdmp.jar"
-GATEWAY_JAR="$ROOT/echannel-agent-gateway/target/echannel-agent-gateway.jar"
 
-if [ "$DO_BUILD" -eq 1 ] && { [ ! -f "$APP_JAR" ] || [ ! -f "$RDMP_JAR" ] || [ ! -f "$GATEWAY_JAR" ]; }; then
+if [ "$DO_BUILD" -eq 1 ] && [ ! -f "$APP_JAR" ]; then
   step "缺少 jar，执行 mvn -q -DskipTests package …"
   ( cd "$ROOT" && mvn -q -DskipTests package ) || { fail "mvn package 失败"; exit 1; }
 fi
-for jar in "$GATEWAY_JAR" "$APP_JAR" "$RDMP_JAR"; do
-  [ -f "$jar" ] || { fail "缺少 jar：$jar"; exit 1; }
-done
+[ -f "$APP_JAR" ] || { fail "缺少 jar：$APP_JAR"; exit 1; }
 
-for port in 8080 8081 8084; do
-  if port_open "$port"; then fail "端口 $port 已被占用，请先停止旧进程"; exit 1; fi
-done
+if port_open 8080; then fail "端口 8080 已被占用，请先停止旧进程"; exit 1; fi
 
 : > "$PID_FILE"
-start_java gateway "$GATEWAY_JAR"
-start_java app "$APP_JAR"
-start_java rdmp "$RDMP_JAR"
+start_java monolith "$APP_JAR"
 
 failed=0
-wait_port gateway 8080 120 || failed=1
-wait_port app 8081 120 || failed=1
-wait_port rdmp 8084 120 || failed=1
+wait_port monolith 8080 120 || failed=1
 
 if [ "$WITH_WEB" -eq 1 ]; then
   if [ ! -d "$ROOT/echannel-agent-web/node_modules" ]; then
@@ -141,18 +131,17 @@ if [ "$WITH_WEB" -eq 1 ]; then
 fi
 
 echo
-echo "================ 内网演示已启动 ================"
+echo "================ 内网演示已启动（模块化单体） ================"
 echo "  前端控制台   http://localhost:5173   （--web 时可用）"
-echo "  网关         http://localhost:8080/actuator/health"
-echo "  需求平台     http://localhost:8084/actuator/health"
-echo "  Agent 对话   http://localhost:8081/actuator/health"
+echo "  单体入口     http://localhost:8080/actuator/health"
+echo "  旧前缀入口   /api/agent/**  /api/rdmp/**  /api/graph/**  /api/runtime/**"
 echo "  日志目录     logs/demo-*.log"
 echo "  停止命令     scripts/demo-up.sh down"
-echo "================================================"
+echo "=============================================================="
 
 if [ "$failed" -ne 0 ]; then
   fail "部分服务未就绪，日志尾部："
-  for name in gateway app rdmp web; do
+  for name in monolith web; do
     [ -f "$LOG_DIR/demo-$name.log" ] && { echo "--- $name ---"; tail -n 20 "$LOG_DIR/demo-$name.log"; }
   done
   exit 1
@@ -160,8 +149,8 @@ fi
 
 cat <<'TIPS'
 提示：
-  1) 首次演示前先建库：mysql -uroot -p < scripts/mysql/01_schema.sql，再执行 02_dict_init.sql 与 03_dict_item_version.sql
-  2) rdmp 接口报错时先查 MySQL：默认库 rdmpdb，可用 RDMP_DB_URL/RDMP_DB_USER/RDMP_DB_PASSWORD 覆盖
+  1) 首次演示前先建库：mysql -uroot -p < scripts/mysql/01_schema.sql，再执行 02_dict_init.sql、03_dict_item_version.sql、04_requirement_project_id_nullable.sql
+  2) 需求接口报错时先查 MySQL：默认库 rdmpdb，可用 RDMP_DB_URL/RDMP_DB_USER/RDMP_DB_PASSWORD 覆盖
   3) 演示身份用请求头 X-User-Id（无鉴权，仅限内网；审批人校验是防误操作的软约束）
   4) 需要真实模型时：export NEWLAND_AUTH_TOKEN=... 后重跑 up newland
 TIPS

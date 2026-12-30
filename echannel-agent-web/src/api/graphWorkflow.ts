@@ -1,7 +1,7 @@
 import { httpRaw, type HttpOptions } from './http'
 
 /**
- * 需求审批工作流写入口（经网关 /api/graph 前缀转发到 echannel-agent-graph :8085）。
+ * 需求审批工作流写入口（经单体入口 /api/graph 前缀分发到进程内需求工作流）。
  *
  * 两段式：提交只推进到人工中断点并返回待审批结果，审批人给出决策后再恢复流程。
  * 构建期开关 `VITE_WORKFLOW_WRITE_PATH=on` 打开；关闭时控制台保持直连数据面。

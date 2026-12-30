@@ -13,6 +13,7 @@ import com.nxch.agent.graph.workflow.ApprovalWorkflowService;
 import com.nxch.agent.graph.workflow.RequirementWorkflowState;
 import com.nxch.agent.graph.dto.WorkflowDtos.WorkflowView;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -33,17 +34,34 @@ import java.util.UUID;
  * 暴露「提交 → 中断待审批 → 决策恢复」的跨进程 HITL 能力。
  */
 @RestController
-@RequestMapping
+@RequestMapping("${agent.graph.a2a.endpoint-prefix:/graph}")
 @Slf4j
 public class A2aGraphEndpoint {
 
     private final ApprovalWorkflowService service;
-    private final String baseUrl;
+    private final String rpcUrl;
 
+    @Autowired
     public A2aGraphEndpoint(ApprovalWorkflowService service,
-                            @Value("${agent.a2a.base-url:http://localhost:8085}") String baseUrl) {
+                            @Value("${agent.a2a.base-url:http://localhost:8085}") String baseUrl,
+                            @Value("${agent.monolith.public-base-url:}") String publicBaseUrl) {
         this.service = service;
-        this.baseUrl = baseUrl;
+        this.rpcUrl = resolveRpcUrl(baseUrl, publicBaseUrl);
+    }
+
+    /** 兼容独立启动与既有单测的两参构造。 */
+    public A2aGraphEndpoint(ApprovalWorkflowService service, String baseUrl) {
+        this(service, baseUrl, "");
+    }
+
+    private static String resolveRpcUrl(String baseUrl, String publicBaseUrl) {
+        if (publicBaseUrl != null && !publicBaseUrl.isBlank()) {
+            String base = publicBaseUrl.endsWith("/")
+                    ? publicBaseUrl.substring(0, publicBaseUrl.length() - 1) : publicBaseUrl;
+            return base + "/api/graph/a2a";
+        }
+        String base = baseUrl == null || baseUrl.isBlank() ? "http://localhost:8085" : baseUrl;
+        return (base.endsWith("/") ? base.substring(0, base.length() - 1) : base) + "/a2a";
     }
 
     /**
@@ -53,7 +71,6 @@ public class A2aGraphEndpoint {
      */
     @GetMapping("/.well-known/agent-card.json")
     public AgentCard agentCard() {
-        String rpcUrl = baseUrl + "/a2a";
         return new AgentCard(
                 "echannel-agent-graph",
                 "需求审批工作流：提交 → 分析 → 审批意见 → 人工中断 → 落库",

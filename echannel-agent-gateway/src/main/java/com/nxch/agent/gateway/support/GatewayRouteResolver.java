@@ -7,6 +7,7 @@ import java.util.Map;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.cloud.gateway.server.mvc.config.GatewayMvcProperties;
 import org.springframework.cloud.gateway.server.mvc.config.PredicateProperties;
 import org.springframework.cloud.gateway.server.mvc.config.RouteProperties;
@@ -26,6 +27,7 @@ import org.springframework.stereotype.Component;
  * 返回 {@code null}，由调用方按"未命中"处理；不抛异常、不影响转发。</p>
  */
 @Component
+@ConditionalOnProperty(name = "agent.gateway.standalone", havingValue = "true", matchIfMissing = true)
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public class GatewayRouteResolver {
 
