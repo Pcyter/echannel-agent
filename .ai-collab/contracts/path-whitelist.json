@@ -5,64 +5,39 @@
   "git_root_relative": ".",
   "allow": [
     ".ai-collab/**/*",
+    ".claude/**/*",
     "CLAUDE.md",
     ".gitignore",
     "README.md",
     "docs/**/*",
     "doc/**/*",
     "spec.md",
-    "config/**/*",
-    "echannel-agent-common/**/*",
-    "echannel-agent-app/**/*",
-    "echannel-agent-core/**/*",
+    "pyagent/**/*",
+    "tests/**/*",
+    "pyproject.toml",
+    "uv.lock",
+    "Dockerfile.py",
+    ".env.example",
     "echannel-agent-web/**/*",
-    "echannel-agent-gateway/**/*",
-    "echannel-agent-rdmp/**/*",
-    "echannel-agent-runtime/**/*",
-    "echannel-agent-graph/**/*",
     "scripts/**/*",
+    "reports/**/*",
     "openspec/**/*"
   ],
   "exceptions": [
     {
-      "path": "echannel-agent-rdmp/pom.xml",
-      "reason": "RDMP 新模块构建配置，用户 2026-12-13 放行（TASK-20261213-rdmp-be01 决策日志）",
-      "task": "TASK-20261213-rdmp-be01"
-    },
-    {
-      "path": "pom.xml",
-      "reason": "根 pom 增列 echannel-agent-rdmp module，用户 2026-12-13 放行（同上）",
-      "task": "TASK-20261213-rdmp-be01"
-    },
-    {
       "path": "echannel-agent-web/package.json",
-      "reason": "Q1 已裁决放行 Element Plus 引入（决策记录 11 号，2026-12-13）",
+      "reason": "Q1 已裁决放行 Element Plus 引入（决策记录 11 号，2026-12-13）；前端保留，依赖变更仍按例外人工确认",
       "task": "TASK-20261213-rdmp-fe0103"
     },
     {
       "path": "echannel-agent-web/package-lock.json",
-      "reason": "Q1 放行 EP 后的锁文件更新（决策记录 11 号）",
+      "reason": "Q1 放行 EP 后的锁文件更新（决策记录 11 号）；前端保留，锁文件变更仍按例外人工确认",
       "task": "TASK-20261213-rdmp-fe0103"
     },
     {
-      "path": "pom.xml",
-      "reason": "根 pom 增列 echannel-agent-config module 与 dependencyManagement，用户 2026-12-20 选方案 A 放行（TASK-20261220-config-module 决策日志）",
-      "task": "TASK-20261220-config-module"
-    },
-    {
-      "path": "echannel-agent-app/pom.xml",
-      "reason": "app 增加 echannel-agent-config 依赖，用户 2026-12-20 选方案 A 放行",
-      "task": "TASK-20261220-config-module"
-    },
-    {
-      "path": "echannel-agent-gateway/pom.xml",
-      "reason": "gateway 增加 echannel-agent-config 依赖，用户 2026-12-20 选方案 A 放行",
-      "task": "TASK-20261220-config-module"
-    },
-    {
-      "path": "echannel-agent-rdmp/pom.xml",
-      "reason": "rdmp 增加 echannel-agent-config 依赖，用户 2026-12-20 选方案 A 放行",
-      "task": "TASK-20261220-config-module"
+      "path": ".env.example",
+      "reason": "仅包含环境变量名与非敏感本地默认值的配置模板，不含真实密钥；Python 工程初始化必需",
+      "task": "remove-java-artifacts"
     }
   ],
   "deny": [
@@ -98,18 +73,18 @@
     "**/vite.config.ts": "构建与代理配置，改错影响全部环境",
     "**/vite.config.js": "构建与代理配置，改错影响全部环境",
     "**/tsconfig.json": "编译配置，改错影响全部环境",
-    "**/pom.xml": "依赖与构建配置，需人工确认",
-    "**/build.gradle": "依赖与构建配置，需人工确认",
-    "**/settings.gradle": "构建配置，需人工确认",
-    "**/Dockerfile": "镜像构建，需运维确认",
+    "**/pom.xml": "Java/Maven 已移除；禁止 Java 构建配置回流，如需恢复须人工评审",
+    "**/build.gradle": "Java 构建配置已移除；禁止未经评审引入",
+    "**/settings.gradle": "Java 构建配置已移除；禁止未经评审引入",
+    "**/Dockerfile": "Java 镜像构建已移除；Python 镜像使用 Dockerfile.py，新增 Dockerfile 需运维确认",
     "**/docker-compose*.yml": "部署编排，需运维确认",
     "**/docker-compose*.yaml": "部署编排，需运维确认",
-    "**/.env.*": "环境配置可能含敏感信息",
+    "**/.env.*": "环境配置可能含敏感信息；.env.example 已作为无密钥模板单独例外",
     "**/*.conf": "服务/代理配置，需运维确认",
     "**/deploy-*.sh": "部署脚本，需运维确认",
     "**/start-*.sh": "启动脚本，需运维确认",
     "**/dist/**/*": "构建产物，由构建工具生成",
-    "**/target/**/*": "构建产物，由构建工具生成",
+    "**/target/**/*": "Java 构建产物，不入库",
     "**/node_modules/**/*": "依赖目录，不入库",
     "**/*.gz": "压缩产物，由构建工具生成"
   },

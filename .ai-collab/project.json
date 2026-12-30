@@ -8,7 +8,8 @@
     "luna": false
   },
   "build_checks": [
-    "mvn -q -DskipTests compile"
+    "uv run ruff check pyagent tests",
+    "uv run pytest -q"
   ],
   "dev_start": "",
   "dev_url": "",

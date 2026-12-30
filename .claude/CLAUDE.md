@@ -28,10 +28,10 @@
 
 ### 模块地图
 
-- `echannel-agent-common/` — 无业务语义叶子：配置资源、日志脱敏、统一信封/分页、唯一 TraceContext
-- `echannel-agent-core/` — 契约 + 能力实现（含 core.model 模型适配、core.tool.impl 只读工具），只依赖 common
-- `echannel-agent-web/` — （说明该模块职责与边界）
-- `scripts/` — （说明该模块职责与边界）
+- `pyagent/` — Python/FastAPI + LangChain/LangGraph 主工程：`runtime/`（对话 ReAct、模型网关、守护链、SSE、工具）、`rdmp/`（需求平台领域与 SQLAlchemy）、`graph/`（审批工作流/HITL/checkpoint）、`interop/`（A2A/AG-UI）、`gateway/`（路由、CORS、限流）、`session/`（会话与历史存储），顶层 `errors.py`/`tracing.py`/`config.py` 为统一信封、trace 与配置基础件
+- `tests/` — pytest 单元/集成测试（含从冒烟脚本移植的 RDMP 用例）
+- `echannel-agent-web/` — Vue 3 + Vite 前端（保留）；其代理默认仍指向已移除的旧 Java 网关 8080，联调 Python 9080 前需按 README 调整
+- `scripts/` — `run-pyagent.*` 启动脚本、`init_rdmp_db.py` 建库、`mysql/` 初始化 SQL（Python 硬依赖）、`agent-eval/` 黑盒评测套件
 
 ### 工程红线
 
