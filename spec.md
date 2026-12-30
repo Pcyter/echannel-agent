@@ -11,13 +11,13 @@
 | 作者 | spec-pm（产品经理子智能体） |
 | 适用仓库 | `echannel-agent`（JDK 21 + Spring Boot 4.0.8，Maven 多模块 + Vue 3 前端） |
 | 事实基线 | git HEAD `0559e82`（「功能优化：新增对话提交需求、项目」）；工作区含未提交变更（见 §10.3） |
-| 主要来源 | `README.md`、`docs/ARCHITECTURE.md`、`docs/需求平台管理-功能需求文档.md`（RDMP-FRD-001 V1.4）、`docs/rdmp-deliverables/`（1~14 号交付文档）、`scripts/`、各模块源码（`echannel-agent-common` / `echannel-agent-core` / `echannel-agent-app` / `echannel-agent-runtime` / `echannel-agent-rdmp` / `echannel-agent-graph` / `echannel-agent-gateway`）、`openspec/specs/`（行为规格，仅作现状对照）、`openspec/changes/` |
+| 主要来源 | `README.md`、`docs/ARCHITECTURE.md`、`docs/需求平台管理-功能需求文档.md`（RDMP-FRD-001 V1.4）、`docs/rdmp-deliverables/`（1~14 号交付文档）、`scripts/`、各模块源码（`echannel-agent-common` / `echannel-agent-core` / `echannel-agent-app` / `echannel-agent-runtime` / `echannel-agent-rdmp` / `echannel-agent-graph`）、`openspec/specs/`（行为规格，仅作现状对照）、`openspec/changes/` |
 
 > **模块口径时效提示（2026-12-28，变更 `consolidate-modules-and-unify-dto` 之后）**：本文件正文形成于 V2.2（2026-12-23），其中的模块名与源码行号均为当时快照。自 2026-12-28 起模块与包路径已调整：`echannel-agent-config` 退役并入新建的 `echannel-agent-common`（`com.nxch.agent.common.*`，含配置资源、`LogMasker`/`MaskingMessageConverter`、统一 `ApiResponse`/`PageResult`、唯一 `TraceContext`）；`echannel-agent-model`（`com.nxch.agent.model.*`）与 `echannel-agent-tools` 并入 `echannel-agent-core`（分别改为 `com.nxch.agent.core.model.*`、`com.nxch.agent.core.tool.impl.*`）；前后端交互类型归位到各模块 `dto` 包。模块总数 9→7，现行依赖方向见 `docs/ARCHITECTURE.md` §1/§2。本节以下路径与行号未逐条重写，引用前请以现仓库实际路径为准。本提示之前的正文内容不因此失效。
 
 > **路径普查说明（2026-12-29，变更 `audit-spec-doc-paths`）**：本文件（连同 `README.md`、`docs/ARCHITECTURE.md`）的反引号路径引用已按当时代码做全量普查，逐条判定与处置见 `openspec/changes/archive/2026-12-29-audit-spec-doc-paths/path-audit.md`；仍保留的行号引用以该清单标注的基线提交为准，代码变动后行号可能漂移，以路径为准。
 
-> **单体口径提示（2026-12-30，变更 `convert-to-modular-monolith` / `monolith v1.0`）**：项目已改造为**模块化单体**：`echannel-agent-app` 为聚合组装根，唯一可执行包 `echannel-agent-app/target/echannel-agent.jar` 单进程监听 `8080`；`/api/agent/**`、`/api/rdmp/**`、`/api/graph/**`、`/api/runtime/**` 旧前缀由进程内入口过滤链分发（StripPrefix 等价、限流与路由日志同原网关口径）；模块间默认进程内调用（`agent.monolith.inprocess=true`，置 `false` 回退 HTTP 需独立服务）。各模块独立启动入口与端口（`gateway 8080 / app 8081 / runtime 8082 / rdmp 8084 / graph 8085`）仅保留为回退形态。本提示之后正文中仍保留的「五进程/多进程/跨进程 HTTP/A2A 直连根路径」等表述属于 V3.0 及更早快照，现行拓扑、端口、路由与验收以本提示、`README.md` 与 `docs/ARCHITECTURE.md` 为准；接口/业务语义未变，不以历史端口描述作为现行验收依据。
+> **单体口径提示（2026-12-30，变更 `convert-to-modular-monolith` / `monolith v1.0`；2026-12-30 变更 `slim-down-monolith` / `slim v1.1` 形态收敛）**：项目为**模块化单体**：`echannel-agent-app` 为聚合组装根，唯一可执行包 `echannel-agent-app/target/echannel-agent.jar` 单进程监听 `8080`；`/api/agent/**`、`/api/rdmp/**`、`/api/graph/**`、`/api/runtime/**` 旧前缀由进程内入口过滤链分发（StripPrefix 等价、限流与路由日志同原网关口径）；模块间调用固定为进程内实现（限流配置属性与令牌桶能力下沉至 `app.monolith` 包）。`echannel-agent-gateway` 模块与 4 个独立启动类、`*-exec.jar` 可执行包已在 `slim v1.1` 中删除，`runtime`/`graph`/`rdmp` 为纯库形态；`agent.monolith.inprocess` 与 `agent.*.standalone` 开关已移除，HTTP 客户端仅保留为不注册 Bean 的库实现。本提示之后正文中仍保留的「五进程/多进程/跨进程 HTTP/A2A 直连根路径/独立回退端口」等表述属于 V3.0 及更早快照，现行拓扑、端口、路由与验收以本提示、`README.md` 与 `docs/ARCHITECTURE.md` 为准；接口/业务语义未变，不以历史端口描述作为现行验收依据。
 
 **修订记录**
 
@@ -35,7 +35,7 @@
 
 ### 2.1 背景
 
-`echannel-agent` 是**电子渠道 Agent 能力底座**，把「模型调用 + 工具调用 + 数据守门 + 会话 + 审批」封装为统一 HTTP 能力；`echannel-agent-rdmp` 是独立运行的需求平台管理（RDMP），支撑需求全生命周期；`echannel-agent-gateway` 是统一后端出口。前端 `echannel-agent-web` 以统一 shell 把 Agent 控制台与 RDMP 业务视图组合到一起。
+`echannel-agent` 是**电子渠道 Agent 能力底座**，把「模型调用 + 工具调用 + 数据守门 + 会话 + 审批」封装为统一 HTTP 能力；`echannel-agent-rdmp` 是需求平台管理（RDMP），支撑需求全生命周期；单体入口（`app.monolith` 包的进程内入口过滤链）是统一后端出口。前端 `echannel-agent-web` 以统一 shell 把 Agent 控制台与 RDMP 业务视图组合到一起。
 
 当前对话问答链路已从「单轮直出」演进到「RDMP 对话工具有限循环」，但仍存在明显体验与能力缺口（详见 §7.1）：普通问答缺乏多轮思考与上下文、澄清与错误回复生硬且暴露内部术语、用户等待过程无阶段反馈。本期在既有底座能力之上，**基于 AgentScope 实现面向用户问题的多轮思考与问答**，让助手先理解、必要时澄清、分步思考与行动、结构化收口，并给出友好可读的提示。
 
@@ -73,7 +73,7 @@
 
 ### 2.4 演示成功标准（摘要，可验证）
 
-- 通过 `scripts/demo-up.ps1 -WithWeb`（或 `scripts/demo-up.sh up local --web`）启动后，前端 `:5173` 与模块化单体入口 `:8080` 可达；经 `:8080` 的 `/api/agent/**`、`/api/rdmp/**`、`/api/graph/**`、`/api/runtime/**` 旧前缀均可在同一进程内访问（独立回退端口 `:8081`/`:8082`/`:8084`/`:8085` 仅在单模块独立启动时使用）。
+- 通过 `scripts/demo-up.ps1 -WithWeb`（或 `scripts/demo-up.sh up local --web`）启动后，前端 `:5173` 与模块化单体入口 `:8080` 可达；经 `:8080` 的 `/api/agent/**`、`/api/rdmp/**`、`/api/graph/**`、`/api/runtime/**` 旧前缀均在同一进程内访问，不存在其他后端监听端口。
 - `scripts/e2e-smoke.ps1`（app 8 段，第 8 段为「任务执行入口已下线」404 断言）全通过；`scripts/smoke-rdmp.sh` 26/26 通过（含项目接口 404/1001 断言）。
 - 经网关端到端 25 项断言通过（历史基线，含需求主链与工具调用）；浏览器全视图走查通过且控制台 0 error。
 - `newland` 模式：`GET /api/v1/admin/model/ping` 返回 `newland-coding`；经网关 `/api/agent/api/v1/chat` 两轮同会话成功；前端对话返回真实模型的结构化输出。
@@ -133,7 +133,7 @@
 - 内网单机演示部署与启停脚本（`scripts/demo-up.ps1` / `scripts/demo-up.sh` 默认启动模块化单体单进程、`scripts/mysql/*`）。
 - **Agent**：对话（守门/脱敏/L2 拦截/审计日志/会话）、**基于 AgentScope 的多轮思考与问答（本期新增，§7）**、友好度优化（§8）、运行摘要、工具清单、模型通道（mock / dashscope / ollama / agnes / newland；以 `local` 与 `newland` 演示为主）、对话式 RDMP 工具（当前 4 个：需求 create/query/approve/reject，另有 2 个只读演示工具，工具调用必经大模型整理 JSON，WRITE 默认拒绝、显式授权）。
 - **RDMP**：需求编号、分页/详情、编辑 diff + 乐观锁、8 状态机流转、评论、历史、统计、字典、错误码、自有 MySQL；`t_req_project` 为历史遗留表（保留列与数据，无读写路径）。
-- **网关**：模块化单体由 `app` 进程内入口过滤链等价提供 yml 路由与 StripPrefix、Trace/User 头透传、`/api/agent/**` 等三前缀令牌桶限流（`MonolithEntryFilter`）及路由日志；独立 `echannel-agent-gateway` 作为回退形态保留原路由与限流实现。`/routes`、`/health/{id}` 与健康聚合 `/api/v1/gateway/health` 均已下线（后者随 `slim-code-30`），现以单体/各服务 `/actuator/health` 为准。
+- **统一入口**：模块化单体由 `app` 进程内入口过滤链等价提供原网关路由与 StripPrefix、Trace/User 头透传、`/api/agent/**` 等三前缀令牌桶限流（`MonolithEntryFilter`，配置属性与令牌桶位于 `app.monolith` 包）及路由日志；独立 `echannel-agent-gateway` 模块已在 `slim v1.1` 删除。`/routes`、`/health/{id}` 与健康聚合 `/api/v1/gateway/health` 均已下线（后者随 `slim-code-30`），现以 `/actuator/health` 为准。
 - **前端控制台**：四视图（需求/字典/流程/运维台，对话为右下浮动抽屉；网关只读视图已移除）、统一请求出口（默认 60s 超时、chat 180s、429 提示）、Element Plus、无路由库/无 pinia。
 - **验证基线**：`scripts/e2e-smoke.ps1`、`scripts/smoke-rdmp.sh`、`docs/rdmp-deliverables/`（1~14 号交付文档）、浏览器与 UAT 测试报告；V2.0 新增多轮问答验收用例（见 §8.6）。
 
@@ -171,23 +171,19 @@
       /api/runtime/** (模块路径)          --> AgentScope 问答运行时协议能力（同一进程）
 ```
 
-| 服务/进程 | 端口（单体 / 独立回退） | 说明 | 关键配置/入口 |
+| 服务/进程 | 端口（单体） | 说明 | 关键配置/入口 |
 | --- | --- | --- | --- |
 | 前端 `echannel-agent-web` | 5173 | Vue 3 + Vite + TS + Element Plus；顶栏四视图（需求/字典/流程/运维台，对话为右下浮动抽屉）；Vite proxy `/api` → 8080 | `echannel-agent-web/vite.config.ts`、`echannel-agent-web/src/App.vue` |
-| 模块化单体 `echannel-agent-app` | **8080**（回退 8081） | 聚合 common/core/runtime/graph/rdmp/gateway 单进程运行：HTTP 接入、进程内入口过滤链（旧前缀分发/限流/路由日志）、对话/多轮问答/管理/对话式需求/工作流/需求平台；默认 profile `newland`，演示脚本默认 `local` | `echannel-agent-app/src/main/resources/application.yml`、`AgentApplication` |
-| 独立回退网关 `echannel-agent-gateway` | 回退 8080 | 原 yml 路由 + StripPrefix=2 + Trace/User 透传 + Agent 路由限流（仅独立启动时使用） | `echannel-agent-gateway/src/main/resources/config/gateway-routes.yml` |
-| 独立回退运行时 `echannel-agent-runtime` | 回退 8082 | AgentScope 问答运行时、A2A / AG-UI（单体中由 app 装配） | `echannel-agent-runtime/src/main/resources/config/runtime.yml` |
-| 独立回退工作流 `echannel-agent-graph` | 回退 8085 | 需求审批工作流、A2A 端点（单体中由 app 装配） | `echannel-agent-graph/src/main/resources/config/graph.yml` |
-| 独立回退需求平台 `echannel-agent-rdmp` | 回退 8084 | 需求/流转/评论/历史/统计/字典；自有 MySQL（单体中由 app 装配） | `echannel-agent-rdmp/src/main/resources/config/rdmp.yml` |
+| 模块化单体 `echannel-agent-app` | **8080** | 聚合 common/core/runtime/graph/rdmp 单进程运行：HTTP 接入、进程内入口过滤链（旧前缀分发/限流/路由日志）、对话/多轮问答/管理/对话式需求/工作流/需求平台；默认 profile `newland`，演示脚本默认 `local` | `echannel-agent-app/src/main/resources/application.yml`、`AgentApplication` |
 | MySQL 8 | 3306 | RDMP 自有库 `rdmpdb`（7 张表） | `scripts/mysql/01_schema.sql`、`02_dict_init.sql`、`03_dict_item_version.sql`、`04_requirement_project_id_nullable.sql` |
 
-**路由与转发规则**（单体为进程内入口过滤链 `MonolithEntryFilter`，独立网关同原 yml 路由）：
+**路由与转发规则**（单体进程内入口过滤链 `MonolithEntryFilter`）：
 
 - `/api/rdmp/**` → 去两段前缀（例：`/api/rdmp/api/v1/requirements` → `/api/v1/requirements`）。
 - `/api/agent/**` → 去两段前缀（例：`/api/agent/api/v1/chat` → `/api/v1/chat`）。
 - `/api/graph/**` → 去两段前缀（例：`/api/graph/api/v1/workflows/debug/diagram` → `/api/v1/workflows/debug/diagram`）；协议端点 `/api/graph/a2a`、`/api/graph/.well-known/agent-card.json` 重写到模块路径 `/graph/**`。
 - `/api/runtime/**` → 重写到 `/runtime/**`（`/api/runtime/a2a`、`/api/runtime/.well-known/agent-card.json`、`/api/runtime/agui`）。
-- 单体响应不出现重复 CORS 头（由 gateway 模块统一 CORS 配置负责）；`GuardedModelGateway` 是唯一模型出网口（Raw 模型通道不暴露为 `@Primary` Bean，`echannel-agent-core/src/main/java/com/nxch/agent/core/model/ModelGatewayConfig.java`）。
+- 单体响应不出现重复 CORS 头（由统一入口的 CORS 处理负责）；`GuardedModelGateway` 是唯一模型出网口（Raw 模型通道不暴露为 `@Primary` Bean，`echannel-agent-core/src/main/java/com/nxch/agent/core/model/ModelGatewayConfig.java`）。
 
 ### 5.2 模型通道
 
@@ -216,10 +212,10 @@
 | `agent.guard.default-class` / `agent.guard.max-payload-bytes` | `L1` / `32768` | 守门分级与出网体积上限 | `echannel-agent-app/src/main/resources/application.yml`（33-35 行） |
 | `agent.session.store` / `agent.session.ttl-minutes` | `memory` / `120` | 会话存储与 TTL | 同上 `:56-58` |
 | `agent.dialogue.history-rounds` | `10` | 对话规划注入模型的最近会话消息条数 | `echannel-agent-runtime/src/main/java/com/nxch/agent/runtime/config/AgentProperties.java`（原标注 274-285 行已越界，该文件现 120 行） |
-| `agent.rdmp.*` | `http://localhost:8084`，connect 1000ms / read 3000ms | 回退 HTTP 时 app 调 RDMP 的超时；单体默认进程内实现不使用 | `echannel-agent-app/src/main/resources/application.yml`、`RdmpProperties.java` |
+| `agent.rdmp.*` | `http://localhost:8084`，connect 1000ms / read 3000ms | `RdmpProperties` 绑定值，仅供 `HttpRdmpClient` 库实现/测试使用；单体进程内实现不读取 | `echannel-agent-app/src/main/resources/application.yml`、`RdmpProperties.java` |
 | `agent.approval.timeout-minutes` | `10` | 审批超时默认拒绝 | `application.yml:59-60` |
-| ~~`gateway.health.interval-ms` / `gateway.health.timeout-ms`~~ | ~~`30000` / `2000`~~ | 原网关探活周期与超时（已随 `slim-code-30` 下线，`echannel-agent-gateway/src/main/resources/application.yml` 已无 `gateway.health.*` 键） | — |
-| `gateway.rate-limit.capacity` / `gateway.rate-limit.refill-per-second` | `10` / `5` | 三前缀共用令牌桶（单体入口过滤链与独立网关共用配置） | `echannel-agent-gateway/src/main/resources/config/gateway.yml`（单体由 app 导入） |
+| ~~`gateway.health.interval-ms` / `gateway.health.timeout-ms`~~ | ~~`30000` / `2000`~~ | 原网关探活周期与超时（已随 `slim-code-30` 下线，网关模块亦在 `slim-down-monolith` 删除） | — |
+| `gateway.rate-limit.capacity` / `gateway.rate-limit.refill-per-second` | `10` / `5` | 三前缀共用令牌桶（单体入口过滤链，配置属性与令牌桶位于 `app.monolith` 包） | `echannel-agent-app/src/main/resources/application.yml`、`app/monolith/GatewayProps.java` |
 
 > V2.0 新增能力所需配置（`agent.runtime.type` 等，待实施，见 §7.6）：需在实施时加入 `AgentProperties` 与 `application.yml`，默认值与开关策略待确认（Q-06）。
 

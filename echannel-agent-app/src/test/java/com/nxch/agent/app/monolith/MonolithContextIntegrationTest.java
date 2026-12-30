@@ -1,9 +1,7 @@
 package com.nxch.agent.app.monolith;
 
 import com.nxch.agent.core.a2a.A2aClient;
-import com.nxch.agent.core.a2a.HttpJsonRpcA2aClient;
 import com.nxch.agent.graph.workflow.RequirementWorkflowTools;
-import com.nxch.agent.runtime.rdmp.HttpRdmpClient;
 import com.nxch.agent.runtime.rdmp.RdmpClient;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.MethodOrderer;

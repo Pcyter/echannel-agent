@@ -12,7 +12,7 @@
 
     <artifactId>echannel-agent-rdmp</artifactId>
     <name>echannel-agent-rdmp</name>
-    <description>需求平台管理（RDMP）：独立运行的需求流程管理平台，方案 C 独立部署 8084</description>
+    <description>需求平台管理（RDMP）：单体进程内能力，库形态</description>
 
     <dependencies>
         <!-- 共享底座：公共配置基线、logback 片段与统一信封（版本由根 pom dependencyManagement 管理） -->
@@ -67,25 +67,4 @@
             <artifactId>lombok</artifactId>
         </dependency>
     </dependencies>
-
-    <build>
-        <finalName>echannel-agent-rdmp</finalName>
-        <plugins>
-            <plugin>
-                <groupId>org.springframework.boot</groupId>
-                <artifactId>spring-boot-maven-plugin</artifactId>
-                <configuration>
-                    <mainClass>com.nxch.agent.rdmp.RdmpApplication</mainClass>
-                    <classifier>exec</classifier>
-                </configuration>
-                <executions>
-                    <execution>
-                        <goals>
-                            <goal>repackage</goal>
-                        </goals>
-                    </execution>
-                </executions>
-            </plugin>
-        </plugins>
-    </build>
 </project>

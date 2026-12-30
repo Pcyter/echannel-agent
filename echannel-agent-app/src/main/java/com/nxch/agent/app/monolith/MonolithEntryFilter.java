@@ -1,8 +1,6 @@
 package com.nxch.agent.app.monolith;
 
 import com.nxch.agent.common.trace.TraceContext;
-import com.nxch.agent.gateway.config.GatewayProps;
-import com.nxch.agent.gateway.filter.RateLimitFilter.TokenBucket;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import jakarta.servlet.FilterChain;

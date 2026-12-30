@@ -10,7 +10,6 @@ import com.nxch.agent.core.a2a.A2aProtocol.JsonRpcResponse;
 import com.nxch.agent.runtime.a2a.A2aRuntimeEndpoint;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 
@@ -20,14 +19,13 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * 模块化单体的进程内 A2A 客户端：直接复用运行时 A2A 端点的任务登记、去重、
+ * 单体的进程内 A2A 客户端：直接复用运行时 A2A 端点的任务登记、去重、
  * GetTask 与只读分析解析逻辑，不经过 8082 端口的 HTTP 往返。
  *
  * <p>工作流分析委托与 app 的 {@code agent.runtime.mode=a2a} 共用本实现；
  * 对外 A2A 端点仍由 {@link A2aRuntimeEndpoint} 经模块前缀提供。</p>
  */
 @Component
-@ConditionalOnProperty(name = "agent.monolith.inprocess", havingValue = "true")
 @Slf4j
 @RequiredArgsConstructor
 public class InProcessRuntimeA2aClient implements A2aClient {

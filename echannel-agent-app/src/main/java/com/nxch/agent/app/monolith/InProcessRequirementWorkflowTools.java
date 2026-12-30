@@ -15,7 +15,6 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -28,7 +27,6 @@ import java.util.function.Supplier;
  * 版本乐观锁与审批人软约束等 HTTP 实现的语义。
  */
 @Component
-@ConditionalOnExpression("'${agent.monolith.inprocess:true}' == 'true' && '${agent.workflow-tools.mode:}' == 'inprocess'")
 @Slf4j
 @RequiredArgsConstructor
 public class InProcessRequirementWorkflowTools implements RequirementWorkflowTools {

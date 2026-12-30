@@ -12,7 +12,7 @@
 
     <artifactId>echannel-agent-runtime</artifactId>
     <name>echannel-agent-runtime</name>
-    <description>独立 AgentScope 问答运行时：多轮思考、多工具、长会话（:8082）</description>
+    <description>AgentScope 问答运行时（单体进程内能力，库形态）</description>
 
     <dependencies>
         <dependency>
@@ -53,26 +53,4 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
-
-    <build>
-        <finalName>echannel-agent-runtime</finalName>
-        <plugins>
-            <plugin>
-                <groupId>org.springframework.boot</groupId>
-                <artifactId>spring-boot-maven-plugin</artifactId>
-                <configuration>
-                    <mainClass>com.nxch.agent.runtime.RuntimeApplication</mainClass>
-                    <!-- 本模块同时被 app 依赖：主 artifact 保持普通 jar，可执行包带 exec 后缀 -->
-                    <classifier>exec</classifier>
-                </configuration>
-                <executions>
-                    <execution>
-                        <goals>
-                            <goal>repackage</goal>
-                        </goals>
-                    </execution>
-                </executions>
-            </plugin>
-        </plugins>
-    </build>
 </project>

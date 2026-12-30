@@ -1,8 +1,9 @@
 import { http, httpStream, newTraceId } from './http'
 import type { StreamHandle } from './http'
+import { normalizeChatStreamFrame } from './streamFrames.ts'
+import type { StreamEffect } from './streamFrames.ts'
 import type {
   ChatResponse,
-  ChatStreamEvent,
   ConversationDetail,
   ConversationPage,
   ConversationSummary,
@@ -51,10 +52,10 @@ export const api = {
     })
   },
 
-  /** 流式对话：思考阶段与最终结果分帧回调，返回可取消句柄。 */
+  /** 流式对话：逐帧归一化为 StreamEffect，保留后端全部有效帧与心跳忽略语义。 */
   chatStream(sessionId: string, input: string, allowedTools: string[],
              traceId: string, taskId: string,
-             onEvent: (event: ChatStreamEvent) => void): StreamHandle {
+             onEvent: (effect: StreamEffect) => void): StreamHandle {
     return httpStream(`${BASE}/chat/stream`, {
       method: 'POST',
       body: { sessionId, input, allowedTools },
@@ -62,11 +63,7 @@ export const api = {
       traceId,
       taskId,
       timeoutMs: 210_000,
-      onEvent: (event, data) => {
-        if (event === 'thinking' || event === 'result' || event === 'error') {
-          onEvent({ event, data } as ChatStreamEvent)
-        }
-      }
+      onEvent: (event, data) => onEvent(normalizeChatStreamFrame(event, data))
     })
   },
 

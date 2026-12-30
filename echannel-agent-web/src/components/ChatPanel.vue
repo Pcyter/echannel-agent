@@ -4,9 +4,9 @@ import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import ConversationSidebar from './ConversationSidebar.vue'
 import { api, newTaskId } from '../api/client'
-import { AGUI_EVENTS, aguiStream, extractInterrupt, newAguiThreadId } from '../api/agui'
+import { aguiStream, newAguiThreadId } from '../api/agui'
 import { ApiError, newTraceId } from '../api/http'
-import type { AguiEvent, AguiInterrupt, AguiResume } from '../api/agui'
+import type { AguiInterrupt, AguiResume, StreamEffect } from '../api/agui'
 import type { StreamHandle } from '../api/http'
 import type {
   ChatResponse,
@@ -224,25 +224,27 @@ async function runTurn(text: string, allowed: string[], reuse?: RetryContext) {
   loadingSummary.value = '正在理解并处理…'
   await scrollToBottom()
 
-  let gotThinking = false
+  let gotAnyEvent = false
   let gotResult = false
   try {
     const handle = aguiEnabled
-      ? runAguiTurn(item, text, traceId, taskId, [], () => { gotThinking = true }, () => { gotResult = true })
-      : api.chatStream(sessionId.value, text, allowed, traceId, taskId, (event) => {
-      if (event.event === 'thinking') {
-        gotThinking = true
-        item.thinking.push(event.data)
+      ? runAguiTurn(item, text, traceId, taskId, [], () => { gotAnyEvent = true }, () => { gotResult = true })
+      : api.chatStream(sessionId.value, text, allowed, traceId, taskId, (effect) => {
+      if (effect.received) {
+        gotAnyEvent = true
+      }
+      if (effect.thinking) {
+        item.thinking.push(effect.thinking)
         item.thinkingOpen = true
-        loadingSummary.value = event.data.summary
+        loadingSummary.value = effect.loading ?? effect.thinking.summary
         scrollToBottom()
-      } else if (event.event === 'result') {
+      } else if (effect.meta) {
         gotResult = true
-        applyResult(item, event.data)
+        applyResult(item, effect.meta)
         scrollToBottom()
-      } else if (event.event === 'error') {
+      } else if (effect.error) {
         gotResult = true
-        applyError(item, new ApiError(-1, event.data.message || '本次未能完成，请稍后重试。', event.data.traceId ?? traceId))
+        applyError(item, new ApiError(-1, effect.error.message, effect.error.traceId ?? traceId))
       }
     })
     activeStream.value = handle
@@ -251,8 +253,8 @@ async function runTurn(text: string, allowed: string[], reuse?: RetryContext) {
       throw new ApiError(-1, '连接已中断，未收到最终结果。', traceId)
     }
   } catch (e) {
-    if (!gotThinking && !gotResult) {
-      // 尚未收到任何阶段帧：自动回退同步接口，沿用同一任务标识保证幂等
+    if (!gotAnyEvent && !gotResult) {
+      // 尚未收到任何运行事件：自动回退同步接口，沿用同一任务标识保证幂等
       try {
         const data = await api.chat(sessionId.value, text, allowed, traceId, taskId)
         applyResult(item, data)
@@ -272,24 +274,33 @@ async function runTurn(text: string, allowed: string[], reuse?: RetryContext) {
   }
 }
 
-/** 把 AG-UI 帧映射到既有思考折叠区与助手回复，不新增第二条助手气泡。 */
+/** 把归一化后的 AG-UI 帧映射到既有思考折叠区与助手回复，不新增第二条助手气泡。 */
 function runAguiTurn(item: Item, text: string, traceId: string, taskId: string,
                      resume: AguiResume[], onThinking: () => void, onResult: () => void): StreamHandle {
-  let phaseSeq = item.thinking.length
-  return aguiStream(newAguiThreadId(sessionId.value), text, traceId, taskId, resume, (event: AguiEvent) => {
-    if (event.type === AGUI_EVENTS.REASONING_MESSAGE_CONTENT && event.delta) {
+  return aguiStream(newAguiThreadId(sessionId.value), text, traceId, taskId, resume, (effect: StreamEffect) => {
+    if (effect.received) {
       onThinking()
-      phaseSeq += 1
-      item.thinking.push({ seq: phaseSeq, phase: event.name ?? 'ANSWER', summary: event.delta, elapsedMs: 0 })
+    }
+    if (effect.thinking) {
+      item.thinking.push(effect.thinking)
       item.thinkingOpen = true
-      loadingSummary.value = event.delta
+      loadingSummary.value = effect.loading ?? effect.thinking.summary
       scrollToBottom()
-    } else if (event.type === AGUI_EVENTS.TEXT_MESSAGE_CONTENT && event.delta) {
-      item.text += event.delta
+    } else if (effect.phase) {
+      const last = item.thinking[item.thinking.length - 1]
+      if (last) {
+        last.phase = effect.phase.phase
+        last.seq = effect.phase.seq
+      }
+    } else if (effect.textDelta) {
+      item.text += effect.textDelta
       scrollToBottom()
-    } else if (event.type === AGUI_EVENTS.RUN_FINISHED) {
+    } else if (effect.error) {
       onResult()
-      item.interrupt = extractInterrupt(event.outcome)
+      applyError(item, new ApiError(-1, effect.error.message, effect.error.traceId ?? traceId))
+    } else if (effect.finished) {
+      onResult()
+      item.interrupt = effect.interrupt ?? null
       item.thinkingOpen = false
       if (!item.meta) {
         item.meta = {
@@ -300,7 +311,7 @@ function runAguiTurn(item: Item, text: string, traceId: string, taskId: string,
           confidence: 'MEDIUM',
           actions: [],
           usage: { promptTokens: 0, completionTokens: 0, latencyMs: 0, model: 'AG-UI' },
-          degraded: event.outcome?.status === 'failed',
+          degraded: effect.outcome?.status === 'failed',
           degradeReason: null,
           status: item.interrupt ? 'NEEDS_CLARIFICATION' : 'COMPLETED',
           steps: item.thinking.map(s => s.summary),
@@ -308,9 +319,8 @@ function runAguiTurn(item: Item, text: string, traceId: string, taskId: string,
         }
       }
       refreshHistory()
-    } else if (event.type === AGUI_EVENTS.RUN_ERROR) {
-      onResult()
-      applyError(item, new ApiError(-1, event.delta || '问答服务暂不可用，请稍后重试。', traceId))
+    } else if (effect.loading) {
+      loadingSummary.value = effect.loading
     }
   })
 }
@@ -470,6 +480,7 @@ onMounted(async () => {
               </button>
               <ol v-show="item.thinkingOpen" class="thinking__list">
                 <li v-for="step in item.thinking" :key="step.seq">
+                  <span class="thinking__phase">{{ step.phase }}</span>
                   <span>{{ step.summary }}</span>
                   <span v-if="step.elapsedMs" class="muted">{{ (step.elapsedMs / 1000).toFixed(1) }}s</span>
                 </li>
@@ -745,6 +756,12 @@ onMounted(async () => {
   display: flex;
   gap: 8px;
   justify-content: space-between;
+}
+
+.thinking__phase {
+  color: var(--primary);
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .thinking__retry {

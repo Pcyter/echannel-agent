@@ -4,7 +4,6 @@
 #   powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1                  # 模块化单体：单进程 8080（echannel-agent.jar）
 #   powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1 -WithWeb         # 另起前端 dev server 5173（需先 npm install）
 #   powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1 -WithWeb -Agui   # 前端切到 AG-UI 事件流（VITE_AGUI_ENABLED=true）
-#   powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1 -Embedded        # 兼容参数（单体已内置运行时，忽略并提示）
 #   powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1 -Profile newland # 走内部模型（需 NEWLAND_AUTH_TOKEN）
 #   powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1 -SkipBuild       # 跳过 mvn package
 #   powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1 -Stop            # 停止本次启动的进程
@@ -19,7 +18,6 @@ param(
     [string]$Profile = 'local',
     [switch]$WithWeb,
     [switch]$Agui,
-    [switch]$Embedded,
     [switch]$SkipBuild,
     [switch]$Stop
 )
@@ -157,10 +155,6 @@ function Show-LogTail([string]$Name, [int]$Lines = 30) {
 if ($Stop) {
     Stop-Demo
     exit 0
-}
-
-if ($Embedded) {
-    Write-Host '[demo] -Embedded 为兼容参数：模块化单体已内置运行时，无需多进程回退' -ForegroundColor Yellow
 }
 
 # ---------- 前置检查 ----------

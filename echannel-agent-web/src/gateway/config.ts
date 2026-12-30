@@ -4,7 +4,7 @@
  * 统一出口配置（V1.4 起为网关，monolith v1.0 起为单体入口）。
  *
  * 路由表、前缀匹配、Trace 透传全部收敛到后端 `echannel-agent-app`(:8080)
- * 单体入口过滤链（独立网关形态仍由 `echannel-agent-gateway` 提供）。
+ * 单体入口过滤链（独立网关模块已在 slim v1.1 删除）。
  * 前端不再持有 localStorage 路由表、不做最长前缀匹配、不直连上游、
  * 也没有 backend/local 双轨开关——这里只剩"一个出口地址"。
  */

@@ -16,11 +16,9 @@
         <module>echannel-agent-core</module>
         <module>echannel-agent-app</module>
         <module>echannel-agent-rdmp</module>
-        <!-- V1.3 G06：后端网关独立模块（:8080） -->
-        <module>echannel-agent-gateway</module>
-        <!-- 需求审批工作流服务（Spring AI Alibaba Graph，:8085） -->
+        <!-- 需求审批工作流服务（单体进程内能力，库形态） -->
         <module>echannel-agent-graph</module>
-        <!-- 独立 AgentScope 问答运行时（:8082） -->
+        <!-- AgentScope 问答运行时（单体进程内能力，库形态） -->
         <module>echannel-agent-runtime</module>
     </modules>
 
@@ -117,11 +115,6 @@
             <dependency>
                 <groupId>com.nxch</groupId>
                 <artifactId>echannel-agent-app</artifactId>
-                <version>${echannel-agent.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.nxch</groupId>
-                <artifactId>echannel-agent-gateway</artifactId>
                 <version>${echannel-agent.version}</version>
             </dependency>
             <dependency>

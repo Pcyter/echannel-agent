@@ -5,7 +5,6 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -16,9 +15,11 @@ import java.util.UUID;
 
 /**
  * 链路上下文过滤器：生成或透传 traceId，写入响应头，并清理 ThreadLocal。
+ *
+ * <p>单体统一入口 {@code MonolithEntryFilter} 已先行建立 TraceContext；本过滤器保留为
+ * 库内兜底（直连模块路径的测试/复用场景），在单体中重复执行时以入口已有值为准。</p>
  */
 @Component
-@ConditionalOnProperty(name = "agent.runtime.standalone", havingValue = "true", matchIfMissing = true)
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class TraceIdFilter extends OncePerRequestFilter {
 

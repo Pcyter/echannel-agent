@@ -79,8 +79,8 @@ class AgentPropertiesBindingTest {
     }
 
     @Test
-    void decompositionConfigBindsAndClampsToSafeRange() throws IOException {
-        AgentProperties properties = bind("config/runtime.yml");
+    void decompositionConfigBindsAndClampsToSafeRange() {
+        AgentProperties properties = AgentProperties.defaults();
         assertThat(properties.decomposition().isEnabled()).isFalse();
         assertThat(properties.decomposition().maxItems()).isEqualTo(10);
 

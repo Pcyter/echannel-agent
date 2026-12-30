@@ -48,7 +48,7 @@
                 </exclusion>
             </exclusions>
         </dependency>
-        <!-- 模块化单体聚合：启动进程内装配工作流、需求平台与网关能力 -->
+        <!-- 模块化单体聚合：启动进程内装配工作流与需求平台能力 -->
         <dependency>
             <groupId>com.nxch</groupId>
             <artifactId>echannel-agent-graph</artifactId>
@@ -56,16 +56,6 @@
         <dependency>
             <groupId>com.nxch</groupId>
             <artifactId>echannel-agent-rdmp</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.nxch</groupId>
-            <artifactId>echannel-agent-gateway</artifactId>
-            <exclusions>
-                <exclusion>
-                    <groupId>org.springframework.cloud</groupId>
-                    <artifactId>spring-cloud-starter-gateway-server-webmvc</artifactId>
-                </exclusion>
-            </exclusions>
         </dependency>
 
         <dependency>

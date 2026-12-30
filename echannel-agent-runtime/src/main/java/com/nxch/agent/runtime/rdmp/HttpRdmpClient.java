@@ -11,10 +11,8 @@ import com.nxch.agent.runtime.dto.RdmpDtos.CreateRequirementRequest;
 import com.nxch.agent.runtime.dto.RdmpDtos.RequirementDetail;
 import com.nxch.agent.runtime.dto.RdmpDtos.RequirementView;
 import com.nxch.agent.runtime.dto.RdmpDtos.TransitionRequest;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
-import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
@@ -26,10 +24,9 @@ import java.util.function.Supplier;
  * RDMP HTTP 客户端实现。服务与需求平台编译零依赖时通过 8084 的 REST 接口交互。
  * 统一处理 ApiResponse{code!=0} → ToolException，错误码进入异常 message 供证据链使用。
  *
- * <p>模块化单体默认使用 app 装配的进程内实现，本实现仅在独立启动或回退时生效。</p>
+ * <p>仓库内唯一部署形态为模块化单体，默认使用 app 装配的进程内实现；本类保留为
+ * 普通库实现（不注册 Spring Bean），供需要 HTTP 数据面的场景直接构造与测试使用。</p>
  */
-@Component
-@ConditionalOnProperty(name = "agent.monolith.inprocess", havingValue = "false", matchIfMissing = true)
 public class HttpRdmpClient implements RdmpClient {
 
     private static final ParameterizedTypeReference<ApiResponse<RequirementView>> VIEW_TYPE =

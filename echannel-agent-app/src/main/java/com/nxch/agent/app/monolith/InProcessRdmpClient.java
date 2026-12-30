@@ -20,7 +20,6 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -28,11 +27,10 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 /**
- * 模块化单体的需求平台进程内实现：直接调用需求平台服务层，
+ * 单体的需求平台进程内实现：直接调用需求平台服务层，
  * 保留 controller @Valid 校验、业务错误码、操作人与链路口径，不经过独立 8084 端口。
  */
 @Component
-@ConditionalOnProperty(name = "agent.monolith.inprocess", havingValue = "true")
 @Slf4j
 @RequiredArgsConstructor
 public class InProcessRdmpClient implements RdmpClient {

@@ -1,4 +1,5 @@
 import { gatewayUrl } from '../gateway/config'
+import { parseSseBlock } from './streamFrames.ts'
 
 export class ApiError extends Error {
   code: number
@@ -223,29 +224,10 @@ export function httpStream(path: string, options: StreamOptions): StreamHandle {
 }
 
 function dispatchFrame(block: string, onEvent: (event: string, data: unknown) => void): void {
-  let event = 'message'
-  const dataLines: string[] = []
-  for (const line of block.split('\n')) {
-    if (line.startsWith(':')) {
-      continue
-    }
-    if (line.startsWith('event:')) {
-      event = line.slice('event:'.length).trim()
-    } else if (line.startsWith('data:')) {
-      dataLines.push(line.slice('data:'.length).trim())
-    }
+  const frame = parseSseBlock(block)
+  if (frame) {
+    onEvent(frame.event, frame.data)
   }
-  if (dataLines.length === 0) {
-    return
-  }
-  const raw = dataLines.join('\n')
-  let parsed: unknown = raw
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    // 非 JSON 帧按原字符串透传
-  }
-  onEvent(event, parsed)
 }
 
 /**

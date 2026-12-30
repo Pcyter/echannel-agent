@@ -24,7 +24,6 @@ for arg in "$@"; do
   case "$arg" in
     --web) WITH_WEB=1 ;;
     --no-build) DO_BUILD=0 ;;
-    --embedded) echo "[demo] --embedded 为兼容参数：模块化单体已内置运行时，无需多进程回退" ;;
     *) PROFILE="$arg" ;;
   esac
 done

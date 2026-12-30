@@ -9,7 +9,6 @@ COPY echannel-agent-app/pom.xml echannel-agent-app/
 COPY echannel-agent-runtime/pom.xml echannel-agent-runtime/
 COPY echannel-agent-graph/pom.xml echannel-agent-graph/
 COPY echannel-agent-rdmp/pom.xml echannel-agent-rdmp/
-COPY echannel-agent-gateway/pom.xml echannel-agent-gateway/
 RUN mvn -q -B -DskipTests dependency:go-offline
 
 COPY . .
