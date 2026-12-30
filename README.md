@@ -21,6 +21,20 @@
 
 接口、命令与配置细节见[需求审批 Graph 工作流（:8085）](#需求审批-graph-工作流8085)与 [A2A / AG-UI 协议分工](#a2a--ag-ui-协议分工)；相关变更记录见 `openspec/changes/archive/` 下的 `2026-12-27-graph-orchestrates-agentscope`、`2026-12-27-wire-console-to-requirement-workflow`。
 
+### agentscope + graph v1.1
+
+`agentscope + graph v1.1` 把 AgentScope 对话底座与 Graph 需求审批合并成一个版本视图，汇总当前整体交付：
+
+- **AgentScope 对话底座**：`AgentScopeDialogueRuntime`（`@Primary`）以 AgentScope `ReActAgent` 承载多轮「理解—决策—执行—复核」，模型经 `AgentScopeModelAdapter` 回到 `GuardedModelGateway` 统一守门；4 个需求工具经 `AuthorizingAgentTool` 默认拒绝 + 本轮白名单放行，写操作唯一出口为 `RdmpClient`；`agent.runtime.mode=embedded|a2a` 决定运行时归属（默认 `embedded` 进程内，`a2a` 转发 :8082）。五个模型通道只作为 `RawModelGateway` 装配，出网一律经守门。
+- **思考过程与响应结构**：`POST /api/v1/chat/stream` 推送 `thinking`（`UNDERSTAND`/`PLAN`/`ACT`/`OBSERVE`/`ANSWER` + 耗时）、`result`、`error` 三类帧，过程最多 5 条用户可理解的动作摘要，不返回原始思维链、系统提示词、内部工具标识或敏感入参原文；响应增可选 `status`/`steps`/`clarification`，旧字段语义不变。仅在零 `thinking` 帧的连接失败时回退同步 `/chat`。
+- **对话历史与控制台**：历史按 `X-User-Id` 隔离，保留 7 天、每用户 50 会话、每会话 50 轮、列表摘要 60 字，Redis 不可用时降级为空列表；每次进入 AI 助手新建会话；新增「运维台」只读视图，把运行摘要与工具清单变成可核对的页面事实，接口不可达时如实降级。需求查询结果经大模型分解为子任务 / 验收标准 / 风险 / 影响范围并以 Markdown 渲染，模型不可靠时退回原始查询结果。
+- **需求工具与数据面**：对话侧 4 个需求工具（新建 / 查询 / 审批 / 驳回），写工具默认拒绝、被拒返回中文「需要授权」；未指定审批人时默认取当前操作人。RDMP 需求管理（:8084）自有 MySQL，项目管理能力已下线，`t_req_project` 为可空历史遗留表。
+- **Graph 需求审批**：能力见 [graph-v1.0](#graph-v10)，本版本未改动其流程、HITL 中断与检查点口径。
+- **互联、治理与可观测**：服务间 A2A 1.0（AgentCard / `SendMessage` / `GetTask`，`SendMessage` 登记后即返回 `working`、调用方轮询取终态，建连 / 单次请求 / 轮询总预算三段超时分离）；前端 AG-UI 事件流为可选通道（`VITE_AGUI_ENABLED=true`）。五个服务统一输出 `service.started` 启动报告（实际端口 + `costMs`，可用 `--agent.startup.report.enabled=false` 关闭）；关键业务节点留痕 + `%mask` 脱敏 + `traceId` 贯穿 MDC、响应头与模型出站；网关令牌桶只拦 `/api/agent/**`（容量 10、补充 5/s），超限 429 / `code=4290`；前端请求默认超时；`dev-standards` 按 A（阿里基线）/ P（本项目铁律）/ B（技术选型边界）三支编号，带版本号与变更日志。后端模块由 9 个归并为 7 个（config 并入 common，model/tools 并入 core，交互类型归位 `dto`），内存态人工审批链路已下线。
+- **本版本不包含**：审计落库、脱敏可逆映射表、审批落库与消息通知（见[尚未实现（按 P0 清单）](#尚未实现按-p0-清单)）；两项在途变更未计入本版本——`convert-to-monolith`（单模块单进程、统一 `/api/v1/**`）与 `adopt-harness-agent`（HarnessAgent 工作区 / Plan Mode / 子 Agent / 沙箱 / 分布式状态）。
+
+接口、命令与配置细节见[接口](#接口)、[思考过程展示（SSE）](#思考过程展示sse)、[关键配置](#关键配置)与[需求审批 Graph 工作流（:8085）](#需求审批-graph-工作流8085)；变更记录见 `openspec/changes/archive/` 下的 `2026-12-28-unify-startup-report`、`2026-12-29-add-ops-console-view`、`2026-12-29-requirement-llm-decomposition`、`2026-12-29-new-session-per-assistant-entry`、`2026-12-29-remove-legacy-inmemory-approval`。
+
 ## 模块结构
 
 | 模块 | 职责 | 依赖 |
