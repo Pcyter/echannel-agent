@@ -32,27 +32,27 @@
 
 ### Requirement: 项目条款须锚定可核对的代码事实
 
-凡描述本项目技术栈、模块边界、既有约定的条款，SHALL 在条款后给出可核对的出处（类名/文件路径/配置项/实测统计）。规约 MUST NOT 写入与代码事实冲突的规则；"允许但有约束"的项（Lombok 注解体系、`@Data` 继承限制）与"不适用"的项（`serialVersionUID` 用于 record、声明式 RPC 客户端契约版本、Fastjson 禁令）MUST 分别标注，不得混为一类，也不得留白让读者自行猜测。
+凡描述本项目技术栈、包结构、既有约定的条款，SHALL 在条款后给出可核对出处（模块/文件路径、配置项或实测命令）。规约 MUST NOT 写入与当前代码事实冲突的规则；对不适用的历史技术约束（Java/Lombok/Maven/Spring 相关）MUST 明确标注“已随 Java 实现移除”，不得与现行 Python 约束混写。
 
 #### Scenario: 栈事实有出处
 
-- **WHEN** 读者读到"可变 POJO 可用 Lombok `@Getter`/`@Setter`，继承类禁 `@Data`"
-- **THEN** 条款给出可核对依据（父 `pom.xml` 的 `lombok.version=1.18.46`、`dependencyManagement` 中 `scope=provided`、`spring-boot-maven-plugin` 的 `excludes`，以及 A2-2 三条硬约束），并说明依赖由父 pom 统一提供、模块内不得再写版本
+- **WHEN** 读者读到“模型调用必须经统一 model gateway”
+- **THEN** 条款给出可核对依据（如 `pyagent/runtime/model_gateway.py`、`pyproject.toml` 依赖版本），并说明对应约束在 Python 工程中的落点
 
 #### Scenario: 依赖引入状态随事实更新
 
-- **WHEN** 依赖从"未引入"变为"已由父 pom 统一引入"（或反向变化）
-- **THEN** 主规格中描述该依赖状态的表述 MUST 在同一次变更内同步，MUST NOT 保留"当前未引入"之类的过期结论
+- **WHEN** 依赖或入口从 Java/Maven 迁移为 Python/uv（或反向变化）
+- **THEN** 描述该状态的规约、README 与协作配置 MUST 在同一次变更内同步，MUST NOT 保留“执行 `mvn`”“见父 `pom.xml`”之类过期结论
 
 #### Scenario: 不照搬不存在的技术
 
-- **WHEN** 从同集团其他项目的规约迁入"`serialVersionUID` 必须显式声明"或"声明式 RPC 客户端接口必须带版本号"
-- **THEN** 该条不得以【强制】形式出现在本规约，须替换为本项目等价约束（如 record 无此字段、服务间走 A2A）或明确标注不适用
+- **WHEN** 从 Java 版或其他项目迁入 Lombok、Maven 坐标、SLF4J MDC、`serialVersionUID` 等约束
+- **THEN** 该条不得以【强制】形式出现在 Python 规约，须替换为本项目等价约束（如显式构造、contextvars、Pydantic 模型）或明确标注“不适用”
 
 #### Scenario: 允许项不被误当禁用
 
-- **WHEN** 评审人看到新代码使用 `@Slf4j`
-- **THEN** 不得以"本项目禁用 Lombok"为由判为阻断：`@Slf4j` 是 A6-4 的强制口径，只按 A2-2 的三条硬约束检查（继承类是否用 `@Data`、`@EqualsAndHashCode` 是否 `callSuper = true`、可序列化类是否声明 `serialVersionUID`）
+- **WHEN** 评审人看到 Python 代码使用标准库 `logging` 或显式构造函数
+- **THEN** 不得以“必须使用 Lombok `@Slf4j`/`@RequiredArgsConstructor`”为由判为阻断；只按现行 Python 约束检查 trace 传播、依赖方向与可测试性
 
 ### Requirement: 评审结论按编号分类输出
 
@@ -129,160 +129,86 @@
 - **WHEN** 新增一个业务错误码
 - **THEN** 语义与触发条件写入对应能力规格，规约只在 `P4` 说明"码值范围与信封字段"这一写法约束
 
-### Requirement: 构造器注入由 Lombok 生成
+### Requirement: Python 依赖装配与显式构造
 
-依赖构造器 SHALL 由 Lombok 生成：字段声明为 `private final`，类上标 `@RequiredArgsConstructor`，MUST NOT 再写逐字段赋值块。同一声明存在多个构造器时，MUST 只在容器注入的那个构造器上保留 `@Autowired`。构造器体 MUST NOT `new` 协作者或默认实现。生成构造器的参数顺序即 final 字段声明顺序。
+Python 组件 SHALL 通过构造函数显式声明必需协作者，或通过 FastAPI `Depends` 提供请求级依赖；MUST NOT 在业务方法内部隐式创建可替换的网关、存储、数据库 Session 或 HTTP 客户端。配置标量、无状态工具和确有必要的工厂可在组合根（`main.py`/`state.py`）创建；测试 SHALL 能替换模型、存储与 RDMP 服务而不修改全局单例源码。
 
-#### Scenario: 单构造器组件
+#### Scenario: 运行时依赖可替换
 
-- **WHEN** 新增或改造一个只有一个依赖构造器的 Spring 组件
-- **THEN** 该类标 `@RequiredArgsConstructor`、字段为 `private final`、无手写赋值块、无 `@Autowired`（Spring 4.3 起单构造器自动注入）
+- **WHEN** 单元测试需要用 mock model gateway 替代真实模型
+- **THEN** 可通过构造参数或 FastAPI dependency override 注入，不发起真实网络请求
 
-#### Scenario: 多构造器共存
+#### Scenario: 组合根之外创建协作者
 
-- **WHEN** 类同时保留容器注入构造器与单测重载构造器
-- **THEN** `@Autowired` 只标在保留的生产构造器上，容器启动不出现 "No default constructor found"；MUST NOT 把 `@Autowired` 挂到 Lombok 生成的全字段构造器上（那会要求容器注入 `LongSupplier`、`boolean`、`Executor`、`Function` 等非 bean 参数）
+- **WHEN** 评审发现 service 方法内部每次调用都新建数据库引擎或模型客户端
+- **THEN** 判为违反，要求将生命周期收敛到组合根或依赖提供函数
 
-#### Scenario: 构造器内实例化协作者
+### Requirement: Python 导入与类型注解规范
 
-- **WHEN** 评审发现构造体里 `new` 了一个协作者或默认实现
-- **THEN** 判为缺陷并要求改为容器注入：默认实现由容器给出，需要非空保证时把该字段标 `@NonNull`，MUST NOT 保留 `x == null ? new X() : x` 式回退；容器确实没有该 bean 时按"例外需留痕"处理，不得静默保留
+Python 源码 SHALL 使用模块路径导入和清晰的类型注解；导入顺序由 ruff/isort 规则检查，MUST NOT 使用通配符导入（`from x import *`），MUST NOT 形成循环导入。公开函数与跨模块服务方法 MUST 标注参数和返回类型；协议/信封模型 MUST 使用 Pydantic，数据库实体 MUST 使用 SQLAlchemy 模型。
 
-#### Scenario: 例外需留痕
+#### Scenario: 静态检查
 
-- **WHEN** 构造参数是 `@Value` 标量，或构造器含归一化、HTTP 客户端构建、工具注册等副作用
-- **THEN** 允许保留手写构造器，但 MUST 在类注释或变更的例外清单里写明原因，且不得残留可被生成的纯赋值块。本项目既有例外：`A2aTaskStore` 的 `@Value` 标量入口，`A2aTaskStore` 的建目录副作用
+- **WHEN** 执行 `ruff check pyagent tests`
+- **THEN** 不存在未使用导入、未定义名称或通配符导入；新增代码满足 `pyproject.toml` 中的行宽与 Python 版本目标
 
-#### Scenario: 参数顺序错位
+#### Scenario: 循环导入
 
-- **WHEN** 字段声明顺序与既有构造器参数顺序不一致
-- **THEN** 必须先调整字段顺序使其一致再替换，MUST NOT 依赖同类型参数的相对位置，避免调用点静默错位
+- **WHEN** 新增 import 导致 `pyagent.main` 无法启动或测试收集失败
+- **THEN** 判为违反，需通过调整依赖方向或抽取中性模块消除，不得以运行时动态 import 长期绕过
 
-### Requirement: 类型引用一律经 import 引入
+### Requirement: Python 包分层与依赖方向
 
-Java 源码（含测试）引用类型时 SHALL 只写简单类名，全限定名仅允许出现在 `import`/`package` 语句、Javadoc `{@link}` 与字符串/配置文本中。MUST NOT 在字段类型、泛型参数、局部变量、`new`、`catch`、方法签名、`implements`/`extends` 等类型位置写包路径。文件已 import 同一类型时，正文里的包路径限定同样判违反。对应条款 `A1-4`【强制】。
+`pyagent/` SHALL 保持单向依赖：`gateway` 只做入口路由、限流与横切处理；`runtime`、`graph`、`interop` 可调用 `rdmp`/`session` 的公开服务接口；`rdmp` 与 `session` MUST NOT 反向依赖 `runtime`/`graph`；`errors.py`、`tracing.py`、`config.py`、`tool_registry.py` 等基础模块 MUST NOT  import 业务子包。跨域调用 SHALL 通过 service 函数或协议接口，不得直接访问另一域的 SQLAlchemy Session 内部状态。
 
-#### Scenario: 新代码用到 JDK 或框架类型
+#### Scenario: RDMP 不依赖对话运行时
 
-- **WHEN** 新写代码需要 `java.util.List`、`java.time.Duration`、`org.springframework.http.HttpMethod` 等类型
-- **THEN** 在 import 区按字母序补 `import`，正文写 `List`、`Duration`、`HttpMethod`；评审不因"只出现一次"而允许正文写包路径
+- **WHEN** 检查 `pyagent/rdmp/` 的导入
+- **THEN** 不存在对 `pyagent.runtime`、`pyagent.graph` 或 `pyagent.interop` 的导入
 
-#### Scenario: 已 import 却仍写全限定
+#### Scenario: 工作流复用领域服务
 
-- **WHEN** 某文件 import 区已有该类型，正文却写成 `com.nxch.agent.core.runtime.Evidence` 或 `java.util.concurrent.locks.ReentrantLock`
-- **THEN** 判为违反本条（冗余限定），要求删除包路径改简单名；不得以"与 import 指向同一类型"为由判为等价写法
+- **WHEN** `graph` 需要创建或推进需求
+- **THEN** 调用 `rdmp` 暴露的服务方法并复用其状态机、错误码与历史记录，不复制 SQL 或状态迁移逻辑
 
-#### Scenario: 嵌套类型按外层类导入
+### Requirement: Python 共享件归属
 
-- **WHEN** 需要引用另一类的公开嵌套类型（如协议类 `A2aProtocol` 里的 `RequirementAnalysis`）
-- **THEN** 写成 `import com.nxch.agent.core.a2a.A2aProtocol.RequirementAnalysis;` 后在正文用内层简单名，MUST NOT 在正文写 `A2aProtocol.RequirementAnalysis`
+被两个及以上子包使用的无业务语义能力 SHALL 放在 `pyagent/` 顶层中性模块或专门的基础包；只被单一域使用的实现 SHALL 留在该域。需求、审批、字典、会话等业务语义 MUST NOT 放入 `errors.py`、`tracing.py` 等基础模块，也不得在多个子包复制同形工具函数。
 
-#### Scenario: 字符串与配置里的类型名不判违反
+#### Scenario: 新增跨域工具
 
-- **WHEN** 类名只出现在字符串或配置文本中，如断言消息、日志模板、`@ConditionalOnClass(name = "...")`、`Class.forName("...")`、JSON/XML 配置
-- **THEN** 不判违反本条；但 MUST NOT 为规避 import 把正常类型引用改成字符串再反射取用
+- **WHEN** 同一脱敏、时钟或序列化函数被 `runtime` 与 `interop` 同时使用
+- **THEN** 归入中性基础模块并由两处导入，不保留两份实现
 
-#### Scenario: 存量按本条归零
+#### Scenario: 单域私有实现
 
-- **WHEN** 按本条复核全仓 Java 源码
-- **THEN** 除已登记的冲突例外外，import 区以外的类型位置无全限定名命中（复核表达式：行首非 `import`/`package`、且包路径不在引号内、并覆盖 `@<包>.<类>` 注解形态），命中数 MUST 为 0
+- **WHEN** 某辅助函数仅被 `graph/viewer.py` 使用
+- **THEN** 留在 `graph` 包内，不因“以后可能复用”提前提升为全局模块
 
-### Requirement: 同名冲突例外须留痕登记
+### Requirement: Pydantic 模型与持久化实体分离
 
-同一文件同时使用两个不同包的同名类型时，SHALL 只对非主体一方保留全限定名，并在该行行尾注释说明冲突对象，同时登记进规约例外清单。MUST NOT 因一处冲突把整个文件改为全限定写法，MUST NOT 靠反射或字符串类名绕过本条。
+HTTP 请求、响应、分页与协议事件模型 SHALL 使用 Pydantic 定义，并放在对应域的路由/schema 模块；SQLAlchemy 实体 SHALL 集中在 `pyagent/rdmp/models.py` 等持久化模块。Pydantic 请求模型 MUST NOT 直接继承 ORM 实体；ORM 到响应模型的转换 SHALL 在 service 或显式装配函数中完成，避免把数据库内部字段意外暴露到协议面。
 
-#### Scenario: 真同名冲突
+#### Scenario: 新增 HTTP 接口
 
-- **WHEN** 一个类既要实现 agentscope 的 `AgentTool`，又要以本项目的 `AgentTool` 作为字段类型
-- **THEN** 允许其中一处保留全限定名，行尾注释 `// 与本项目 com.nxch.agent.core.tool.AgentTool 同名`，并在规约例外清单登记该文件与位置
+- **WHEN** 为 RDMP 或 graph 新增请求/响应结构
+- **THEN** 使用独立 Pydantic 模型声明校验与字段，路由函数不直接返回未过滤的 ORM 实例
 
-#### Scenario: 冲突不得扩散
+#### Scenario: 协议字段不含内部列
 
-- **WHEN** 文件内已有一处同名冲突例外
-- **THEN** 同文件其余类型仍 MUST 用 import 后的简单名；评审不得以"本文件已有例外"为由放过新增的全限定名
+- **WHEN** 响应模型未声明某内部字段
+- **THEN** 即使 ORM 实体包含该列，响应也不输出该字段
 
-#### Scenario: 不得用反射绕行
+### Requirement: Python 响应信封与链路上下文单一实现
 
-- **WHEN** 作者以"避免 import 冲突"为由改用 `Class.forName` 或字符串类型名完成正常依赖引用
-- **THEN** 判为违反；冲突场景只允许"保留一处全限定名 + 注释 + 登记"这一种处理方式
+统一响应信封 `{code, message, data, traceId}`、分页结构与错误码 SHALL 由 `pyagent/errors.py` 等单一基础实现提供，各路由 MUST 复用，不得复制同形结构。`trace_id` SHALL 通过 `pyagent/tracing.py` 的 contextvars 在请求、异步任务、A2A 委托和日志间传播；缺失时入口生成，请求结束清理，日志过滤器输出非空 `trace_id`。
 
-#### Scenario: 例外清单随代码同步
+#### Scenario: 路由返回统一信封
 
-- **WHEN** 冲突因依赖升级或重构消失（同名类型不再共用），或新增第二处冲突
-- **THEN** 例外清单 MUST 在同一次变更内同步：消失的条目删除（或标注已消除），新增的条目登记文件与位置；MUST NOT 保留指向已无冲突代码的过期条目
+- **WHEN** 任一路由返回业务成功或业务错误
+- **THEN** 使用统一信封构造函数与稳定错误码，不手工拼接另一套字段名
 
-### Requirement: 模块分层与依赖方向固定
+#### Scenario: 异步任务保留 trace
 
-本项目 Maven 模块 SHALL 固定为 `common` → `core` → 服务三层单向依赖：`common` 为无业务语义的叶子，MUST NOT 依赖任何本项目模块；`core` SHALL 只依赖 `common`；业务服务 MUST 只依赖 `common`，需要 Agent 能力时方可追加 `core`；`gateway`、`rdmp` MUST NOT 依赖 `core`，MUST NOT 为减少模块数而要求业务服务反向依赖 `core`。
-
-#### Scenario: 业务服务需要共享件
-
-- **WHEN** `gateway` 或 `rdmp` 需要一个被多个服务共用的横切件（配置资源、日志脱敏、统一信封、链路上下文）
-- **THEN** 该件 MUST 落在 `common`，两个模块只依赖 `common`；不得以"减少模块数"为由让它们改为依赖 `core`
-
-#### Scenario: 依赖方向检查
-
-- **WHEN** 按本条复核模块依赖
-- **THEN** `common` 的依赖清单不含任何 `com.nxch:echannel-agent-*` 坐标；`core` 只含 `common`；`app`/`graph`/`runtime` 只含 `common` 与 `core`；`gateway`/`rdmp` 只含 `common`；任一处出现反向或循环依赖即判违反
-
-#### Scenario: 能力实现并入核心后仍守边界
-
-- **WHEN** 把模型适配、内置工具等能力实现并入 `core`
-- **THEN** 只允许改变包路径与构建坐标，MUST NOT 借此让 `core` 依赖任何业务服务，也 MUST NOT 把业务领域语义（需求单、字典项、审批人等业务字段）带进 `core`
-
-### Requirement: 共享件准入与归属
-
-被两个及以上服务共用的横切件 SHALL 放入 `common`，且 `common` MUST NOT 承载业务语义。满足"无业务语义 + 至少两个服务共用"的件 MUST 进 `common`；只被单个服务使用的件 MUST 留在该服务；MUST NOT 再新建与 `common` 并列的共享模块来承载同类内容。
-
-#### Scenario: 新增通用能力
-
-- **WHEN** 新增一个无业务语义、且被 `app` 与 `runtime` 同时需要的类型或资源
-- **THEN** 放入 `common` 对应包或 `config/` 资源目录，并在条款后登记出处；不得在 `core` 与 `common` 各留一份
-
-#### Scenario: 只被一个服务使用
-
-- **WHEN** 某类型仅被 `rdmp` 使用
-- **THEN** 留在 `echannel-agent-rdmp`；不得因"以后可能复用"提前上移 `common`
-
-#### Scenario: common 不得成为业务垃圾桶
-
-- **WHEN** 有人提议把需求、审批、字典等业务模型放入 `common`
-- **THEN** 判为违反：`common` 只承载配置资源、日志脱敏、响应信封、分页、链路上下文等横切件
-
-### Requirement: 前后端交互类型集中于模块 dto 包
-
-每个对外提供 HTTP 接口的模块 SHALL 把请求体、响应体、视图与查询对象集中定义在 `<module>.dto` 包，MUST NOT 内嵌在控制器内部类里，MUST NOT 混放在 service、workflow 等业务包。`dto` 包 MUST NOT 依赖持久层实体或 Mapper；实体到视图的转换 MUST 放在 `dto` 包之外的装配点。
-
-#### Scenario: 新增或修改接口
-
-- **WHEN** 为某模块新增/修改一个 HTTP 接口的入参或出参类型
-- **THEN** 类型定义在 `<module>.dto` 包内、文件名体现用途（如 `RequirementDtos`），控制器只引用不内嵌
-
-#### Scenario: 视图对象混入业务包
-
-- **WHEN** 复核发现响应视图类或查询对象类位于 `service`、`workflow` 等业务包（如流程视图的响应体与查询对象）
-- **THEN** 判为违反，要求迁入 `dto` 包，调用点同步 import
-
-#### Scenario: dto 引用了实体
-
-- **WHEN** `dto` 包内的类型 import 了实体类或 Mapper，或在其中提供"实体转视图"的静态工厂
-- **THEN** 判为违反：转换逻辑迁至 `dto` 包外的装配点，`dto` 只声明字段与校验注解
-
-### Requirement: 响应信封与链路上下文单一实现
-
-统一响应信封（`{code, message, data, traceId}`）、分页结果与链路上下文 SHALL 在 `common` 只有一份实现，各服务 MUST 引用该实现，MUST NOT 复制同形类型。`traceId` 取值 MUST 同时写入日志 MDC，保证 `[%X{traceId}]` 日志占位符在全部服务可用。
-
-#### Scenario: 服务需要返回统一信封
-
-- **WHEN** 任一服务要返回 `{code, message, data, traceId}` 或分页结果
-- **THEN** 引用 `common` 的单一实现；不得在服务内新增同名字段结构的副本
-
-#### Scenario: 链路上下文融合
-
-- **WHEN** 多个服务原本各自维护链路上下文（一处只写 ThreadLocal、一处额外写 MDC）
-- **THEN** 融合后的唯一实现 MUST 保留 MDC 写入，且启动后任一服务日志行仍能输出非空 `[traceId]`；只保留 ThreadLocal 行为不写 MDC 判为违反
-
-#### Scenario: 配置文本里的类名同步
-
-- **WHEN** 承载日志脱敏的类更换包路径
-- **THEN** 引用它的 logback `conversionRule`/`class` 字符串 MUST 在同一变更内同步，并实测 `%mask` 仍能脱敏（不得退化为字面量输出）
+- **WHEN** 请求内触发异步 A2A 轮询或 LangGraph 节点执行
+- **THEN** 日志与下游请求仍携带同一 `trace_id`，任务结束后上下文不泄漏到下一请求

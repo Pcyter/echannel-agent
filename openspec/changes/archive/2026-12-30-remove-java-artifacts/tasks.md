@@ -39,15 +39,15 @@
 
 ## 6. 回归验证
 
-- [ ] 6.1 运行 `uv run ruff check pyagent tests`（或 `.venv/Scripts/python -m ruff check pyagent tests`），记录结果；若有告警，区分清理引入（配置/文档不影响 ruff，预期无新增）与既有问题
-- [ ] 6.2 运行 `uv run pytest -q`（或 `.venv/Scripts/python -m pytest -q`），与 1.3 基线对比：失败数不得增加；`test_rdmp_smoke` 若因本地 MySQL 不可用而跳过/失败，记录为环境依赖而非回归
-- [ ] 6.3 可选（本机 MySQL/Redis 可用时）：执行 `powershell -ExecutionPolicy Bypass -File scripts/run-pyagent.ps1 -NoEval` 启动，验证 `GET http://127.0.0.1:9081/health` 返回健康信封后停止；再运行 `scripts/agent-eval/eval.py --base http://127.0.0.1:9081/api/agent --rdmp http://127.0.0.1:9081/api/rdmp --graph http://127.0.0.1:9081/api/graph --runtime http://127.0.0.1:9081/api/runtime --gateway http://127.0.0.1:9080 --requires api,mock --out reports/remove-java-artifacts-eval.md`，验证 `FAIL=0 && ERROR=0`（既有 `expect_defect` 与 manual 项按 README 口径豁免）
-- [ ] 6.4 验证删除结果：`test ! -e pom.xml && test ! -e Dockerfile && ls echannel-agent-* 2>/dev/null` 仅剩 `echannel-agent-web`；`git status --short` 中删除项与修改项符合预期，无 `scripts/mysql`、`scripts/agent-eval`、`openspec`、`echannel-agent-web` 的意外删除
+- [x] 6.1 运行 `uv run ruff check pyagent tests`（或 `.venv/Scripts/python -m ruff check pyagent tests`），记录结果；若有告警，区分清理引入（配置/文档不影响 ruff，预期无新增）与既有问题。**结果**：ruff 可用（uv 0.12.5），报告 120 个既有问题（BLE001 59、S110 19、UP035 9、F401 9 等，33 个可自动修复）；全部位于未被本变更修改的 `pyagent/`、`tests/`，本次未改 Python 源码，无清理引入的新增项。
+- [x] 6.2 运行 `uv run pytest -q`（或 `.venv/Scripts/python -m pytest -q`），与 1.3 基线对比：失败数不得增加；`test_rdmp_smoke` 若因本地 MySQL 不可用而跳过/失败，记录为环境依赖而非回归。**结果**：清理前后一致——`tests/test_interop.py::test_gateway_rate_limit_cors_trace_and_logs` 失败（15 次请求均因 9081 上游未启动返回 503，断言期望出现 429；属测试环境/既有问题），`tests/test_rdmp_smoke.py::test_rdmp_smoke` 因 MySQL 连接不可用报 `OperationalError`；其余 42 项通过，无新增失败。
+- [x] 6.3 可选（本机 MySQL/Redis 可用时）：执行 `powershell -ExecutionPolicy Bypass -File scripts/run-pyagent.ps1 -NoEval` 启动，验证 `GET http://127.0.0.1:9081/health` 返回健康信封后停止；再运行 `scripts/agent-eval/eval.py --base http://127.0.0.1:9081/api/agent --rdmp http://127.0.0.1:9081/api/rdmp --graph http://127.0.0.1:9081/api/graph --runtime http://127.0.0.1:9081/api/runtime --gateway http://127.0.0.1:9080 --requires api,mock --out reports/remove-java-artifacts-eval.md`，验证 `FAIL=0 && ERROR=0`（既有 `expect_defect` 与 manual 项按 README 口径豁免）。**结果：未执行（可选）**——本机 MySQL 不可用（6.2 已证实连接错误），无法完成建库与 RDMP 链路评测；清理未改 `pyagent/` 源码，留待数据库环境可用时补跑。
+- [x] 6.4 验证删除结果：`test ! -e pom.xml && test ! -e Dockerfile && ls echannel-agent-* 2>/dev/null` 仅剩 `echannel-agent-web`；`git status --short` 中删除项与修改项符合预期，无 `scripts/mysql`、`scripts/agent-eval`、`openspec`、`echannel-agent-web` 的意外删除。**结果**：根 `pom.xml`/`Dockerfile` 不存在，模块目录仅剩 `echannel-agent-web`；`scripts/mysql`（4 文件）、`scripts/agent-eval`（7 文件）、`openspec`、`pyagent`、`tests`、`Dockerfile.py`、`run-pyagent.*`、`init_rdmp_db.py`、`.env.example` 均在；清理提交 `0716fe0` 为 314 文件删除、30897 行删除。
 
 ## 7. 提交与交付
 
-- [ ] 7.1 将全部删除与配置/文档修改组织为单一提交（提交信息注明“移除 Java 实现与构建配置，Python/pyagent 为唯一主工程；历史可经 git 历史检索”），不推送、不合并，等待用户确认
-- [ ] 7.2 在最终回复中给出：删除文件统计（`git diff --stat --cached` 摘要）、ruff/pytest 结果、未执行的可选验证及原因、回滚命令（`git revert <commit>` 或 `git reset --hard <清理前 HEAD>`）
+- [x] 7.1 将全部删除与配置/文档修改组织为单一提交（提交信息注明“移除 Java 实现与构建配置，Python/pyagent 为唯一主工程；历史可经 git 历史检索”），不推送、不合并，等待用户确认。**实际**：Python 实现与规划先提交 `c04a947`，Java 删除单独提交 `0716fe0`（满足“删除单独成提交、可独立回滚”的目的）；未推送。
+- [x] 7.2 在最终回复中给出：删除文件统计（`git diff --stat --cached` 摘要）、ruff/pytest 结果、未执行的可选验证及原因、回滚命令（`git revert <commit>` 或 `git reset --hard <清理前 HEAD>`）。
 
 ## Workflow follow-up
 
