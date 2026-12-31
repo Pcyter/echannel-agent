@@ -35,6 +35,89 @@
 
 接口、命令与配置细节见[接口](#接口)、[思考过程展示（SSE）](#思考过程展示sse)、[关键配置](#关键配置)与[需求审批 Graph 工作流（:8085）](#需求审批-graph-工作流8085)；变更记录见 `openspec/changes/archive/` 下的 `2026-12-28-unify-startup-report`、`2026-12-29-add-ops-console-view`、`2026-12-29-requirement-llm-decomposition`、`2026-12-29-new-session-per-assistant-entry`、`2026-12-29-remove-legacy-inmemory-approval`。
 
+### agentscope + harness v1.3
+
+`agentscope + harness v1.3` 在 AgentScope 对话底座、Graph 需求审批与既有五服务拓扑之上，将问答运行时升级为 `HarnessAgent`：
+
+- **HarnessAgent 工程化运行时**：`AgentScopeDialogueRuntime` 经 `HarnessAgentFactory` 装配 `HarnessAgent`，默认 `agent.harness.mode=harness`，启用工作区工具、Plan Mode、任务列表、子 Agent（内置 `general-purpose` 与只读 `requirement-reviewer`）、上下文压缩、大工具结果卸载及 Docker 沙箱；`agent.harness.mode=legacy` 可回退裸 `ReActAgent`，既有会话槽位与历史继续可读。工作区默认 `./.agentscope/workspace`，可由 `AGENTSCOPE_WORKSPACE` 覆盖，只读种子（`AGENTS.md`、`tools.json`、`knowledge/`、`subagents/requirement-reviewer.md`）启动时物化。
+- **授权、守门与写入边界**：工作区、Plan Mode、子 Agent 与沙箱触发的模型调用仍统一经 `AgentScopeModelAdapter` → `GuardedModelGateway`；`AuthorizingAgentTool` 与 `HarnessPermissionPolicy` 对业务写工具默认拒绝，拒绝规则向子 Agent 继承，不启用跳过权限评估的模式，退出 Plan Mode 也不自动放行写操作；业务写入唯一出口仍是 `RdmpClient`，Graph 侧写入仍经受控 MCP 工具面。沙箱不可用或关闭时宿主侧 `execute` / `write_file` / `edit_file` 一律拒绝，不回退宿主 shell；沙箱产物不回传业务库。
+- **五服务与协议边界**：后端仍由 `echannel-agent-gateway`（:8080）、`echannel-agent-app`（:8081）、`echannel-agent-runtime`（:8082）、`echannel-agent-rdmp`（:8084）、`echannel-agent-graph`（:8085）组成，前端 `echannel-agent-web`（:5173）独立构建。对话在 app 内嵌运行时（`agent.runtime.mode=embedded`，默认）或经 A2A 转发 `:8082`（`a2a`；一键五进程脚本默认以该模式启动 app）；Graph 的新建/既有评审链、HITL、文件检查点与只读分析委托口径不变。服务间保留 A2A 1.0（AgentCard / `SendMessage` / `GetTask`），前端默认 SSE `/api/v1/chat/stream`，`VITE_AGUI_ENABLED=true` 可切 AG-UI。
+- **会话、历史与可选分布式**：会话存储支持 `memory` / `redis`，对话历史默认保留 7 天、每用户 50 会话、每会话 50 轮；Harness 状态与既有 `(userId, sessionId)` 复合键同源，默认使用会话存储对应的 `AgentStateStore`。`agent.harness.distributed-enabled=false` 时单副本运行；多副本需显式启用 Redis 分布式状态、沙箱快照与 `SET NX PX` 执行锁，并按运维策略清理状态键（框架 2.0.5 的分布式状态键不带 TTL）。沙箱默认镜像 `ubuntu:24.04`、隔离粒度 `SESSION`，须满足 POSIX / GNU 工具链契约，禁用 `alpine` / distroless。
+- **本版本不包含**：审计落库、脱敏可逆映射表、审批落库与消息通知（见[尚未实现（按 P0 清单）](#尚未实现按-p0-清单)）；不把 Vue 前端产物打入后端 jar；`monolith` 与 `pyagent` 是同一远端的独立实现分支，不属于 `main` 的部署形态（见[Git 分支与实现变体](#git-分支与实现变体)）。
+
+接口、命令与配置细节见[Harness 对话底座与运维配置](#harness-对话底座与运维配置)、[模块结构](#模块结构)、[对话流式调用链（:8081 → 运行时）](#对话流式调用链8081--运行时)、[需求审批 Graph 工作流（:8085）](#需求审批-graph-工作流8085)与 [A2A / AG-UI 协议分工](#a2a--ag-ui-协议分工)；变更记录见 `openspec/changes/archive/` 下的 `2026-12-31-adopt-harness-agent` 及 `harness-agent-runtime` 主规格。
+
+## 系统架构总览（agentscope + harness v1.3）
+
+> 适用范围：当前 `main` 分支的 JDK 21 + Spring Boot 4.2.1 多模块实现。`monolith`、`pyagent` 的拓扑、端口和启动方式不同，见下一节，不套用本图。
+
+```mermaid
+flowchart TB
+    WEB["echannel-agent-web :5173<br/>Vue 3 控制台"] --> GW["echannel-agent-gateway :8080<br/>统一出口 / 路由 / 前缀剥离"]
+    GW -->|"/api/agent/** → 8081"| APP["echannel-agent-app :8081<br/>HTTP 接入 / 对话编排"]
+    GW -->|"/api/runtime/** → 8082"| RT["echannel-agent-runtime :8082<br/>HarnessAgent / 会话 / A2A / AG-UI"]
+    GW -->|"/api/graph/** → 8085"| GRAPH["echannel-agent-graph :8085<br/>StateGraph / HITL / 检查点"]
+    GW -->|"/api/rdmp/** → 8084"| RDMP["echannel-agent-rdmp :8084<br/>RDMP 需求平台 / 受控工具面"]
+    APP -->|"默认 embedded 进程内；a2a 模式 A2A 1.0"| RT
+    GRAPH -->|"A2A 1.0 只读分析委托"| RT
+    GRAPH -->|"MCP 受控工具"| RDMP
+    RT -->|"REST"| RDMP
+    RT -.->|"工作区 / 沙箱"| DOCKER["Docker 沙箱<br/>默认 ubuntu:24.04"]
+    RT -.->|"会话 / 历史 / 可选分布式状态"| REDIS[("Redis")]
+    RDMP --> MYSQL[("MySQL rdmpdb")]
+```
+
+| 层次 | 组成 | 主要职责 |
+| --- | --- | --- |
+| 渠道层 | `echannel-agent-web`（Vue 3 + Vite + TS，:5173） | 需求、字典、流程视图、运维台与对话抽屉；默认 SSE `/api/v1/chat/stream`，`VITE_AGUI_ENABLED=true` 切 AG-UI；需求写入口由 `VITE_WORKFLOW_WRITE_PATH` 切换到 Graph 工作流 |
+| 网关层 | `echannel-agent-gateway`（:8080） | 统一入口、yml 路由与限流，`/api/{agent,runtime,graph,rdmp}/**` 统一 `StripPrefix=2` 转发 |
+| 接入编排层 | `echannel-agent-app`（:8081） | HTTP 接入、对话编排（`ChatTurnOrchestrator`）、DTO 与配置装配；`agent.runtime.mode=embedded\|a2a` 决定内嵌运行时或经 A2A 转发 `:8082` |
+| 智能运行时层 | `echannel-agent-runtime`（:8082） | 默认 `HarnessAgent`（`legacy` 回退 `ReActAgent`）、AgentScope 模型适配与守门、4 个需求工具、思考过程 SSE、会话与历史、A2A 服务端、AG-UI 事件流 |
+| 工作流层 | `echannel-agent-graph`（:8085） | Spring AI Alibaba Graph `StateGraph` 需求审批、HITL 中断恢复、文件检查点、A2A 1.0 服务端、只读流程视图；分析节点单向委托 runtime |
+| 需求数据层 | `echannel-agent-rdmp`（:8084） | 需求 / 评论 / 历史 / 统计 / 字典与受控 MCP 工具面，自有 MySQL `rdmpdb` |
+| 共享底座 | `echannel-agent-common`、`echannel-agent-core` | 配置资源、日志脱敏、统一信封、`TraceContext`、启动报告；契约、工具注册表、数据分级与守门、模型适配、会话、A2A / AG-UI 协议基础 |
+| 外部依赖 | MySQL、Redis、Docker、模型通道 | 业务数据；会话 / 历史 / 可选分布式状态；沙箱隔离执行；Mock / DashScope / Ollama / agnes / newland 模型通道统一经守门出网 |
+
+### 三条关键链路
+
+1. **对话链路**：`Web → Gateway → app :8081 → ChatTurnOrchestrator → AgentScopeDialogueRuntime → HarnessAgent（或 legacy ReActAgent）→ AuthorizingAgentTool → RdmpClient → RDMP :8084`。默认 `agent.runtime.mode=embedded` 在 app 进程内执行；切换 `a2a`（或使用一键五进程脚本的默认参数）后由 app 经 A2A 转发 `:8082`，工具日志相应只出现在 runtime 进程。流式帧、回退口径与工具授权见[对话流式调用链（:8081 → 运行时）](#对话流式调用链8081--运行时)、[运行归属与前端分支](#运行归属与前端分支)与[写操作口径](#写操作口径)。
+2. **Graph 审批与只读委托链路**：`Web / Gateway → graph :8085 → StateGraph`，新建与既有评审在落库前经 `interruptBefore` 人工中断，文件检查点以 `workflowId` 为幂等键；`analyze` / `review_precheck` 节点经 A2A 1.0 单向委托 runtime 做只读分析，落库经 RDMP 受控 MCP 工具面。Graph 不进入 app 的对话链路，app 也不直接调用 Graph；详见[需求审批 Graph 工作流（:8085）](#需求审批-graph-工作流8085)与 [A2A / AG-UI 协议分工](#a2a--ag-ui-协议分工)。
+3. **数据与安全治理链路**：RDMP 自有 MySQL；runtime 的会话/历史使用内存或 Redis（生产切 Redis），Harness 分布式状态为可选增强；模型出网唯一经 `GuardedModelGateway`，日志 `%mask` 脱敏与 `traceId` 贯穿请求、MDC 和模型出站；业务写操作保持授权默认拒绝与唯一出口。落地位置见[安全设计落地位置](#安全设计落地位置)与[关键配置](#关键配置)。
+
+### Harness 运行边界
+
+- `agent.harness.mode=harness` 默认启用；`legacy` 仅作紧急回滚，退回裸 `ReActAgent`，不删除既有会话历史。
+- 工作区与计划文件按 `(userId, sessionId)` 隔离，不同用户复用同一 `sessionId` 不共享工作区、计划状态或沙箱快照；工作区种子随启动物化，`tools.json` 每次按 classpath 刷新且不允许配置白名单。
+- 沙箱默认开启（`agent.harness.sandbox-enabled=true`），不可达或关闭时本轮以可读降级返回，不回退宿主 shell；沙箱文件与命令产物不自动回传业务库。
+- 压缩阈值、大工具结果卸载、沙箱镜像与分布式开关的默认值和全部环境变量见[Harness 对话底座与运维配置](#harness-对话底座与运维配置)；灰度时先在单副本验证，再按需启用多副本分布式底座。
+
+## Git 分支与实现变体
+
+以下为截至 2026-12-31 对同一远端仓库各分支的核对结果。分支会继续演进，阅读、构建或运行前请先执行 `git branch --show-current`，并以该分支的 README、构建文件和配置为准；若本地分支引用过期，可先执行 `git fetch origin` 再查看。
+
+| 分支 | 定位 | 技术栈 / 构建 | 进程与入口 | 适用场景 / 注意 |
+| --- | --- | --- | --- | --- |
+| `main` | 当前主线，即本 README 与 `agentscope + harness v1.3` 架构说明的目标分支 | Java 21 + Spring Boot 4.2.1；Maven 7 模块（`common`、`core`、`app`、`rdmp`、`gateway`、`graph`、`runtime`）；AgentScope `2.0.5` + `agentscope-harness`；Vue 3 前端独立构建 | gateway `:8080` + app `:8081` + runtime `:8082` + rdmp `:8084` + graph `:8085`；web `:5173` | 完整五服务开发、Harness 运行时与 Graph 审批；启动与验收见本 README |
+| `graph-v1.0` | Graph 需求审批工作流的版本分支，保留 `graph-v1.0` 阶段的代码与说明 | Java / Spring Boot 多模块；具体模块与依赖版本以该分支 `pom.xml` 为准 | 以该分支 README、配置与启动脚本为准 | 查看或复现早期 Graph 工作流版本；日常开发与发布以 `main` 为准 |
+| `monolith` | Java **模块化单体**分支：保留 Maven 模块，但收敛为单进程单可执行包 | Java 21 + Spring Boot 4.2.1；6 个 Maven 子模块（`common`、`core`、`app`、`rdmp`、`graph`、`runtime`），由 `app` 聚合启动；前端独立构建 | 单进程默认 `:8080`，入口脚本为 `scripts/demo-up.*`；前端 `:5173` | 单机部署或简化演示；进程内协作、兼容旧前缀；不是删除全部 Maven 模块的单模块工程 |
+| `pyagent` | Python 实现分支：Python 主工程，已移除 Java / Maven 主实现 | Python >= 3.12；FastAPI + LangChain / LangGraph + SQLAlchemy + PyMySQL；`uv` / `pyproject.toml` 构建 | 单进程双端口：`9080` 网关入口 + `9081` 内部直连；Vue 前端独立构建 | Python 实现、评测与对比；前端联调需将代理指向 `9080` 或设置 `VITE_GATEWAY_URL` |
+
+### `monolith`：模块化单体
+
+`monolith` 分支把原五进程收敛为单进程，但**不删除模块目录**：根 `pom.xml` 仍是 `packaging=pom`，保留 6 个 Maven 子模块，由 `echannel-agent-app` 聚合启动，唯一可执行包为 `echannel-agent-app/target/echannel-agent.jar`，默认监听 `8080`。旧入口前缀 `/api/agent/**`、`/api/rdmp/**`、`/api/graph/**`、`/api/runtime/**` 仍由单进程接收，并在进程内完成等价 `StripPrefix=2` 分发；app、graph、runtime、rdmp 的协作改为进程内调用，`agent.runtime.mode=embedded`、`agent.workflow-tools.mode=inprocess`。A2A / AgentCard / AG-UI 端点收敛到 `/api/runtime/**` 与 `/api/graph/**`，无前缀直连入口不再单独注册。
+
+该分支 README 另载有 `slim v1.1`：进一步移除独立 `echannel-agent-gateway` 模块、独立启动类与 `*-exec.jar`，并移除进程内 / HTTP 回退链路，模块间调用固定为进程内实现。具体配置键、部署脚本和注意事项以该分支 README 为准。
+
+### `pyagent`：Python 实现
+
+`pyagent` 分支是 Python 主工程，已通过 `remove-java-artifacts` 移除 Java/Spring 多模块实现，`pyagent/` 为唯一后端源码：`gateway/`（前缀路由、CORS、令牌桶限流）、`runtime/`（ReAct 对话运行时、模型网关、守门、SSE）、`rdmp/`（SQLAlchemy 模型与需求平台）、`graph/`（LangGraph 审批工作流、HITL、检查点）、`interop/`（A2A 1.0 / AG-UI）与 `session/`（会话与历史）。单进程同时监听 `9080`（网关入口）与 `9081`（内部直连，不走网关限流），可用 `PYAGENT_PORT_GATEWAY` / `PYAGENT_PORT_INTERNAL` 覆盖；启动与数据库初始化使用该分支 `scripts/run-pyagent.*` 和 `scripts/init_rdmp_db.py`。
+
+该分支保留独立的 Vue 3 + Vite 前端；前端默认代理仍指向旧 Java 网关 `8080`，联调时需把代理目标改为 `9080` 或设置 `VITE_GATEWAY_URL`。具体启动参数、评测入口和前端适配范围以该分支 README 为准。
+
+### 多工作区提示
+
+当前机器上的 `E:\workspace\echannel-agent`、`E:\workspace\echannel-agent-monolith`、`E:\workspace\echannel-agent-py` 是同一远端仓库的不同检出目录，不是当前工作树内的子目录。前两者核对时为 `main` 与 `monolith` 分支，后者为 `pyagent` 分支；查看代码、构建或提交前先在各目录执行 `git branch --show-current`，不要把一个目录的端口、命令、模块结构或构建产物套用到另一个目录。各分支定位不承诺功能实时同步或相互兼容。
+
 ## 模块结构
 
 | 模块 | 职责 | 依赖 |
