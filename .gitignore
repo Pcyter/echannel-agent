@@ -35,3 +35,5 @@ agent-eval-runs/
 # Harness 本地工作区运行产物（含会话隔离目录与大工具结果落盘），不入库；
 # 只读种子位于 echannel-agent-runtime/src/main/resources/agentscope/workspace/
 .agentscope/
+# Maven Help Plugin 生成的本地有效配置
+.effective-settings.xml
