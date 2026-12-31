@@ -46,7 +46,7 @@ class RequirementDecompositionServiceTest {
 
     private static AgentProperties properties(boolean enabled, int maxItems, int timeoutSeconds) {
         return new AgentProperties(null, null, null, null, null,
-                new AgentProperties.Decomposition(enabled, maxItems, timeoutSeconds, 4096));
+                new AgentProperties.Decomposition(enabled, maxItems, timeoutSeconds, 4096), null);
     }
 
     private static List<RequirementView> samples() {

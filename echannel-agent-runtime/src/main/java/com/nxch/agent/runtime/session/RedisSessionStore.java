@@ -3,6 +3,7 @@ package com.nxch.agent.runtime.session;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nxch.agent.core.session.SessionData;
+import com.nxch.agent.core.session.SessionKey;
 import com.nxch.agent.core.session.SessionMessage;
 import com.nxch.agent.core.session.SessionStore;
 import org.springframework.beans.factory.annotation.Value;
@@ -15,9 +16,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Redis 会话存储。使用独立前缀与行格式编码，避免与现有 Redisson 序列化冲突。
@@ -85,6 +88,23 @@ public class RedisSessionStore implements SessionStore {
     @Override
     public void delete(String userId, String sessionId) {
         redis.delete(key(userId, sessionId));
+    }
+
+    @Override
+    public Set<SessionKey> listSessionKeys() {
+        Set<String> raw = redis.keys(PREFIX + "*");
+        if (raw == null || raw.isEmpty()) {
+            return Set.of();
+        }
+        Set<SessionKey> keys = new HashSet<>();
+        for (String fullKey : raw) {
+            String suffix = fullKey.substring(PREFIX.length());
+            int split = suffix.indexOf(':');
+            if (split > 0) {
+                keys.add(new SessionKey(suffix.substring(0, split), suffix.substring(split + 1)));
+            }
+        }
+        return Set.copyOf(keys);
     }
 
     @Override

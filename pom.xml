@@ -111,10 +111,27 @@
                 <version>${echannel-agent.version}</version>
             </dependency>
 
-            <!-- AgentScope 只引 core（不引 anthropic/dashscope 扩展，模型调用统一走 GuardedModelGateway） -->
+            <!-- Spring Boot 4 BOM 管理 Jedis 8（移除了 JedisPooled），而
+                 agentscope-extensions-redis:2.0.5 按 Jedis 7.4.1 编译；全仓库统一锁定 7.4.1 -->
+            <dependency>
+                <groupId>redis.clients</groupId>
+                <artifactId>jedis</artifactId>
+                <version>7.4.1</version>
+            </dependency>
+            <!-- AgentScope core/harness（不引模型厂商扩展，模型调用统一走 GuardedModelGateway） -->
             <dependency>
                 <groupId>io.agentscope</groupId>
                 <artifactId>agentscope-core</artifactId>
+                <version>${agentscope.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.agentscope</groupId>
+                <artifactId>agentscope-harness</artifactId>
+                <version>${agentscope.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.agentscope</groupId>
+                <artifactId>agentscope-extensions-redis</artifactId>
                 <version>${agentscope.version}</version>
             </dependency>
             <!-- AgentScope 2.0.5 的 A2A / AG-UI 扩展：与 core 同版本，可直接对齐 -->

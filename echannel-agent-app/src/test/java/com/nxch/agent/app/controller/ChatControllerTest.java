@@ -49,7 +49,7 @@ class ChatControllerTest {
     private static ChatController controllerOf(AgentRuntime runtime, SessionStore sessionStore,
                                               ConversationHistoryStore history) {
         return new ChatController(new ChatTurnOrchestrator(runtime, sessionStore,
-                AgentProperties.defaults(), history, new DefaultMasker()));
+                AgentProperties.testDefaults(), history, new DefaultMasker()));
     }
 
     @AfterEach

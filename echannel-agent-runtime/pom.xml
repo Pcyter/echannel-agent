@@ -41,10 +41,41 @@
             <artifactId>spring-boot-starter-data-redis</artifactId>
         </dependency>
 
-        <!-- AgentScope 运行时底座：只引 core，模型调用统一走 GuardedModelGateway -->
+        <!--
+          harness 的 RedisDistributedStore 按 Jedis 7.4.1 编译（使用 JedisPooled）；
+          Spring Boot 4 BOM 默认管理到 Jedis 8（移除了 JedisPooled），会产生 NoSuchMethod/Class 冲突。
+          本项目会话存储走 Lettuce，Jedis 仅服务 harness 分布式底座，故在此显式锁定 7.4.1。
+        -->
+        <dependency>
+            <groupId>redis.clients</groupId>
+            <artifactId>jedis</artifactId>
+            <version>7.4.1</version>
+        </dependency>
+
+        <!-- AgentScope Harness 运行时底座：模型调用仍统一走 GuardedModelGateway，不引模型厂商扩展 -->
         <dependency>
             <groupId>io.agentscope</groupId>
             <artifactId>agentscope-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.agentscope</groupId>
+            <artifactId>agentscope-harness</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.agentscope</groupId>
+            <artifactId>agentscope-extensions-redis</artifactId>
+            <exclusions>
+                <!-- 项目统一使用 spring-boot-starter-data-redis 的 Lettuce 与既有 Redisson；
+                     jedis 仅由 harness 分布式底座 RedisDistributedStore 使用，不替换会话存储客户端 -->
+                <exclusion>
+                    <groupId>org.redisson</groupId>
+                    <artifactId>redisson</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>io.lettuce</groupId>
+                    <artifactId>lettuce-core</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
 
         <dependency>

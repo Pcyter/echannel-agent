@@ -37,6 +37,7 @@ import com.nxch.agent.core.tool.ToolRegistry;
 import com.nxch.agent.core.model.ModelAccessDeniedException;
 import com.nxch.agent.core.model.ModelGateway;
 import com.nxch.agent.core.model.ModelOutputIncompleteException;
+import com.nxch.agent.runtime.session.SessionBackedAgentStateStore;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
@@ -49,7 +50,9 @@ import io.agentscope.core.event.ToolResultStartEvent;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.tool.Toolkit;
+import io.agentscope.harness.agent.HarnessAgent;
 import lombok.extern.slf4j.Slf4j;
+import reactor.core.publisher.Flux;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
@@ -93,6 +96,7 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
     private final SessionStore sessionStore;
     private final AgentProperties properties;
     private final RequirementDecompositionService decompositionService;
+    private final HarnessAgentFactory harnessAgentFactory;
     private final String modelName;
     /** 单轮整体超时：带思维链的通道单次调用就几十秒，ReAct 一轮还可能多次调模型，不写死 90 秒。 */
     private final Duration timeout;
@@ -100,21 +104,48 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
     @Autowired
     public AgentScopeDialogueRuntime(ModelGateway modelGateway, ToolRegistry toolRegistry,
                                      SessionStore sessionStore, AgentProperties properties,
-                                     RequirementDecompositionService decompositionService) {
+                                     RequirementDecompositionService decompositionService,
+                                     HarnessAgentFactory harnessAgentFactory) {
         this.modelGateway = modelGateway;
         this.toolRegistry = toolRegistry;
         this.sessionStore = sessionStore;
         this.properties = properties;
         this.decompositionService = decompositionService;
+        this.harnessAgentFactory = harnessAgentFactory;
         this.modelName = properties.model().provider();
         this.timeout = Duration.ofSeconds(properties.dialogue().effectiveTimeoutSeconds());
     }
 
-    /** 供既有测试构造：默认按同一通道装配解构服务。 */
+    /** 供既有测试构造：注入自定义解构服务，其余按默认 Harness 工厂装配。 */
+    public AgentScopeDialogueRuntime(ModelGateway modelGateway, ToolRegistry toolRegistry,
+                                     SessionStore sessionStore, AgentProperties properties,
+                                     RequirementDecompositionService decompositionService) {
+        this(modelGateway, toolRegistry, sessionStore, properties, decompositionService,
+                new HarnessAgentFactory(properties, new SessionBackedAgentStateStore(sessionStore),
+                        new HarnessWorkspaceSeed(properties)));
+    }
+
+    /** 供既有测试构造：默认按同一通道装配解构服务与 Harness 工厂。 */
     public AgentScopeDialogueRuntime(ModelGateway modelGateway, ToolRegistry toolRegistry,
                                      SessionStore sessionStore, AgentProperties properties) {
         this(modelGateway, toolRegistry, sessionStore, properties,
                 new RequirementDecompositionService(modelGateway, properties));
+    }
+
+    /**
+     * 单轮有界超时：harness 启用沙箱时再把 {@code agent.harness.sandbox-timeout-seconds}
+     * 作为上限参与取整（框架 2.0.5 的 DockerFilesystemSpec 无实例级超时 API），
+     * 保证沙箱执行时间不会超过运维配置的实例预算。
+     */
+    Duration effectiveTurnTimeout() {
+        AgentProperties.Harness h = properties.harness();
+        if (h.isHarnessMode() && h.isSandboxEnabled() && h.sandboxTimeoutSeconds() > 0) {
+            Duration sandbox = Duration.ofSeconds(h.sandboxTimeoutSeconds());
+            if (sandbox.compareTo(timeout) < 0) {
+                return sandbox;
+            }
+        }
+        return timeout;
     }
 
     /** 需求平台访问入口：实体解析与只读核对用；测试可注入 mock。 */
@@ -184,10 +215,35 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
 
         int maxIters = Math.max(1, Math.min(request.maxRounds(), AgentRequest.HARD_MAX_ROUNDS));
         ToolRunRecorder recorder = new ToolRunRecorder();
+        DialogueRunContext runContext = new DialogueRunContext(
+                Set.copyOf(request.allowedTools()), context, recorder,
+                sessionUserId, request.sessionId(), taskId);
+        // 6.2：同步流式链路使用 force_sync 并把子 Agent 超时约束在本轮预算内，
+        // 避免后台子 Agent 转异步后 SSE 连接悬挂；长任务仍由 PendingTurn 承接续跑。
+        int subagentTimeoutSeconds = Math.max(1, Math.min(
+                properties.dialogue().timeoutSeconds(), 120));
+        RuntimeContext runtimeContext = RuntimeContext.builder()
+                .userId(sessionUserId)
+                .sessionId(request.sessionId())
+                .put(DialogueRunContext.class, runContext)
+                .put("X-Task-Id", taskId)
+                .put(io.agentscope.harness.agent.tool.AgentSpawnTool.CTX_FORCE_SYNC, Boolean.TRUE)
+                .put(io.agentscope.harness.agent.tool.AgentSpawnTool.CTX_FORCE_SYNC_TIMEOUT_SECONDS,
+                        subagentTimeoutSeconds)
+                .build();
         AgentScopeModelAdapter adapter = new AgentScopeModelAdapter(modelGateway, modelName,
                 properties.model().maxTokens());
-        //TODO 装配本轮 agent</b>：{@code Toolkit} 只注册 {@code DIALOGUE_TOOLS} 里的 4 个工具
-        ReActAgent agent = buildAgent(adapter, recorder, request, context, maxIters);
+        // 装配本轮 agent：harness 模式由 HarnessAgent 承载工作区/计划/子 Agent/沙箱，
+        // legacy 模式保留裸 ReActAgent 作为紧急回滚分支
+        EventStream agent;
+        try {
+            agent = buildAgent(adapter, recorder, request, context, maxIters, sessionUserId);
+        } catch (SandboxUnavailableException e) {
+            log.warn("沙箱后端不可达，诚实降级 taskId={}: {}", taskId, e.getMessage());
+            return degradeTurn(taskId, "工作区沙箱暂不可用，请稍后重试", Usage.unavailable(),
+                    request.input(), intent.withKind(currentIntent), recorder,
+                    new ThinkingRecorder(progress), exchange, pendingTurnEnabled);
+        }
         ThinkingRecorder thinking = new ThinkingRecorder(progress);
 
         // 用户原话事实抽取：只有这些值才允许以 user 来源落槽
@@ -201,11 +257,15 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         // 参数不合法（schema 不声明 required，必填由工具自身校验并给中文提示）。
         Msg reply;
         try {
-            //TODO ReAct 循环本体
-            agent.streamEvents(toMessages(session, request, effectiveInput), RuntimeContext.empty())
-                    .timeout(timeout)
+            // ReAct / Harness 循环本体：harness 模式只传本轮输入，历史由 AgentState 自动恢复
+            List<Msg> inputMessages = properties.harness().isHarnessMode()
+                    ? List.of(Msg.builderForRole(MsgRole.USER).textContent(effectiveInput).build())
+                    : toMessages(session, request, effectiveInput);
+            Duration turnTimeout = effectiveTurnTimeout();
+            agent.streamEvents(inputMessages, runtimeContext)
+                    .timeout(turnTimeout)
                     .doOnNext(thinking::accept)
-                    .blockLast(timeout);
+                    .blockLast(turnTimeout);
             reply = thinking.result();
         } catch (ModelOutputIncompleteException e) {
             return degradeTurn(taskId, "输出截断 / ModelOutputIncomplete", spentUsage(adapter, e),
@@ -280,7 +340,8 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         }
 
         // 槽位吸收：工具入参进 lastCall 快照；用户原话事实与解析结果才进域字段
-        slots = absorbSlots(slots, recorder, request, resolved, userFacts, recentUserMessages);
+        // 以延续后的 nextIntent 判定字段归属，避免纯补充字段轮（无「创建」字样）把 title 落到查询域
+        slots = absorbSlots(slots, recorder, request, resolved, userFacts, recentUserMessages, nextIntent);
 
         // 被拒优先：无论模型后来怎么说，只要发生了未授权写操作，就按「需要授权」回答
         if (recorder.anyDenied()) {
@@ -330,7 +391,11 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         // 仅审批/驳回编排中的预检查询不得作为最终答复；普通查询轮仍按查询结果收口
         boolean suppressQueryConclusion = wantsReview && lastRun != null && isPrecheckQuery(recorder, lastRun);
         if (lastRun != null && lastRun.ok() && !suppressQueryConclusion) {
-            publishState(exchange, slots, nextIntent, null);
+            DialogueIntent doneIntent = nextIntent.withClarificationCleared();
+            if (!"rdmp_requirement_query".equals(lastRun.tool())) {
+                doneIntent = doneIntent.withKind(DialogueIntent.ANSWER);
+            }
+            publishState(exchange, slots, doneIntent, null);
             RequirementDecompositionService.DecompositionOutcome outcome =
                     decomposeIfApplicable(lastRun, recorder, nextIntent, remainingBudget);
             return executed(taskId, lastRun, usage, slots, thinking, outcome);
@@ -339,14 +404,16 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         // 缺必填字段优先于模型解释：把「还差什么」结构化地告诉用户，而不是让模型自由发挥
         List<String> pending = pendingFields(slots, recorder, nextIntent);
         if (!pending.isEmpty()) {
-            nextIntent = nextIntent.withClarification(pending.get(0));
+            String pendingTool = pendingTool(slots, recorder, nextIntent);
+            nextIntent = nextIntent.withKind(kindOfTool(pendingTool, nextIntent.kind()))
+                    .withClarification(pending.get(0));
             publishState(exchange, slots, nextIntent, pendingTurnEnabled ? pendingTurn : null);
             return clarified(taskId, pending, slots, nextIntent, usage, thinking, resolved);
         }
 
         Optional<String> answer = AssistantTextResolver.lastAssistantText(
                 reply == null ? List.of() : List.of(reply));
-        publishState(exchange, slots, nextIntent, null);
+        publishState(exchange, slots, nextIntent.withClarificationCleared(), null);
         if (answer.isPresent()) {
             return new AgentReply(taskId, answer.get(), List.of(), Confidence.MEDIUM, List.of(),
                     usage, false, null, TurnStatus.COMPLETED,
@@ -362,7 +429,7 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
      * 把 AgentScope 事件收敛成面向用户的阶段摘要；只读取事件类型与安全字段，
      * 不读取增量文本（原始思维链、工具入参原文本都不进入 SSE）。
      */
-    private static final class ThinkingRecorder {
+    static final class ThinkingRecorder {
 
         private static final int MAX_STEPS = 5;
 
@@ -371,8 +438,9 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         private final List<ThinkingEvent> events = new ArrayList<>();
         private Msg result;
         private int modelCalls;
+        private boolean delegatedSummaryEmitted;
 
-        private ThinkingRecorder(Consumer<ThinkingEvent> sink) {
+        ThinkingRecorder(Consumer<ThinkingEvent> sink) {
             this.sink = sink;
         }
 
@@ -381,6 +449,24 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         }
 
         void accept(AgentEvent event) {
+            // 6.1 / design D8：子 Agent、Plan Mode 与沙箱转发的事件带非空 source
+            // （格式 parentSessionId/agentId/subagentSessionId），分级过滤：
+            // 只向用户呈现一条中文动作摘要，屏蔽工具名、子 Agent 标识、shell 命令、沙箱路径与计划文件名；
+            // 子 Agent 的 AgentResultEvent 不得覆盖主 Agent 的最终回复。
+            boolean delegated = event.getSource() != null && !event.getSource().isBlank();
+            if (event instanceof AgentResultEvent agentResult) {
+                if (!delegated) {
+                    result = agentResult.getResult();
+                }
+                return;
+            }
+            if (delegated) {
+                if (!delegatedSummaryEmitted) {
+                    delegatedSummaryEmitted = true;
+                    emit("ACT", "正在核对需求信息");
+                }
+                return;
+            }
             if (event instanceof AgentStartEvent || event instanceof ModelCallStartEvent) {
                 if (modelCalls++ == 0) {
                     emit("UNDERSTAND", "理解你的需求");
@@ -393,8 +479,6 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
                 emit("ACT", UserFacingText.actionName(toolCall.getToolCallName()));
             } else if (event instanceof ToolResultStartEvent) {
                 emit("OBSERVE", "已获取结果，正在整理");
-            } else if (event instanceof AgentResultEvent agentResult) {
-                result = agentResult.getResult();
             }
         }
 
@@ -444,26 +528,42 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
      * {@link AuthorizingAgentTool}。模型能看到的工具面由这里决定——注册表里没有的工具，模型就算产出
      * 同名 tool_call 也路由不到。每轮调用都重建 agent，因此写授权清单按轮独立，不会被上一轮放大。
      */
-    private ReActAgent buildAgent(AgentScopeModelAdapter adapter, ToolRunRecorder recorder,
-                                  AgentRequest request, ToolContext context, int maxIters) {
+    @FunctionalInterface
+    private interface EventStream {
+        Flux<AgentEvent> streamEvents(List<Msg> messages, RuntimeContext runtimeContext);
+    }
+
+    private EventStream buildAgent(AgentScopeModelAdapter adapter, ToolRunRecorder recorder,
+                                   AgentRequest request, ToolContext context, int maxIters,
+                                   String sessionUserId) {
         Toolkit toolkit = new Toolkit();
         for (String name : DIALOGUE_TOOLS) {
             AgentTool<?, ?> tool = toolRegistry.find(name).orElse(null);
             if (tool == null) {
                 continue;
             }
-            toolkit.registerAgentTool(new AuthorizingAgentTool(tool, Set.copyOf(request.allowedTools()), context, recorder));
+            toolkit.registerAgentTool(new AuthorizingAgentTool(tool));
         }
-        return ReActAgent.builder()
-                .name("echannel-dialogue")
+        String sysPrompt = DialoguePersona.systemPrompt(CapabilityCatalog.toolHint(toolRegistry));
+        if (properties.harness().isHarnessMode()) {
+            HarnessAgent harness = harnessAgentFactory.create(
+                    adapter, toolkit, sysPrompt, request.allowedTools(), maxIters,
+                    sessionUserId, request.sessionId());
+            return harness::streamEvents;
+        }
+        ReActAgent legacy = ReActAgent.builder()
+                .name(HarnessAgentFactory.AGENT_ID)
                 .description(DialoguePersona.POSITIONING)
-                .sysPrompt(DialoguePersona.systemPrompt(CapabilityCatalog.toolHint(toolRegistry)))
+                .sysPrompt(sysPrompt)
                 .model(adapter)
                 .toolkit(toolkit)
                 .maxIters(maxIters)
+                .permissionContext(HarnessPermissionPolicy.forAllowedTools(
+                        request.allowedTools(), false))
                 .enableMetaTool(false)
                 .enableTaskList(false)
                 .build();
+        return legacy::streamEvents;
     }
 
     /** 会话历史折成 AgentScope 消息；末尾若还没有本轮输入则补上（续跑时用重放后的输入）。 */
@@ -514,7 +614,8 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
     private static DialogueSlots absorbSlots(DialogueSlots slots, ToolRunRecorder recorder,
                                               AgentRequest request, ResolvedReference resolved,
                                               Map<String, String> userFacts,
-                                              List<String> recentUserMessages) {
+                                              List<String> recentUserMessages,
+                                              DialogueIntent intent) {
         DialogueSlots next = slots;
         for (ToolRunRecorder.Run run : recorder.runs()) {
             next = next.withLastCall(run.tool(), run.arguments());
@@ -529,8 +630,8 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
                 }
             }
         }
-        // 用户原话事实：按本轮意图分域落槽
-        String intentTool = intentToolOf(request);
+        // 用户原话事实：按延续后的意图分域落槽（纯补充字段轮不依赖本轮出现「创建」字样）
+        String intentTool = intentToolOf(intent);
         for (Map.Entry<String, String> fact : userFacts.entrySet()) {
             String tool = factToolOwner(fact.getKey(), intentTool);
             if (tool != null) {
@@ -546,29 +647,18 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         return next;
     }
 
-    /** 意图 → 工具域映射：事实字段归属。 */
+    /** 意图 → 工具域映射：事实字段归属。create 专属字段不依赖本轮意图，避免纯补充标题落到查询域。 */
     private static String factToolOwner(String field, String intentTool) {
-        if (intentTool == null) {
-            return "rdmp_requirement_query";
-        }
-        if ("remark".equals(field) || "id".equals(field) || "reqCode".equals(field)) {
+        if (intentTool != null && ("remark".equals(field) || "id".equals(field) || "reqCode".equals(field))) {
             return intentTool;
         }
         if (List.of("title", "description", "type", "priority", "owner", "reviewer", "expectDate").contains(field)) {
             return "rdmp_requirement_create";
         }
-        return intentTool;
-    }
-
-    private static String intentToolOf(AgentRequest request) {
-        String intent = UserInputFacts.detectIntent(request.input());
-        return switch (intent) {
-            case DialogueIntent.APPROVE -> "rdmp_requirement_approve";
-            case DialogueIntent.REJECT -> "rdmp_requirement_reject";
-            case DialogueIntent.CREATE -> "rdmp_requirement_create";
-            case DialogueIntent.QUERY -> "rdmp_requirement_query";
-            default -> null;
-        };
+        if ("keyword".equals(field)) {
+            return "rdmp_requirement_query";
+        }
+        return intentTool == null ? "rdmp_requirement_query" : intentTool;
     }
 
     /** 解析本轮目标：输入与历史中的编码/数字标识 → ResolvedReference；查不到返回 null。 */
@@ -827,6 +917,24 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
     private static List<String> pendingFields(DialogueSlots slots, ToolRunRecorder recorder,
                                               DialogueIntent intent) {
         Set<String> pending = new LinkedHashSet<>();
+        String tool = pendingTool(slots, recorder, intent);
+        if (tool != null) {
+            boolean targetResolved = intent != null && (intent.targetId() != null || intent.reqCode() != null);
+            for (String name : ToolFieldPolicy.missingUserFields(tool, slots)) {
+                // 意图里已记录的用户事实与已解析目标同样视为已满足，避免纯字段补充轮重复追问
+                if (intent != null && intent.field(name) != null && !intent.field(name).isBlank()) {
+                    continue;
+                }
+                if ("id".equals(name) && targetResolved) {
+                    continue;
+                }
+                pending.add(name);
+            }
+        }
+        return List.copyOf(pending);
+    }
+
+    private static String pendingTool(DialogueSlots slots, ToolRunRecorder recorder, DialogueIntent intent) {
         String tool = intentToolOf(intent);
         if (tool == null) {
             tool = slots.activeTool();
@@ -834,14 +942,23 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         if (tool == null) {
             tool = recorder.last().map(ToolRunRecorder.Run::tool).orElse(null);
         }
-        if (tool != null) {
-            pending.addAll(ToolFieldPolicy.missingUserFields(tool, slots));
-            // 意图已解析到目标实体时，不再追问 id
-            if (intent != null && (intent.targetId() != null || intent.reqCode() != null)) {
-                pending.remove("id");
-            }
+        return tool;
+    }
+
+    private static String kindOfTool(String tool, String fallback) {
+        if (fallback != null && !DialogueIntent.ANSWER.equals(fallback)) {
+            return fallback;
         }
-        return List.copyOf(pending);
+        if (tool == null) {
+            return fallback;
+        }
+        return switch (tool) {
+            case "rdmp_requirement_create" -> DialogueIntent.CREATE;
+            case "rdmp_requirement_query" -> DialogueIntent.QUERY;
+            case "rdmp_requirement_approve" -> DialogueIntent.APPROVE;
+            case "rdmp_requirement_reject" -> DialogueIntent.REJECT;
+            default -> fallback;
+        };
     }
 
     private static String intentToolOf(DialogueIntent intent) {
@@ -1095,13 +1212,21 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         StringBuilder text = new StringBuilder();
         // 重复追问抑制：同一字段第二次追问必须换策略（候选/示例/只读定位），不得重复同一句
         if (askedBefore >= 2 && missing != null) {
-            text.append("结论：还是要确认「").append(UserFacingText.fieldLabel(missing))
-                    .append("」。我换个方式帮你定位，不再重复追问。\n");
+            text.append("结论：这次想确认「").append(UserFacingText.fieldLabel(missing))
+                    .append("」。我换个方式帮你整理，不再重复追问同一句。\n");
+            String facts = factsOf(slots, intentToolOf(intent));
+            if (!facts.isBlank()) {
+                text.append("已记下的信息：").append(facts).append("。\n");
+            }
             if ("id".equals(missing) || "reqCode".equals(missing) || "需求编号".equals(missing)) {
                 text.append("可直接复制的格式示例：REQ-20261226-0006（或直接回复「帮我查这条需求的状态」自动定位）。\n");
+            } else if ("title".equals(missing)) {
+                text.append("可直接复制的格式示例：需求标题：引进OCR签证识别，实现线上预售功能。\n");
+            } else if ("remark".equals(missing)) {
+                text.append("可直接复制的格式示例：驳回意见：需求描述不完整，缺少验收标准。\n");
             } else {
                 text.append("可直接复制的格式示例：").append(UserFacingText.fieldLabel(missing))
-                        .append("：<内容>。\n");
+                        .append("：填写具体内容。\n");
             }
             text.append("本次未执行任何写入。\n");
             text.append("置信度：低（还缺少必要信息，暂时无法判断与执行）。");

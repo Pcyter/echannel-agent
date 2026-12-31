@@ -5,7 +5,9 @@ import com.nxch.agent.core.tool.Permission;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolNotAllowedException;
 import com.nxch.agent.core.tool.ToolResult;
+import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.message.ToolResultBlock;
+import io.agentscope.core.tool.ToolCallParam;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
@@ -117,5 +119,35 @@ class AuthorizingAgentToolTest {
         assertThat(tool.getParameters().toString()).contains("title").doesNotContain("required");
         assertThat(tool.getName()).isEqualTo("rdmp_requirement_create");
         assertThat(tool.getDescription()).isEqualTo("新建需求");
+    }
+
+    @Test
+    void concurrentSessionsUseTheirOwnAuthorizationAndRecorder() {
+        AuthorizingAgentTool tool = new AuthorizingAgentTool(createTool(Permission.WRITE));
+        ToolRunRecorder allowedRecorder = new ToolRunRecorder();
+        ToolRunRecorder deniedRecorder = new ToolRunRecorder();
+        RuntimeContext allowedContext = RuntimeContext.builder()
+                .userId("u1").sessionId("s1")
+                .put(DialogueRunContext.class, new DialogueRunContext(
+                        Set.of("rdmp_requirement_create"), context, allowedRecorder, "u1", "s1", "task-1"))
+                .build();
+        RuntimeContext deniedContext = RuntimeContext.builder()
+                .userId("u2").sessionId("s1")
+                .put(DialogueRunContext.class, new DialogueRunContext(
+                        Set.of(), context, deniedRecorder, "u2", "s1", "task-2"))
+                .build();
+
+        ToolResultBlock allowed = tool.callAsync(ToolCallParam.builder()
+                .input(Map.of("title", "需求A")).runtimeContext(allowedContext).build()).block();
+        ToolResultBlock denied = tool.callAsync(ToolCallParam.builder()
+                .input(Map.of("title", "需求B")).runtimeContext(deniedContext).build()).block();
+
+        assertThat(allowed).isNotNull();
+        assertThat(allowed.getOutput().toString()).contains("已新增需求");
+        assertThat(denied).isNotNull();
+        assertThat(denied.getOutput().toString()).contains("需要用户先授权");
+        assertThat(allowedRecorder.runs()).hasSize(1);
+        assertThat(deniedRecorder.runs()).isEmpty();
+        assertThat(deniedRecorder.anyDenied()).isTrue();
     }
 }

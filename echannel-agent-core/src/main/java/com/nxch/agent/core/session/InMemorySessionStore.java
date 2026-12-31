@@ -5,8 +5,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -66,6 +68,22 @@ public class InMemorySessionStore implements SessionStore {
     @Override
     public void delete(String userId, String sessionId) {
         store.remove(key(userId, sessionId));
+    }
+
+    @Override
+    public Set<SessionKey> listSessionKeys() {
+        Set<SessionKey> keys = new HashSet<>();
+        for (Map.Entry<String, Entry> item : store.entrySet()) {
+            if (item.getValue().expireAt.isBefore(Instant.now())) {
+                store.remove(item.getKey());
+                continue;
+            }
+            int split = item.getKey().indexOf('\u0000');
+            if (split > 0) {
+                keys.add(new SessionKey(item.getKey().substring(0, split), item.getKey().substring(split + 1)));
+            }
+        }
+        return Set.copyOf(keys);
     }
 
     @Override

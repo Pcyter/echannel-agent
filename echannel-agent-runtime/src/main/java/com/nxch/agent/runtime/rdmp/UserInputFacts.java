@@ -33,8 +33,16 @@ public final class UserInputFacts {
             + "([\\p{L}\\p{N}\\-]{2,40})");
     private static final Pattern REMARK_AFTER = Pattern.compile(
             "(?:意见|备注|原因)\\s*(?:是|为|：|:)?\\s*([^，。；;\\n]{2,100})");
+    /** 标题允许包含中文逗号；遇到「，描述…」「，优先级…」等下一个字段标签时才截断。 */
     private static final Pattern TITLE_AFTER = Pattern.compile(
-            "(?:标题|需求标题)\\s*(?:是|为|：|:)?\\s*([^，。；;\\n]{2,100})");
+            "(?:需求标题|标题)\\s*(?:是|为|叫|：|:)?\\s*([^。；;\\n]{2,120})");
+    private static final Pattern DESCRIPTION_AFTER = Pattern.compile(
+            "(?:需求描述|描述)\\s*(?:是|为|：|:)?\\s*([^。；;\\n]{2,200})");
+    private static final Pattern INLINE_FIELD_BOUNDARY = Pattern.compile(
+            "[，,]\\s*(?:需求描述|描述|优先级|类型|负责人|评审人|期望日期|备注|状态)"
+                    + "(?=\\s*(?:是|为|[：:]|你来|你写|你补|帮我|自动|由你|[A-Za-z0-9\\s]))");
+    private static final Pattern DELEGATED_DESCRIPTION = Pattern.compile(
+            "^(?:你来写|你写|你补|帮我写|帮我补|自动生成|由你写|由你补|自由发挥).*");
 
     /** 本轮原话中可确认的字段 → 值（已归一化 priority/status 为上游 code）。 */
     public Map<String, String> extract(String input) {
@@ -60,9 +68,33 @@ public final class UserInputFacts {
         }
         Matcher title = TITLE_AFTER.matcher(input);
         if (title.find()) {
-            out.put("title", title.group(1).trim());
+            String value = cutInlineField(title.group(1).trim());
+            value = stripQuotes(value);
+            if (!value.isBlank()) {
+                out.put("title", value);
+            }
+        }
+        Matcher description = DESCRIPTION_AFTER.matcher(input);
+        if (description.find()) {
+            String value = cutInlineField(description.group(1).trim());
+            // 「描述你来写」是让系统代写描述，不是用户给出的描述文本
+            if (!value.isBlank() && !DELEGATED_DESCRIPTION.matcher(value).matches()) {
+                out.put("description", stripQuotes(value));
+            }
         }
         return out;
+    }
+
+    private static String cutInlineField(String raw) {
+        Matcher boundary = INLINE_FIELD_BOUNDARY.matcher(raw);
+        String value = boundary.find() ? raw.substring(0, boundary.start()) : raw;
+        return value.replaceAll("[，,、\\s]+$", "").trim();
+    }
+
+    private static String stripQuotes(String raw) {
+        String value = raw == null ? "" : raw.trim();
+        value = value.replaceAll("^[「『“\"'《]+", "").replaceAll("[」』”\"'》]+$", "");
+        return value.trim();
     }
 
     /** 模型给出的自由文本值是否能在本轮输入或近 N 轮用户消息中找到子串依据。 */
@@ -110,7 +142,7 @@ public final class UserInputFacts {
         if (containsAny(t, List.of("审批", "通过", "批准", "同意执行", "提交评审"))) {
             return DialogueIntent.APPROVE;
         }
-        if (containsAny(t, List.of("新建", "创建", "新增", "提需求", "提个需求"))) {
+        if (containsAny(t, List.of("新建", "创建", "新增", "提需求", "提个需求", "帮我建", "建一条", "建一个", "建个", "建需求"))) {
             return DialogueIntent.CREATE;
         }
         if (containsAny(t, List.of("查询", "查一下", "查", "列出", "有哪些", "看看", "检索", "进度", "状态"))) {

@@ -20,8 +20,9 @@ import java.util.Set;
  * 把既有的强类型工具包装成 AgentScope 工具，并把授权判定收在一处（design.md D4）。
  *
  * <p>默认拒绝：{@link Permission#READ_ONLY} 直接放行；写操作必须在本次请求的
- * {@code allowedTools} 里显式出现，否则抛 {@link ToolNotAllowedException}，
- * 由运行时映射成「需要授权」的降级回复。</p>
+ * {@code allowedTools} 里显式出现，否则返回中文「需要授权」说明。授权清单、调用身份与记录器
+ * 优先从当前调用的 {@link DialogueRunContext} 读取，使同一工具实例可安全服务并发会话与子 Agent；
+ * 构造注入仅供既有单测直接调用。</p>
  *
  * <p>另外两件事：把每次调用（成功/失败/被拒）记进 {@link ToolRunRecorder}，供文案层使用；
  * 对已经成功执行过的同一「工具+入参」直接返回首次结果，防止 agent 循环里重复写入。</p>
@@ -34,6 +35,15 @@ public class AuthorizingAgentTool implements io.agentscope.core.tool.AgentTool {
     private final Set<String> allowedTools;
     private final ToolContext context;
     private final ToolRunRecorder recorder;
+
+    /** 仅绑定工具本身，授权与记录随每次调用的 {@link DialogueRunContext} 决定。 */
+    @SuppressWarnings("unchecked")
+    public AuthorizingAgentTool(AgentTool<?, ?> delegate) {
+        this.delegate = (AgentTool<Object, Object>) delegate;
+        this.allowedTools = Set.of();
+        this.context = null;
+        this.recorder = null;
+    }
 
     @SuppressWarnings("unchecked")
     public AuthorizingAgentTool(AgentTool<?, ?> delegate, Set<String> allowedTools, ToolContext context) {
@@ -89,43 +99,62 @@ public class AuthorizingAgentTool implements io.agentscope.core.tool.AgentTool {
         return Mono.fromCallable(() -> {
             Map<String, Object> arguments = param == null || param.getInput() == null
                     ? Map.of() : param.getInput();
+            DialogueRunContext run = param == null ? null : DialogueRunContext.from(param.getRuntimeContext());
+            Set<String> effectiveAllowed = run == null ? allowedTools : run.allowedTools();
+            ToolRunRecorder effectiveRecorder = run == null ? recorder : run.recorder();
+            ToolContext effectiveContext = run != null && run.toolContext() != null ? run.toolContext() : context;
             try {
-                checkPermission();
+                checkPermission(effectiveAllowed);
             } catch (ToolNotAllowedException e) {
-                recorder.recordDenied(delegate.name());
+                if (effectiveRecorder != null) {
+                    effectiveRecorder.recordDenied(delegate.name());
+                }
                 // 不抛给 agent：抛出会让整轮中断或把英文异常喂给模型；这里回一条中文说明，
                 // 用户文案由运行时按 recorder 里的「被拒」统一给出
                 return ToolResultBlock.error("未执行：这项操作会修改数据，需要用户先授权。");
             }
-            ToolRunRecorder.Run previous = recorder.previous(delegate.name(), arguments).orElse(null);
-            if (previous != null) {
-                return ToolResultBlock.text(previous.summary());
+            if (effectiveRecorder != null) {
+                ToolRunRecorder.Run previous = effectiveRecorder.previous(delegate.name(), arguments).orElse(null);
+                if (previous != null) {
+                    return ToolResultBlock.text(previous.summary());
+                }
             }
             try {
                 //TODO  调用工具
-                Object result = delegate.invoke(bind(arguments), context);
+                Object result = delegate.invoke(bind(arguments), effectiveContext);
                 String text = textOf(result);
-                recorder.recordOk(delegate.name(), arguments, text);
+                if (effectiveRecorder != null) {
+                    effectiveRecorder.recordOk(delegate.name(), arguments, text);
+                }
                 if (result instanceof ToolResult toolResult && toolResult.data() instanceof Map<?, ?> data) {
                     @SuppressWarnings("unchecked")
                     Map<String, Object> typed = (Map<String, Object>) data;
-                    recorder.recordData(typed, toolResult.truncated());
+                    if (effectiveRecorder != null) {
+                        effectiveRecorder.recordData(typed, toolResult.truncated());
+                    }
                 }
                 return ToolResultBlock.text(text);
             } catch (RuntimeException e) {
-                recorder.recordError(delegate.name(), arguments, messageOf(e));
+                if (effectiveRecorder != null) {
+                    effectiveRecorder.recordError(delegate.name(), arguments, messageOf(e));
+                }
                 return ToolResultBlock.error("未执行：" + messageOf(e));
             }
         });
     }
 
-    /** 授权判定：写操作必须显式列入 allowedTools。 */
+    /** 无调用上下文时的授权判定（兼容既有直接构造调用）。 */
     void checkPermission() {
+        checkPermission(allowedTools);
+    }
+
+    /** 授权判定：写操作必须显式列入本轮 allowedTools。 */
+    private void checkPermission(Set<String> effectiveAllowed) {
         // [9] 默认拒绝的判定点：只读放行，写工具必须出现在本轮授权清单里，否则调用方会得到「需要授权」。
         if (delegate.permission() == Permission.READ_ONLY) {
             return;
         }
-        if (!allowedTools.contains(delegate.name())) {
+        if (effectiveAllowed == null || !effectiveAllowed.contains(delegate.name())) {
             throw new ToolNotAllowedException(delegate.name(), "写操作须在 allowedTools 显式授权");
         }
     }

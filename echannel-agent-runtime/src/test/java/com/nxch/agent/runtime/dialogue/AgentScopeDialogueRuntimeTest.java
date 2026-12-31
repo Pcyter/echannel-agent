@@ -51,7 +51,7 @@ class AgentScopeDialogueRuntimeTest {
     private AgentScopeDialogueRuntime runtime(RdmpClient client, ModelGateway gateway) {
         ToolRegistry registry = new ToolRegistry(List.of(
                 new RequirementQueryTool(client), new RequirementCreateTool(client), new RequirementApproveTool(client)));
-        return new AgentScopeDialogueRuntime(gateway, registry, new InMemorySessionStore(120), AgentProperties.defaults());
+        return new AgentScopeDialogueRuntime(gateway, registry, new InMemorySessionStore(120), AgentProperties.testDefaults());
     }
 
     private static AgentRequest request(String input, List<String> allowed) {
@@ -124,7 +124,7 @@ class AgentScopeDialogueRuntimeTest {
                 (messages, options) -> ModelResponse.ok(
                         "{\"tool\":\"rdmp_requirement_query\",\"arguments\":{\"reqCode\":\"REQ-20261225-0003\"}}",
                         10, 8, "mock"),
-                registry, new InMemorySessionStore(120), AgentProperties.defaults());
+                registry, new InMemorySessionStore(120), AgentProperties.testDefaults());
 
         AgentReply reply = runtime.invoke(request(
                 "审批 REQ-20261225-0003", List.of("rdmp_requirement_query", "rdmp_requirement_approve")), context);
@@ -152,7 +152,7 @@ class AgentScopeDialogueRuntimeTest {
                 (messages, options) -> ModelResponse.ok(
                         "{\"tool\":\"rdmp_requirement_query\",\"arguments\":{\"reqCode\":\"REQ-20261223-0001\"}}",
                         10, 8, "mock"),
-                registry, new InMemorySessionStore(120), AgentProperties.defaults());
+                registry, new InMemorySessionStore(120), AgentProperties.testDefaults());
 
         AgentReply reply = runtime.invoke(request(
                 "审批 REQ-20261223-0001", List.of("rdmp_requirement_query", "rdmp_requirement_approve")), context);

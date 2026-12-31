@@ -69,16 +69,16 @@ class ChatStreamControllerTest {
         ToolRegistry registry = new ToolRegistry(List.of(
                 new RequirementQueryTool(client), new RequirementCreateTool(client), new RequirementApproveTool(client)));
         return new AgentScopeDialogueRuntime(gateway, registry,
-                new InMemorySessionStore(120), AgentProperties.defaults());
+                new InMemorySessionStore(120), AgentProperties.testDefaults());
     }
 
     private static MockMvc mvc(AgentRuntime runtime, ChatTurnOrchestrator holder[]) {
         ChatTurnOrchestrator orchestrator = new ChatTurnOrchestrator(runtime,
-                new InMemorySessionStore(120), AgentProperties.defaults(),
+                new InMemorySessionStore(120), AgentProperties.testDefaults(),
                 Mockito.mock(ConversationHistoryStore.class), new DefaultMasker());
         holder[0] = orchestrator;
         ChatStreamController controller = new ChatStreamController(
-                orchestrator, AgentProperties.defaults(), Runnable::run, SseEmitter::new);
+                orchestrator, AgentProperties.testDefaults(), Runnable::run, SseEmitter::new);
         ChatController sync = new ChatController(orchestrator);
         return MockMvcBuilders.standaloneSetup(controller, sync).build();
     }

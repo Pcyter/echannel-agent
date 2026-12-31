@@ -1,0 +1,8 @@
+{
+  "defaultToolsEnabled": true,
+  "strictAllow": false,
+  "deny": [
+    "memory_save",
+    "task_cancel"
+  ]
+}

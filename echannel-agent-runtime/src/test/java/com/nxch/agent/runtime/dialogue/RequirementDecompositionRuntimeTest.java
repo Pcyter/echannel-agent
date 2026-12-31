@@ -68,8 +68,10 @@ class RequirementDecompositionRuntimeTest {
     }
 
     private static AgentProperties props(boolean enabled, int maxItems) {
-        return new AgentProperties(null, null, null, null, null,
-                new AgentProperties.Decomposition(enabled, maxItems, 20, 4096));
+        AgentProperties base = AgentProperties.testDefaults();
+        return new AgentProperties(base.env(), base.guard(), base.model(), base.session(),
+                base.dialogue(), new AgentProperties.Decomposition(enabled, maxItems, 20, 4096),
+                base.harness());
     }
 
     private static RequirementView view(String code, String title) {

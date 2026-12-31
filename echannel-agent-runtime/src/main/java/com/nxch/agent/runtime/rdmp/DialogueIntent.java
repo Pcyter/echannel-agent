@@ -75,6 +75,14 @@ public record DialogueIntent(
         return new DialogueIntent(kind, targetId, reqCode, status, version, fields, count, missing);
     }
 
+    /** 字段已补齐或本轮已执行完成：清空重复追问计数，避免后续轮次误入「还是要确认」分支。 */
+    public DialogueIntent withClarificationCleared() {
+        if (clarificationCount == 0 && lastMissing == null) {
+            return this;
+        }
+        return new DialogueIntent(kind, targetId, reqCode, status, version, fields, 0, null);
+    }
+
     public String field(String name) {
         return fields.get(name);
     }

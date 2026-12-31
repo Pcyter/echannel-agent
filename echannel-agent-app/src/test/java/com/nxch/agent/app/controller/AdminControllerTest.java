@@ -38,7 +38,7 @@ class AdminControllerTest {
 
     @BeforeEach
     void setup() {
-        properties = AgentProperties.defaults();
+        properties = AgentProperties.testDefaults();
 
         SessionStore sessionStore = mock(SessionStore.class);
         when(sessionStore.type()).thenReturn("memory");

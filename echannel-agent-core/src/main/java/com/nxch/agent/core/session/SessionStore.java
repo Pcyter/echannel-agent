@@ -1,6 +1,7 @@
 package com.nxch.agent.core.session;
 
 import java.util.Optional;
+import java.util.Set;
 
 public interface SessionStore {
 
@@ -26,6 +27,11 @@ public interface SessionStore {
     /** 按用户隔离删除会话；语义同 {@link #load(String, String)}。 */
     default void delete(String userId, String sessionId) {
         delete(sessionId);
+    }
+
+    /** 枚举当前存储中的 (userId, sessionId) 复合键；不支持枚举的实现返回空集。 */
+    default Set<SessionKey> listSessionKeys() {
+        return Set.of();
     }
 
     /** 存储实现名称，用于健康检查 */

@@ -54,6 +54,26 @@ class AgentScopeModelAdapterTest {
     }
 
     @Test
+    void seedToolCallTagBecomesToolUseBlockWithoutLeakingTag() {
+        AgentScopeModelAdapter adapter = new AgentScopeModelAdapter((m, o) -> ModelResponse.ok("x", 0, 0, "newland"), "newland");
+
+        ChatResponse response = adapter.toChatResponse(ModelResponse.ok(
+                "<seed:tool_call><function name=\"rdmp_requirement_create\">"
+                        + "<parameter name=\"title\" string=\"true\">登录失败重试</parameter>"
+                        + "<parameter name=\"description\" string=\"true\">排查 &amp; 修复</parameter>"
+                        + "</function></seed:tool_call>",
+                5, 9, "newland-coding"));
+
+        assertThat(response.getContent().get(0)).isInstanceOf(ToolUseBlock.class);
+        ToolUseBlock toolUse = (ToolUseBlock) response.getContent().get(0);
+        assertThat(toolUse.getName()).isEqualTo("rdmp_requirement_create");
+        assertThat(toolUse.getInput()).containsEntry("title", "登录失败重试")
+                .containsEntry("description", "排查 & 修复");
+        assertThat(response.getFinishReason()).isEqualTo("tool_calls");
+        assertThat(response.getContent().toString()).doesNotContain("seed:tool_call");
+    }
+
+    @Test
     void answerFieldIsPreferredOverRawJson() {
         AgentScopeModelAdapter adapter = new AgentScopeModelAdapter((m, o) -> ModelResponse.ok("x", 0, 0, "mock"), "mock");
 

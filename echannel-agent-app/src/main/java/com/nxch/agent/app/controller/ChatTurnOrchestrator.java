@@ -213,7 +213,7 @@ public class ChatTurnOrchestrator {
             } else {
                 session = session.withoutAttribute(PendingTurn.SESSION_ATTRIBUTE);
             }
-            sessionStore.save(turn.userId(), maskSession(session));
+            sessionStore.save(turn.userId(), maskSession(mergeRuntimeAttributes(session, turn)));
             log.warn("超限拦截轮不写入会话消息与历史 traceId={} taskId={} sessionId={}",
                     turn.traceId(), turn.taskId(), turn.request().sessionId());
         } else {
@@ -228,7 +228,7 @@ public class ChatTurnOrchestrator {
             }
             session = session.append(SessionMessage.of("assistant", reply.text()));
             // 持久化方向脱敏（J-08）：SessionStore 保存的对话消息与属性不落明文敏感信息
-            sessionStore.save(turn.userId(), maskSession(session));
+            sessionStore.save(turn.userId(), maskSession(mergeRuntimeAttributes(session, turn)));
 
             rememberTurn(turn, reply, session);
         }
@@ -259,12 +259,35 @@ public class ChatTurnOrchestrator {
         return raw == null ? "" : masker.mask(raw).content();
     }
 
+    /**
+     * 合并 agent 执行期间由 Harness 落盘的运行时属性（如 {@code harness.agent_state.agent_state}）。
+     * {@code turn.session()} 是 {@code prepare} 时读取的快照，直接用它写回会抹掉 AgentState，
+     * 使 Redis 会话下的跨轮恢复与压缩失效；业务属性与消息仍以本轮结果为准。
+     */
+    private SessionData mergeRuntimeAttributes(SessionData target, PreparedTurn turn) {
+        SessionData latest = sessionStore.load(turn.userId(), turn.request().sessionId()).orElse(null);
+        if (latest == null) {
+            return target;
+        }
+        SessionData merged = target;
+        for (Map.Entry<String, String> entry : latest.attributes().entrySet()) {
+            String key = entry.getKey();
+            if (key.startsWith("harness.") && !merged.attributes().containsKey(key)) {
+                merged = merged.withAttribute(key, entry.getValue());
+            }
+        }
+        return merged;
+    }
+
     private SessionData maskSession(SessionData data) {
         List<SessionMessage> messages = data.messages().stream()
                 .map(m -> new SessionMessage(m.role(), masked(m.content()), m.ts()))
                 .toList();
         Map<String, String> attributes = new LinkedHashMap<>();
-        data.attributes().forEach((k, v) -> attributes.put(k, masked(v)));
+        // Harness 内部状态（AgentState/沙箱句柄）是序列化 JSON，不做文本脱敏，
+        // 否则会破坏反序列化；其包含的对话内容在消息落盘时已脱敏（J-08）。
+        data.attributes().forEach((k, v) -> attributes.put(k,
+                k.startsWith("harness.") ? v : masked(v)));
         return new SessionData(data.sessionId(), messages, attributes, data.createdAt(), data.updatedAt());
     }
 

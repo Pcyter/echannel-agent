@@ -101,4 +101,41 @@ class AgentPropertiesBindingTest {
         assertThat(new AgentProperties.Decomposition(true, 999, 999, 0).maxItems()).isEqualTo(20);
         assertThat(new AgentProperties.Decomposition(true, 0, 1, 0).timeoutSeconds()).isEqualTo(5);
     }
+
+    @Test
+    void harnessConfigBindsDefaultsAndCanRollBackToLegacy() throws IOException {
+        AgentProperties defaults = AgentProperties.defaults();
+        assertThat(defaults.harness().isHarnessMode()).isTrue();
+        assertThat(defaults.harness().workspace()).isEqualTo("./.agentscope/workspace");
+        assertThat(defaults.harness().isPlanModeEnabled()).isTrue();
+        assertThat(defaults.harness().isTaskListEnabled()).isTrue();
+        assertThat(defaults.harness().compactionTriggerMessages()).isEqualTo(20);
+        assertThat(defaults.harness().compactionKeepMessages()).isEqualTo(10);
+        assertThat(defaults.harness().toolResultEvictionChars()).isEqualTo(80_000);
+        assertThat(defaults.harness().sandboxImage()).isEqualTo("ubuntu:24.04");
+        assertThat(defaults.harness().sandboxIsolationScope()).isEqualTo("SESSION");
+        assertThat(defaults.harness().sandboxTimeoutSeconds()).isEqualTo(300);
+        assertThat(defaults.harness().stateKeyPrefix()).isEqualTo("nxch:agent:state:");
+
+        AgentProperties fromYaml = bind("application.yml");
+        assertThat(fromYaml.harness().isHarnessMode()).isTrue();
+        assertThat(fromYaml.harness().planModeEnabled()).isTrue();
+        assertThat(fromYaml.harness().compactionTriggerMessages()).isEqualTo(20);
+        assertThat(fromYaml.harness().sandboxIsolationScope()).isEqualTo("SESSION");
+        assertThat(fromYaml.harness().snapshotKeyPrefix()).isEqualTo("nxch:agent:snapshot:");
+
+        StandardEnvironment environment = new StandardEnvironment();
+        environment.getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource("custom",
+                java.util.Map.of(
+                        "agent.harness.mode", "legacy",
+                        "agent.harness.plan-mode-enabled", "false",
+                        "agent.harness.compaction-trigger-messages", "30",
+                        "agent.harness.compaction-keep-messages", "5")));
+        AgentProperties custom = Binder.get(environment)
+                .bind("agent", Bindable.of(AgentProperties.class)).get();
+        assertThat(custom.harness().isHarnessMode()).isFalse();
+        assertThat(custom.harness().isPlanModeEnabled()).isFalse();
+        assertThat(custom.harness().compactionTriggerMessages()).isEqualTo(30);
+        assertThat(custom.harness().compactionKeepMessages()).isEqualTo(5);
+    }
 }

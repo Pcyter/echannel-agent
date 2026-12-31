@@ -83,7 +83,7 @@ class ChatTurnOrchestratorTest {
         RecordingSessionStore sessions = new RecordingSessionStore();
         ConversationHistoryStore history = Mockito.mock(ConversationHistoryStore.class);
         ChatTurnOrchestrator orchestrator = new ChatTurnOrchestrator(
-                runtime, sessions, AgentProperties.defaults(), history,
+                runtime, sessions, AgentProperties.testDefaults(), history,
                 new DefaultMasker());
 
         TraceContext.set("trace-1", "task-1", "web-console");
@@ -114,7 +114,7 @@ class ChatTurnOrchestratorTest {
         RecordingSessionStore sessions = new RecordingSessionStore();
         ConversationHistoryStore history = Mockito.mock(ConversationHistoryStore.class);
         ChatTurnOrchestrator orchestrator = new ChatTurnOrchestrator(
-                runtime, sessions, AgentProperties.defaults(), history,
+                runtime, sessions, AgentProperties.testDefaults(), history,
                 new DefaultMasker());
 
         TraceContext.set("trace-3", "task-3", "web-console");
@@ -139,7 +139,7 @@ class ChatTurnOrchestratorTest {
         SessionStore sessions = new InMemorySessionStore(120);
         ConversationHistoryStore history = Mockito.mock(ConversationHistoryStore.class);
         ChatTurnOrchestrator orchestrator = new ChatTurnOrchestrator(
-                runtime, sessions, AgentProperties.defaults(), history,
+                runtime, sessions, AgentProperties.testDefaults(), history,
                 new DefaultMasker());
 
         TraceContext.set("trace-2", "task-2", "web-console");
@@ -168,7 +168,7 @@ class ChatTurnOrchestratorTest {
         RecordingSessionStore sessions = new RecordingSessionStore();
         ConversationHistoryStore history = Mockito.mock(ConversationHistoryStore.class);
         ChatTurnOrchestrator orchestrator = new ChatTurnOrchestrator(
-                runtime, sessions, AgentProperties.defaults(), history,
+                runtime, sessions, AgentProperties.testDefaults(), history,
                 new DefaultMasker());
 
         TraceContext.set("trace-5", "task-5", "web-console");
@@ -201,7 +201,7 @@ class ChatTurnOrchestratorTest {
         Mockito.when(sessions.load(any(), any())).thenReturn(Optional.empty());
         ConversationHistoryStore history = Mockito.mock(ConversationHistoryStore.class);
         ChatTurnOrchestrator orchestrator = new ChatTurnOrchestrator(
-                runtime, sessions, AgentProperties.defaults(), history,
+                runtime, sessions, AgentProperties.testDefaults(), history,
                 new DefaultMasker());
 
         ChatRequest request = new ChatRequest("s2", "有哪些需求", List.of(), 8);
@@ -213,12 +213,44 @@ class ChatTurnOrchestratorTest {
     }
 
     @Test
+    void harnessRuntimeAttributesSurviveFinishWriteBack() {
+        AgentRuntime runtime = Mockito.mock(AgentRuntime.class);
+        InMemorySessionStore sessions = new InMemorySessionStore(120);
+        // 模拟 Harness 在 agent 执行期间把 AgentState 落进 SessionData.attributes，
+        // 而编排层的 turn.session() 仍是 prepare 时读取的旧快照
+        Mockito.when(runtime.invoke(any(AgentRequest.class), any(ToolContext.class)))
+                .thenAnswer(invocation -> {
+                    SessionData current = sessions.load("u1", "s-harness").orElse(SessionData.empty("s-harness"));
+                    sessions.save("u1", current.withAttribute(
+                            "harness.agent_state.agent_state", "{\"planModeContext\":{\"planActive\":true}}"));
+                    return REPLY;
+                });
+        ChatTurnOrchestrator orchestrator = new ChatTurnOrchestrator(
+                runtime, sessions, AgentProperties.testDefaults(),
+                Mockito.mock(ConversationHistoryStore.class), new DefaultMasker());
+
+        TraceContext.set("trace-h", "task-h", "u1");
+        try {
+            ChatResponse response = orchestrator.invokeSync(
+                    new ChatRequest("s-harness", "你好", List.of(), 8), true);
+            assertThat(response.degraded()).isFalse();
+            SessionData saved = sessions.load("u1", "s-harness").orElseThrow();
+            assertThat(saved.attributes().get("harness.agent_state.agent_state"))
+                    .as("编排层写回不得抹掉 Harness 的 AgentState")
+                    .contains("planActive");
+            assertThat(saved.messages()).extracting(m -> m.content()).contains("已执行查询。");
+        } finally {
+            TraceContext.clear();
+        }
+    }
+
+    @Test
     void controllerHeaderEnablesIdempotency() {
         AgentRuntime runtime = Mockito.mock(AgentRuntime.class);
         Mockito.when(runtime.invoke(any(AgentRequest.class), any(ToolContext.class))).thenReturn(REPLY);
         ChatController controller = new ChatController(
                 new ChatTurnOrchestrator(runtime, new InMemorySessionStore(120),
-                        AgentProperties.defaults(), Mockito.mock(ConversationHistoryStore.class),
+                        AgentProperties.testDefaults(), Mockito.mock(ConversationHistoryStore.class),
                         new DefaultMasker()));
 
         TraceContext.set("trace-1", "task-9", "u1");

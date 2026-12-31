@@ -65,9 +65,10 @@ class RequirementDecompositionLiveChannelTest {
     }
 
     private static AgentProperties properties(boolean decompositionEnabled) {
-        return new AgentProperties(null, null, null, null,
+        AgentProperties base = AgentProperties.testDefaults();
+        return new AgentProperties(base.env(), base.guard(), base.model(), base.session(),
                 new AgentProperties.Dialogue(10, 180, null, null),
-                new AgentProperties.Decomposition(decompositionEnabled, 10, 60, 4096));
+                new AgentProperties.Decomposition(decompositionEnabled, 10, 60, 4096), base.harness());
     }
 
     private static RdmpClient client() {

@@ -55,7 +55,7 @@ class DialogueIntentContinuationTest {
                 new RequirementQueryTool(client), new RequirementCreateTool(client),
                 new RequirementApproveTool(client)));
         return new AgentScopeDialogueRuntime(gateway, registry, new InMemorySessionStore(120),
-                AgentProperties.defaults());
+                AgentProperties.testDefaults());
     }
 
     private static AgentRequest request(String input, List<String> allowed, DialogueExchange exchange) {
@@ -215,7 +215,7 @@ class DialogueIntentContinuationTest {
             throw new IllegalStateException("connect timed out");
         };
         AgentScopeDialogueRuntime failingRuntime = new AgentScopeDialogueRuntime(failing,
-                registry, store, AgentProperties.defaults());
+                registry, store, AgentProperties.testDefaults());
         DialogueExchange exchange = new DialogueExchange(DialogueSlots.empty());
         failingRuntime.invoke(request("帮我审批 REQ-20261223-0001",
                 List.of("rdmp_requirement_approve"), exchange), context);
@@ -232,7 +232,7 @@ class DialogueIntentContinuationTest {
         Mockito.when(client.transition(Mockito.eq(8L), any(), anyString()))
                 .thenReturn(view(8L, "REQ-20261223-0001", "SCHEDULED", 4));
         AgentScopeDialogueRuntime recovered = new AgentScopeDialogueRuntime(textGateway("请告诉我需求编号。"),
-                registry, store, AgentProperties.defaults());
+                registry, store, AgentProperties.testDefaults());
         DialogueExchange exchange2 = new DialogueExchange(DialogueSlots.empty(),
                 exchange.intent(), exchange.pendingTurn());
         AgentReply reply = recovered.invoke(request(

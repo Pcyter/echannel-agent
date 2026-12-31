@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  */
 @ConfigurationProperties(prefix = "agent")
 public record AgentProperties(String env, Guard guard, Model model, Session session,
-                              Dialogue dialogue, Decomposition decomposition) {
+                              Dialogue dialogue, Decomposition decomposition, Harness harness) {
 
     public AgentProperties {
         env = env == null || env.isBlank() ? "local" : env;
@@ -18,11 +18,26 @@ public record AgentProperties(String env, Guard guard, Model model, Session sess
         session = session == null ? new Session(null, 0) : session;
         dialogue = dialogue == null ? new Dialogue(0, 0, true, true) : dialogue;
         decomposition = decomposition == null ? new Decomposition(null, 0, 0, 0) : decomposition;
+        harness = harness == null ? new Harness(null, null, null, null, 0, 0, 0,
+                null, null, 0, null, null, null, null, null, null) : harness;
     }
 
-    /** 全默认值实例：等价于"配置里什么都没写"，测试与兜底用。 */
+    /** 全默认值实例：等价于"配置里什么都没写"（生产默认开启沙箱）。 */
     public static AgentProperties defaults() {
-        return new AgentProperties(null, null, null, null, null, null);
+        return new AgentProperties(null, null, null, null, null, null, null);
+    }
+
+    /** 测试默认值：无 Docker 后端时关闭沙箱执行，其余 Harness 能力与生产默认一致。 */
+    public static AgentProperties testDefaults() {
+        AgentProperties base = defaults();
+        Harness h = base.harness();
+        Harness noSandbox = new Harness(h.mode(), h.workspace(), h.planModeEnabled(), h.taskListEnabled(),
+                h.compactionTriggerMessages(), h.compactionKeepMessages(), h.toolResultEvictionChars(),
+                h.sandboxImage(), h.sandboxIsolationScope(), h.sandboxTimeoutSeconds(),
+                h.stateKeyPrefix(), h.snapshotKeyPrefix(), h.executionGuardKeyPrefix(),
+                false, h.memoryHooksEnabled(), h.distributedEnabled());
+        return new AgentProperties(base.env(), base.guard(), base.model(), base.session(),
+                base.dialogue(), base.decomposition(), noSandbox);
     }
 
     /** 默认数据分级与单次出网载荷上限（字节）。 */
@@ -131,6 +146,59 @@ public record AgentProperties(String env, Guard guard, Model model, Session sess
         /** 解构输出上限不低于对话通道上限，避免思维链模型被过小预算截断。 */
         public int effectiveMaxTokens(int modelMaxTokens) {
             return Math.max(maxTokens, modelMaxTokens);
+        }
+    }
+
+    /** HarnessAgent 工程能力配置；mode=legacy 为紧急回滚开关，仅保留既有 ReActAgent 装配。 */
+    public record Harness(String mode, String workspace, Boolean planModeEnabled,
+                          Boolean taskListEnabled, int compactionTriggerMessages,
+                          int compactionKeepMessages, int toolResultEvictionChars,
+                          String sandboxImage, String sandboxIsolationScope, int sandboxTimeoutSeconds,
+                          String stateKeyPrefix, String snapshotKeyPrefix, String executionGuardKeyPrefix,
+                          Boolean sandboxEnabled, Boolean memoryHooksEnabled, Boolean distributedEnabled) {
+
+        public Harness {
+            mode = mode == null || mode.isBlank() ? "harness" : mode;
+            workspace = text(workspace, "./.agentscope/workspace");
+            planModeEnabled = planModeEnabled == null ? Boolean.TRUE : planModeEnabled;
+            taskListEnabled = taskListEnabled == null ? Boolean.TRUE : taskListEnabled;
+            compactionTriggerMessages = compactionTriggerMessages == 0 ? 20 : compactionTriggerMessages;
+            compactionKeepMessages = compactionKeepMessages == 0 ? 10 : compactionKeepMessages;
+            toolResultEvictionChars = toolResultEvictionChars == 0 ? 80_000 : toolResultEvictionChars;
+            sandboxImage = text(sandboxImage, "ubuntu:24.04");
+            sandboxIsolationScope = text(sandboxIsolationScope, "SESSION");
+            sandboxTimeoutSeconds = sandboxTimeoutSeconds == 0 ? 300 : sandboxTimeoutSeconds;
+            stateKeyPrefix = text(stateKeyPrefix, "nxch:agent:state:");
+            snapshotKeyPrefix = text(snapshotKeyPrefix, "nxch:agent:snapshot:");
+            executionGuardKeyPrefix = text(executionGuardKeyPrefix, "nxch:agent:sandbox-lock:");
+            sandboxEnabled = sandboxEnabled == null ? Boolean.TRUE : sandboxEnabled;
+            // MEMORY.md 未经 agent.guard 脱敏前不启用长期记忆写入，只保留压缩与会话日志（design D4）
+            memoryHooksEnabled = memoryHooksEnabled == null ? Boolean.FALSE : memoryHooksEnabled;
+            distributedEnabled = distributedEnabled == null ? Boolean.FALSE : distributedEnabled;
+        }
+
+        public boolean isHarnessMode() {
+            return "harness".equalsIgnoreCase(mode);
+        }
+
+        public boolean isPlanModeEnabled() {
+            return Boolean.TRUE.equals(planModeEnabled);
+        }
+
+        public boolean isTaskListEnabled() {
+            return Boolean.TRUE.equals(taskListEnabled);
+        }
+
+        public boolean isSandboxEnabled() {
+            return Boolean.TRUE.equals(sandboxEnabled);
+        }
+
+        public boolean isMemoryHooksEnabled() {
+            return Boolean.TRUE.equals(memoryHooksEnabled);
+        }
+
+        public boolean isDistributedEnabled() {
+            return Boolean.TRUE.equals(distributedEnabled);
         }
     }
 

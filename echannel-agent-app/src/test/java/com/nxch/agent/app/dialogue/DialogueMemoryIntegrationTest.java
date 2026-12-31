@@ -73,9 +73,9 @@ class DialogueMemoryIntegrationTest {
         ToolRegistry registry = new ToolRegistry(List.of(
                 new RequirementQueryTool(client), new RequirementCreateTool(client), new RequirementApproveTool(client)));
         InMemorySessionStore store = new InMemorySessionStore(120);
-        AgentRuntime runtime = new AgentScopeDialogueRuntime(gateway, registry, store, AgentProperties.defaults());
+        AgentRuntime runtime = new AgentScopeDialogueRuntime(gateway, registry, store, AgentProperties.testDefaults());
         ChatController controller = new ChatController(new ChatTurnOrchestrator(runtime, store,
-                AgentProperties.defaults(),
+                AgentProperties.testDefaults(),
                 Mockito.mock(ConversationHistoryStore.class),
                 new DefaultMasker()));
 
@@ -102,9 +102,79 @@ class DialogueMemoryIntegrationTest {
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<ModelMessage>> captor = ArgumentCaptor.forClass(List.class);
         Mockito.verify(gateway, Mockito.atLeast(3)).chat(captor.capture(), any());
-        assertThat(captor.getAllValues().get(captor.getAllValues().size() - 1))
-                .extracting(ModelMessage::content)
-                .anySatisfy(content -> assertThat(content).contains("登录失败重试"));
+        // Harness 模式下历史由 AgentState 恢复，且压缩/维护调用也会经过同一网关；
+        // 在全部模型调用中确认创建结果（标题/编号）曾进入上下文即可。
+        assertThat(captor.getAllValues().stream()
+                .flatMap(List::stream)
+                .map(ModelMessage::content)
+                .toList())
+                .anySatisfy(content -> assertThat(content).contains("登录失败重试"))
+                .anySatisfy(content -> assertThat(content).contains("REQ-20261223-0001"));
+    }
+
+    @Test
+    void titleWithCommasAndDelegatedDescriptionCreatesWithoutReaskingTitle() {
+        RdmpClient client = Mockito.mock(RdmpClient.class);
+        ModelGateway gateway = Mockito.mock(ModelGateway.class);
+        String title = "引进OCR签证识别，实现线上预售功能";
+        Mockito.when(client.create(any(), anyString())).thenReturn(requirement("REQ-20261231-0020"));
+
+        Mockito.when(gateway.chat(any(), any())).thenAnswer(invocation -> {
+            List<ModelMessage> messages = invocation.getArgument(0);
+            String lastUser = messages.stream()
+                    .filter(m -> "user".equals(m.role()))
+                    .reduce((a, b) -> b)
+                    .map(ModelMessage::content)
+                    .orElse("");
+            if (lastUser.contains("帮我建一条需求")) {
+                return ModelResponse.ok("""
+                        {"tool":"rdmp_requirement_create","arguments":{},"reason":"用户要建需求"}
+                        """, 60, 20, "test");
+            }
+            if (lastUser.contains("引进OCR")) {
+                // 用户说「描述你来写」：模型只传标题，描述由工具侧/模型兜底生成，不得再追问标题或描述
+                return ModelResponse.ok("""
+                        {"tool":"rdmp_requirement_create","arguments":{"title":"引进OCR签证识别，实现线上预售功能"},"reason":"用户给了标题"}
+                        """, 70, 25, "test");
+            }
+            return ModelResponse.ok("""
+                    {"tool":null,"answer":"刚才新增的是 REQ-20261231-0020，当前状态是 DRAFT。"}
+                    """, 40, 10, "test");
+        });
+
+        ToolRegistry registry = new ToolRegistry(List.of(
+                new RequirementQueryTool(client), new RequirementCreateTool(client), new RequirementApproveTool(client)));
+        InMemorySessionStore store = new InMemorySessionStore(120);
+        AgentRuntime runtime = new AgentScopeDialogueRuntime(gateway, registry, store, AgentProperties.testDefaults());
+        ChatController controller = new ChatController(new ChatTurnOrchestrator(runtime, store,
+                AgentProperties.testDefaults(),
+                Mockito.mock(ConversationHistoryStore.class),
+                new DefaultMasker()));
+
+        var turn1 = controller.chat(new ChatRequest("s2", "帮我建一条需求",
+                List.of("rdmp_requirement_create"), 8)).data();
+        assertThat(turn1.status()).isEqualTo(TurnStatus.NEEDS_CLARIFICATION);
+        assertThat(turn1.clarification().fields()).contains("需求标题");
+        Mockito.verify(client, Mockito.never()).create(any(), anyString());
+
+        var turn2 = controller.chat(new ChatRequest("s2",
+                "需求标题：引进OCR签证识别，实现线上预售功能，描述你来写",
+                List.of("rdmp_requirement_create"), 8)).data();
+        assertThat(turn2.status()).isEqualTo(TurnStatus.COMPLETED);
+        assertThat(turn2.text()).contains("REQ-20261231-0020", "需求标题=引进OCR签证识别，实现线上预售功能")
+                .doesNotContain("还需要你确认", "还是要确认", "需求描述");
+
+        ArgumentCaptor<RdmpDtos.CreateRequirementRequest> body =
+                ArgumentCaptor.forClass(RdmpDtos.CreateRequirementRequest.class);
+        Mockito.verify(client, Mockito.times(1)).create(body.capture(), anyString());
+        assertThat(body.getValue().title()).isEqualTo(title);
+        assertThat(body.getValue().description()).isNotBlank();
+
+        var turn3 = controller.chat(new ChatRequest("s2", "刚才那个需求提交过了吗",
+                List.of("rdmp_requirement_create"), 8)).data();
+        assertThat(turn3.status()).isEqualTo(TurnStatus.COMPLETED);
+        assertThat(turn3.text()).contains("REQ-20261231-0020")
+                .doesNotContain("需求标题", "还是要确认");
     }
 }
 

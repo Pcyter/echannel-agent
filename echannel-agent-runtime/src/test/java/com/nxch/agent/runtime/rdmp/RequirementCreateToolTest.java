@@ -125,6 +125,23 @@ class RequirementCreateToolTest {
     }
 
     @Test
+    void blankDescriptionFallsBackToTitleWithoutRejectingCreate() {
+        Mockito.when(client.page(any(), any(), any(), anyString(), any(), Mockito.anyInt(), Mockito.anyInt()))
+                .thenReturn(new PageResult<>(0L, 1, 20, List.of()));
+        Mockito.when(client.create(any(CreateRequirementRequest.class), anyString()))
+                .thenReturn(view(43L, "REQ-20260101-0002", "引进OCR签证识别，实现线上预售功能", "DRAFT"));
+
+        tool.invoke(new RequirementCreateTool.Input(
+                "引进OCR签证识别，实现线上预售功能", null, null, null, null, null, null), ctx);
+
+        ArgumentCaptor<CreateRequirementRequest> captor =
+                ArgumentCaptor.forClass(CreateRequirementRequest.class);
+        Mockito.verify(client).create(captor.capture(), anyString());
+        assertThat(captor.getValue().title()).isEqualTo("引进OCR签证识别，实现线上预售功能");
+        assertThat(captor.getValue().description()).isNotBlank();
+    }
+
+    @Test
     void reviewerDefaultsToCurrentOperatorWhenNotSpecified() {
         Mockito.when(client.page(any(), any(), any(), anyString(), any(), Mockito.anyInt(), Mockito.anyInt()))
                 .thenReturn(new PageResult<>(0L, 1, 20, List.of()));

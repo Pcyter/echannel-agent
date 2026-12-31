@@ -22,6 +22,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -42,6 +44,14 @@ public class AgentScopeModelAdapter extends ChatModelBase {
     private final ModelGateway gateway;
     private final String modelName;
     private final int maxTokens;
+    /**
+     * 装配本轮 agent 时的链路快照。Harness/Reactor 可能把模型调用切到别的线程，
+     * ThreadLocal 不会自动跟随；在每次 {@link #doStream} 时恢复，保证守门审计与日志
+     * （含压缩器、子 Agent、工作区触发的调用）仍归属原请求。
+     */
+    private final String traceId;
+    private final String taskId;
+    private final String userId;
     private int promptTokens;
     private int completionTokens;
     private String lastModel;
@@ -57,14 +67,28 @@ public class AgentScopeModelAdapter extends ChatModelBase {
         this.gateway = gateway;
         this.modelName = modelName == null ? "gateway" : modelName;
         this.maxTokens = maxTokens > 0 ? maxTokens : ModelOptions.defaults().maxTokens();
+        this.traceId = com.nxch.agent.common.trace.TraceContext.traceId().orElse(null);
+        this.taskId = com.nxch.agent.common.trace.TraceContext.taskId().orElse(null);
+        this.userId = com.nxch.agent.common.trace.TraceContext.userId().orElse(null);
         setContextWindowSize(32_000);
     }
 
     @Override
     protected Flux<ChatResponse> doStream(List<Msg> messages, List<ToolSchema> tools,
                                           GenerateOptions options) {
-        ModelResponse response = gateway.chat(toModelMessages(messages, tools),
-                new ModelOptions(maxTokens, ModelOptions.defaults().temperature()));
+        ModelResponse response;
+        String previousTrace = com.nxch.agent.common.trace.TraceContext.traceId().orElse(null);
+        String previousTask = com.nxch.agent.common.trace.TraceContext.taskId().orElse(null);
+        String previousUser = com.nxch.agent.common.trace.TraceContext.userId().orElse(null);
+        try {
+            if (traceId != null || taskId != null || userId != null) {
+                com.nxch.agent.common.trace.TraceContext.set(traceId, taskId, userId);
+            }
+            response = gateway.chat(toModelMessages(messages, tools),
+                    new ModelOptions(maxTokens, ModelOptions.defaults().temperature()));
+        } finally {
+            com.nxch.agent.common.trace.TraceContext.set(previousTrace, previousTask, previousUser);
+        }
         if (response != null) {
             promptTokens += response.promptTokens();
             completionTokens += response.completionTokens();
@@ -127,6 +151,9 @@ public class AgentScopeModelAdapter extends ChatModelBase {
     ChatResponse toChatResponse(ModelResponse response) {
         String content = response == null || response.content() == null ? "" : response.content().trim();
         Map<String, Object> parsed = parse(content);
+        if (!parsed.containsKey("tool")) {
+            parsed = parseSeedToolCall(content);
+        }
         List<ContentBlock> blocks = new ArrayList<>();
         String finishReason = "stop";
         Object tool = parsed.get("tool");
@@ -228,6 +255,42 @@ public class AgentScopeModelAdapter extends ChatModelBase {
         } catch (Exception e) {
             return Map.of();
         }
+    }
+
+    private static final Pattern SEED_TOOL_CALL = Pattern.compile(
+            "<seed:tool_call>\\s*<function\\s+name=\"([^\"]+)\"[^>]*>(.*?)</function>\\s*</seed:tool_call>",
+            Pattern.DOTALL);
+    private static final Pattern SEED_PARAMETER = Pattern.compile(
+            "<parameter\\s+name=\"([^\"]+)\"[^>]*>(.*?)</parameter>", Pattern.DOTALL);
+
+    /**
+     * 兼容 newland 真实通道输出的 {@code <seed:tool_call>} 标签格式；
+     * 不识别时返回空 Map，保持 JSON 契约原样，且标签不会泄漏给用户文本。
+     */
+    static Map<String, Object> parseSeedToolCall(String content) {
+        if (content == null || content.isBlank()) {
+            return Map.of();
+        }
+        Matcher call = SEED_TOOL_CALL.matcher(content);
+        if (!call.find()) {
+            return Map.of();
+        }
+        String toolName = call.group(1).trim();
+        Map<String, Object> arguments = new LinkedHashMap<>();
+        Matcher parameter = SEED_PARAMETER.matcher(call.group(2));
+        while (parameter.find()) {
+            arguments.put(parameter.group(1).trim(), unescapeXml(parameter.group(2).trim()));
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("tool", toolName);
+        result.put("arguments", arguments);
+        result.put("answer", content.substring(0, call.start()).trim());
+        return result;
+    }
+
+    private static String unescapeXml(String value) {
+        return value.replace("&lt;", "<").replace("&gt;", ">")
+                .replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&");
     }
 
     private static Map<String, Object> argumentsOf(Map<String, Object> parsed) {

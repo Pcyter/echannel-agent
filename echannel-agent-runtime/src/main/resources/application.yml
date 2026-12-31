@@ -91,6 +91,30 @@ agent:
     max-items: 10
     timeout-seconds: 20
     max-tokens: 4096
+  harness:
+    # harness=全量启用 HarnessAgent；legacy=紧急回滚到既有 ReActAgent 装配
+    mode: ${AGENT_HARNESS_MODE:harness}
+    # 工作区种子目录；镜像部署可通过 AGENTSCOPE_WORKSPACE 覆盖
+    workspace: ${AGENTSCOPE_WORKSPACE:./.agentscope/workspace}
+    plan-mode-enabled: true
+    task-list-enabled: true
+    compaction-trigger-messages: 20
+    compaction-keep-messages: 10
+    tool-result-eviction-chars: 80000
+    sandbox-image: ${AGENT_HARNESS_SANDBOX_IMAGE:ubuntu:24.04}
+    sandbox-isolation-scope: SESSION
+    sandbox-timeout-seconds: 300
+    # 与会话存储 nxch:agent:session: 分前缀；框架 2.0.5 的 RedisDistributedStore 状态键不自动过期，
+    # 启用多副本前需由运维侧配置清理策略；沙箱快照按 session.ttl-minutes 显式设置 TTL，执行锁自带 TTL
+    state-key-prefix: "nxch:agent:state:"
+    snapshot-key-prefix: "nxch:agent:snapshot:"
+    execution-guard-key-prefix: "nxch:agent:sandbox-lock:"
+    # 沙箱不可用或单副本调试时可关闭；关闭时宿主侧 execute/write_file/edit_file 一律拒绝
+    sandbox-enabled: ${AGENT_HARNESS_SANDBOX_ENABLED:true}
+    # MEMORY.md 未过 agent.guard 脱敏前保持关闭
+    memory-hooks-enabled: false
+    # 多副本部署开启 RedisDistributedStore 三件套（需 Redis 状态后端就绪）
+    distributed-enabled: ${AGENT_HARNESS_DISTRIBUTED_ENABLED:false}
 
 logging:
   level:

@@ -207,6 +207,30 @@ npm run dev
 
 生产 profile：`--spring.profiles.active=prod`，切换到 DashScope + Redis。各模型通道的完整启动命令见上文[「启动 → 后端各模型通道」](#后端各模型通道)。
 
+### Harness 对话底座与运维配置
+
+`agent.harness.mode=harness`（默认）用 `HarnessAgent` 全量启用工作区工具、Plan Mode、子 Agent（`general-purpose` + `requirement-reviewer`）、压缩/大结果卸载与 Docker 沙箱；所有模型调用仍经 `AgentScopeModelAdapter` → `GuardedModelGateway`，业务写唯一出口仍是 `RdmpClient`，`HarnessPermissionPolicy` 按本轮 `allowedTools` 默认拒绝写工具。主要配置项见 `echannel-agent-runtime/src/main/resources/application.yml`：
+
+| 配置项 / 环境变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `agent.harness.mode` / `AGENT_HARNESS_MODE` | `harness` | `harness` 全量启用；`legacy` 紧急回滚到既有裸 `ReActAgent` 装配，旧会话槽位与历史可读 |
+| `agent.harness.workspace` / `AGENTSCOPE_WORKSPACE` | `./.agentscope/workspace` | 工作区根；按 `(userId, sessionId)` 编码生成会话子目录，计划文件与工作区互不串用 |
+| `agent.harness.plan-mode-enabled` / `task-list-enabled` | `true` | 开启计划模式与任务列表，不开 `allowShellInPlanMode`；`plan_exit` 只切模式，不放权写工具 |
+| `agent.harness.compaction-trigger-messages` / `compaction-keep-messages` | `20` / `10` | 上下文压缩阈值与保留条数；超过阈值的历史摘要收敛，不硬丢槽位 |
+| `agent.harness.tool-result-eviction-chars` | `80000` | 大工具结果卸载阈值，仅保留预览与恢复指引 |
+| `agent.harness.sandbox-enabled` / `AGENT_HARNESS_SANDBOX_ENABLED` | `true` | 关闭时宿主侧 `execute` / `write_file` / `edit_file` 一律拒绝，不回退宿主 shell |
+| `agent.harness.sandbox-image` / `AGENT_HARNESS_SANDBOX_IMAGE` | `ubuntu:24.04` | 沙箱基线镜像契约：POSIX 工具链（`sh`、`tar`、`base64`、GNU `stat`、`grep -rHnF`、`find`），禁用 `alpine` / distroless；不配置 `artifactDeliveryTarget`，沙箱产物不回传业务库 |
+| `agent.harness.sandbox-isolation-scope` | `SESSION` | 沙箱隔离粒度，不得放宽到跨会话共享 |
+| `agent.harness.distributed-enabled` / `AGENT_HARNESS_DISTRIBUTED_ENABLED` | `false` | 多副本时开启分布式底座，见下文 |
+
+工作区只读种子位于 `echannel-agent-runtime/src/main/resources/agentscope/workspace/`（`AGENTS.md`、`tools.json`、`knowledge/README.md`、`subagents/requirement-reviewer.md`），启动时物化到会话工作区：`AGENTS.md` 等用户文件已存在时不覆盖，`tools.json` 每次按 classpath 原文刷新且禁止设置 `allow` 白名单。装配与权限策略见 `echannel-agent-runtime/src/main/java/com/nxch/agent/runtime/dialogue/HarnessAgentFactory.java` 与 `echannel-agent-runtime/src/main/java/com/nxch/agent/runtime/dialogue/HarnessPermissionPolicy.java`。
+
+**离线镜像准备（本地验收）**：`java21-jre-alpine-21.0.13.1-x86.tar`（OCI 归档）与 `eclipse-temurin_21-jre-alpine.tar.gz`（`docker save` 归档）可直接 `docker load -i`，但基底是 Alpine 3.20.10，仅带 BusyBox `stat`；`OpenJDK21U-jre_x64_alpine-linux_hotspot_21.0.13.1_2.tar.gz` 是 JRE 二进制发行包，不能直接 `docker load`。无外网时可将导入镜像内的 JRE 复制到含 GNU coreutils 9.11 的本地基底，生成满足 POSIX/GNU `stat` 契约的镜像，并通过 `AGENT_HARNESS_SANDBOX_IMAGE` 指向它；生产仍以 `ubuntu:24.04` 为基线（默认加速源卡在 layer 下载时可改拉 `docker.m.daocloud.io/library/ubuntu:24.04` 再标记），详见 `openspec/changes/adopt-harness-agent/verification-matrix.md`。
+
+**多副本三件套**：`AGENT_HARNESS_DISTRIBUTED_ENABLED=true` 时，`echannel-agent-runtime/src/main/java/com/nxch/agent/runtime/config/HarnessDistributedStoreConfig.java` 用与 `spring.data.redis` 相同的连接参数创建 `RedisDistributedStore`，一次提供分布式 `AgentStateStore`、沙箱快照与 `SET NX PX` 执行锁，与会话存储的 `nxch:agent:session:` 分前缀（默认 `nxch:agent:state:session:` / `store:` / `snapshot:` / `guard:`）。因 `agentscope-extensions-redis` 按 Jedis 7.4.1 编译而 Spring Boot 4 BOM 管理 Jedis 8（已移除 `JedisPooled`），根 `pom.xml` 依赖管理统一锁定 `jedis:7.4.1`（`echannel-agent-runtime/pom.xml` 同步声明）仅服务 harness 底座，会话存储仍走 Lettuce。注意框架 2.0.5 的分布式状态键不带 TTL，启用多副本前须由运维补充按会话清理策略；沙箱快照通过 `harnessSandboxSnapshotSpec` 按 `agent.session.ttl-minutes` 显式设置 TTL，执行锁自带 TTL；沙箱不可用或镜像自检未通过时返回中文降级说明与追踪号，不回退宿主 shell。
+
+**灰度与回滚**：先在单副本灰度，再切多副本；异常时设置 `AGENT_HARNESS_MODE=legacy`（或 `agent.harness.mode=legacy`）重启，回到裸 `ReActAgent`，既有 `SessionStore` 槽位与历史仍可读。设计约束见 `openspec/changes/adopt-harness-agent/design.md`。
+
 ## 接口
 
 | 方法 | 路径 | 说明 |
@@ -268,7 +292,7 @@ curl -s -X DELETE -H "X-User-Id: web-console" "http://localhost:8081/api/v1/conv
 
 前端默认入口 `POST /api/v1/chat/stream`（网关 `/api/agent/api/v1/chat/stream`，`StripPrefix=2` 后到 app `:8081`），链路固定为：
 
-`ChatPanel` → `ChatStreamController.stream` → `ChatTurnOrchestrator.prepare` / `streamReply` → `AgentRuntime`（`agent.runtime.mode` 决定实现）→ `AgentScopeDialogueRuntime.invokeStream` → `buildAgent`（`ReActAgent` + `Toolkit`）→ 循环内 `tool_call` → `AuthorizingAgentTool`（授权闸门）→ 工具实现 → `RdmpClient`（唯一写出口）→ 需求平台 `:8084`
+`ChatPanel` → `ChatStreamController.stream` → `ChatTurnOrchestrator.prepare` / `streamReply` → `AgentRuntime`（`agent.runtime.mode` 决定实现）→ `AgentScopeDialogueRuntime.invokeStream` → `buildAgent`（`agent.harness.mode=harness` 装配 `HarnessAgent`，`legacy` 回退 `ReActAgent` + `Toolkit`）→ 循环内 `tool_call` → `AuthorizingAgentTool`（授权闸门）→ 工具实现 → `RdmpClient`（唯一写出口）→ 需求平台 `:8084`
 
 源码按 `[1]`–`[11]` 编号就近注释了每个跳转点，每块写明「来源 → 去向 → 正常信号 → 失败分界」，锚定方法/字段名、不写行号；全仓搜 `[1]`–`[11]` 即可定位（变更记录：`openspec/changes/archive/2026-12-27-annotate-chat-stream-call-chain`，含逐点对照清单）。
 
@@ -278,8 +302,8 @@ curl -s -X DELETE -H "X-User-Id: web-console" "http://localhost:8081/api/v1/conv
 | `[2]` | `ChatTurnOrchestrator#prepare` | 控制器 → `#streamReply`（流式）或 `#invokeSync`（同步） | 返回的 `idempotencyKey` 非空（需带 `X-Task-Id`，键为 `userId\|sessionId\|taskId`） | 只读会话、不执行工具，工具与模型问题全在下游 |
 | `[3]` | `#streamReply` | `#prepare` → `AgentRuntime#invokeStream` | 运行时阶段回调逐帧回传（`progress` 即 `thinking` 帧出口） | 不捕获异常，由调用方决定发 `result` 还是 `error` |
 | `[4]` | `ChatTurnOrchestrator.agentRuntime` 字段 | 由 `agent.runtime.mode` 决定：`embedded` 本进程 / `a2a` 转发 `:8082` | 两种模式都回 `AgentReply`，上层不区分 | `a2a` 模式下工具日志只在 `:8082`，本进程看不到工具调用 |
-| `[5]` | `AgentScopeDialogueRuntime#invokeStream` | `#streamReply` → `buildAgent` → ReAct 循环 | 会话按 `(userId, sessionId)` 复合键命中、续跑重放原输入、`maxIters` 夹在 `[1, 16]` | 输出截断 / 出网拦截 / 通道异常都在本方法内降级为可读回复，不向上抛 |
-| `[6]` | `#buildAgent` | `invokeStream` → `Toolkit` 注册 4 个 `DIALOGUE_TOOLS` | 每轮重建，写授权清单按轮独立 | 注册表外的工具，模型产出同名 `tool_call` 也路由不到 |
+| `[5]` | `AgentScopeDialogueRuntime#invokeStream` | `#streamReply` → `buildAgent` → ReAct 循环 | 会话按 `(userId, sessionId)` 复合键命中、续跑重放原输入、`maxIters` 夹在 `[1, 16]`；harness 模式由 `AgentState` 恢复历史 | 输出截断 / 出网拦截 / 通道异常 / 沙箱不可用都在本方法内降级为可读回复，不向上抛 |
+| `[6]` | `#buildAgent` | `invokeStream` → `Toolkit` 注册 4 个 `DIALOGUE_TOOLS`，harness 分支再装配 `HarnessAgent` 的工作区/计划/子 Agent/沙箱工具 | 每轮重建，写授权清单按轮独立，工作区按 `(userId, sessionId)` 隔离 | 注册表外的工具，模型产出同名 `tool_call` 也路由不到；`agent_generate` / `deliver_artifact` 不注册 |
 | `[7]` | `#invokeStream` 内 `streamEvents(...)` 上方 | 装配好的 agent → 循环内「想 → 调工具 → 看结果」 | `thinking.result()` 取到最终 `reply`，随后进实体解析与审批编排 | `maxIters` 到顶收敛 + 整体超时；截断/出网拦截降级，其它异常走兜底 `catch` |
 | `[8]` | 同上（紧随 `[7]`） | 模型 `tool_call` → `[9]` 授权闸门 | 工具结果回灌模型、进入下一轮 | 工具名不在注册表（路由不到）；参数不合法由工具自身校验给中文提示 |
 | `[9]` | `AuthorizingAgentTool#callAsync`（+ `checkPermission` 判定点一行） | `[8]` 的 `Toolkit` → `delegate.invoke`（→ `[10]` / `[11]`） | `recorder.recordOk` 记下工具+入参+结果摘要 | 只读放行；写工具不在 `allowedTools` 即拒绝并回中文说明、不抛异常；同「工具+入参」复用首次结果 |

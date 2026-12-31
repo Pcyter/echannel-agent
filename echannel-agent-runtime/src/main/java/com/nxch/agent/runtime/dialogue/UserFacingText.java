@@ -110,6 +110,9 @@ public final class UserFacingText {
         if (s.contains("ToolCallInvalid")) {
             return "信息待补充";
         }
+        if (s.contains("沙箱")) {
+            return "执行环境暂不可用";
+        }
         if (s.matches(".*10(0[1-9]|10).*")) {
             return "业务校验未通过";
         }
@@ -163,6 +166,10 @@ public final class UserFacingText {
         }
         if (s.contains("ToolCallInvalid")) {
             return "我没能完全理解这项操作需要的信息，请补充或确认后再试；" + notExecuted();
+        }
+        if (s.contains("沙箱")) {
+            return "工作区执行环境暂不可用，本次没有执行任何命令，也没有改动数据。"
+                    + "请稍后重试，或直接回复「继续」；不会改用宿主环境执行。";
         }
         if (s.contains("1005")) {
             return "这条数据刚刚被别人更新过，请刷新后再试。";

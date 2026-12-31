@@ -140,7 +140,7 @@ class DialogueReplayContractTest {
                 new RequirementQueryTool(client), new RequirementCreateTool(client),
                 new RequirementApproveTool(client), new RequirementRejectTool(client)));
         return new AgentScopeDialogueRuntime(gateway, registry,
-                new InMemorySessionStore(120), AgentProperties.defaults());
+                new InMemorySessionStore(120), AgentProperties.testDefaults());
     }
 
     private record Endpoints(MockMvc mvc, ChatController sync) {
@@ -148,10 +148,10 @@ class DialogueReplayContractTest {
 
     private static Endpoints endpoints(RdmpClient client, ModelGateway gateway) {
         ChatTurnOrchestrator orchestrator = new ChatTurnOrchestrator(
-                runtime(client, gateway), new InMemorySessionStore(120), AgentProperties.defaults(),
+                runtime(client, gateway), new InMemorySessionStore(120), AgentProperties.testDefaults(),
                 Mockito.mock(ConversationHistoryStore.class), new DefaultMasker());
         ChatStreamController stream = new ChatStreamController(
-                orchestrator, AgentProperties.defaults(), Runnable::run, SseEmitter::new);
+                orchestrator, AgentProperties.testDefaults(), Runnable::run, SseEmitter::new);
         return new Endpoints(MockMvcBuilders.standaloneSetup(stream, new ChatController(orchestrator)).build(),
                 new ChatController(orchestrator));
     }
