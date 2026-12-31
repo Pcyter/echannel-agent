@@ -713,10 +713,11 @@ onBeforeUnmount(() => {
 })
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-    event.preventDefault()
-    send()
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) {
+    return
   }
+  event.preventDefault()
+  send()
 }
 
 function confidenceText(meta?: ChatResponse): string {
@@ -891,7 +892,7 @@ onMounted(async () => {
           <textarea
             v-model="input"
             rows="2"
-            :placeholder="loading ? '生成中可在输入框输入后选择「插话」（并入当前回答）或「追加任务」（本轮结束后自动发起下一轮）；也可点击「停止」或「停止并重发」' : '用一句话说明你想办的事，例如「帮我查一下最近的需求」，Ctrl + Enter 发送'"
+            :placeholder="loading ? '生成中可在输入框输入后选择「插话」（并入当前回答）或「追加任务」（本轮结束后自动发起下一轮）；也可点击「停止」或「停止并重发」，Enter 追加任务，Shift+Enter 换行' : '用一句话说明你想办的事，例如「帮我查一下最近的需求」，Enter 发送，Shift+Enter 换行'"
             @keydown="onKeydown"
           ></textarea>
           <div class="chat__tools">
@@ -901,7 +902,7 @@ onMounted(async () => {
             </label>
           </div>
           <div class="chat__actions">
-            <span class="muted">Ctrl + Enter {{ loading ? '追加任务' : '发送' }}</span>
+            <span class="muted">Enter {{ loading ? '追加任务' : '发送' }}，Shift + Enter 换行</span>
             <div class="chat__buttons">
               <button v-if="loading" type="button" class="ghost" title="停止当前生成" @click="stopTurn">停止</button>
               <button v-if="loading" type="button" class="ghost" title="停止当前生成，并用输入框内容重新发送" :disabled="!input.trim()" @click="stopAndRestart">停止并重发</button>

@@ -104,6 +104,26 @@ public class HttpJsonRpcA2aClient implements A2aClient {
         return call(A2aProtocol.METHOD_GET_TASK, Map.of("id", taskId), context);
     }
 
+    @Override
+    public JsonRpcResponse interject(String sessionId, String taskId, String input, A2aCallContext context) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("protocolVersion", A2aProtocol.PROTOCOL_VERSION);
+        params.put("sessionId", sessionId);
+        params.put("taskId", taskId);
+        params.put("input", input);
+        return call(A2aProtocol.METHOD_INTERJECT, params, context);
+    }
+
+    @Override
+    public JsonRpcResponse cancel(String sessionId, String taskId, String reason, A2aCallContext context) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("protocolVersion", A2aProtocol.PROTOCOL_VERSION);
+        params.put("sessionId", sessionId);
+        params.put("taskId", taskId);
+        params.put("reason", reason);
+        return call(A2aProtocol.METHOD_CANCEL, params, context);
+    }
+
     private JsonRpcResponse call(String method, Map<String, Object> params, A2aCallContext context) {
         String rpcUrl = baseUrl + "/a2a";
         try {

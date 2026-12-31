@@ -69,6 +69,8 @@ class DialogueMemoryIntegrationTest {
                     {"tool":null,"answer":"刚才新增的是 REQ-20261223-0001，当前状态是 DRAFT。"}
                     """, 40, 10, "test");
         });
+        Mockito.when(gateway.streamChat(any(), any(), any()))
+                .thenAnswer(inv -> gateway.chat(inv.getArgument(0), inv.getArgument(1)));
 
         ToolRegistry registry = new ToolRegistry(List.of(
                 new RequirementQueryTool(client), new RequirementCreateTool(client), new RequirementApproveTool(client)));
@@ -141,6 +143,8 @@ class DialogueMemoryIntegrationTest {
                     {"tool":null,"answer":"刚才新增的是 REQ-20261231-0020，当前状态是 DRAFT。"}
                     """, 40, 10, "test");
         });
+        Mockito.when(gateway.streamChat(any(), any(), any()))
+                .thenAnswer(inv -> gateway.chat(inv.getArgument(0), inv.getArgument(1)));
 
         ToolRegistry registry = new ToolRegistry(List.of(
                 new RequirementQueryTool(client), new RequirementCreateTool(client), new RequirementApproveTool(client)));

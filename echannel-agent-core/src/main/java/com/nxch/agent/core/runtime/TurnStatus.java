@@ -10,5 +10,7 @@ public enum TurnStatus {
     IN_PROGRESS,
     NEEDS_CLARIFICATION,
     COMPLETED,
-    DEGRADED
+    DEGRADED,
+    /** 用户主动停止或断连取消：不进入正常结果与幂等缓存。 */
+    CANCELLED
 }

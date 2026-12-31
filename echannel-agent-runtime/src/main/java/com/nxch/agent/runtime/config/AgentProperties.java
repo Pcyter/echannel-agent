@@ -1,6 +1,7 @@
 package com.nxch.agent.runtime.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 /**
  * 应用配置。所有可调项集中在此，避免散落 @Value。
@@ -16,7 +17,7 @@ public record AgentProperties(String env, Guard guard, Model model, Session sess
         guard = guard == null ? new Guard(null, 0) : guard;
         model = model == null ? new Model(null, 0, null, null, null, null) : model;
         session = session == null ? new Session(null, 0) : session;
-        dialogue = dialogue == null ? new Dialogue(0, 0, true, true) : dialogue;
+        dialogue = dialogue == null ? new Dialogue(0, 0, true, true, null, 0) : dialogue;
         decomposition = decomposition == null ? new Decomposition(null, 0, 0, 0) : decomposition;
         harness = harness == null ? new Harness(null, null, null, null, 0, 0, 0,
                 null, null, 0, null, null, null, null, null, null) : harness;
@@ -108,12 +109,22 @@ public record AgentProperties(String env, Guard guard, Model model, Session sess
     }
 
     public record Dialogue(int historyRounds, int timeoutSeconds,
-                           Boolean entityResolutionEnabled, Boolean pendingTurnEnabled) {
+                           Boolean entityResolutionEnabled, Boolean pendingTurnEnabled,
+                           Boolean interjectionEnabled, int interjectionQueueCapacity) {
+        /** 兼容旧构造点：插话配置取默认值。 */
+        public Dialogue(int historyRounds, int timeoutSeconds,
+                        Boolean entityResolutionEnabled, Boolean pendingTurnEnabled) {
+            this(historyRounds, timeoutSeconds, entityResolutionEnabled, pendingTurnEnabled, null, 0);
+        }
+
+        @ConstructorBinding
         public Dialogue {
             historyRounds = historyRounds == 0 ? 10 : historyRounds;
             timeoutSeconds = timeoutSeconds == 0 ? 180 : timeoutSeconds;
             entityResolutionEnabled = entityResolutionEnabled == null ? Boolean.TRUE : entityResolutionEnabled;
             pendingTurnEnabled = pendingTurnEnabled == null ? Boolean.TRUE : pendingTurnEnabled;
+            interjectionEnabled = interjectionEnabled == null ? Boolean.TRUE : interjectionEnabled;
+            interjectionQueueCapacity = interjectionQueueCapacity <= 0 ? 8 : interjectionQueueCapacity;
         }
 
         public boolean isEntityResolutionEnabled() {
@@ -122,6 +133,10 @@ public record AgentProperties(String env, Guard guard, Model model, Session sess
 
         public boolean isPendingTurnEnabled() {
             return Boolean.TRUE.equals(pendingTurnEnabled);
+        }
+
+        public boolean isInterjectionEnabled() {
+            return Boolean.TRUE.equals(interjectionEnabled);
         }
 
         /** 收敛到 [30,600]，避免误配成 0 或无限等待。 */

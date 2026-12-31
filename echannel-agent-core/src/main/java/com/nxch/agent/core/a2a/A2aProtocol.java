@@ -18,6 +18,10 @@ public final class A2aProtocol {
     public static final String JSONRPC_VERSION = "2.0";
     public static final String METHOD_SEND_MESSAGE = "SendMessage";
     public static final String METHOD_GET_TASK = "GetTask";
+    /** 可选控制方法：向对端活动轮追加补充内容（对端未实现时返回 METHOD_NOT_FOUND）。 */
+    public static final String METHOD_INTERJECT = "interject";
+    /** 可选控制方法：请求对端停止活动轮。 */
+    public static final String METHOD_CANCEL = "cancel";
 
     /** 工作流委托问答服务执行需求分析的技能与参数键。 */
     public static final String SKILL_REQUIREMENT_ANALYSIS = "requirement_analysis";
@@ -47,6 +51,8 @@ public final class A2aProtocol {
     public static final String TASK_STATE_FAILED = "failed";
     /** A2A 1.0 任务状态：等待授权（写操作未获授权而被拒）。 */
     public static final String TASK_STATE_AUTH_REQUIRED = "auth-required";
+    /** A2A 任务状态扩展：调用方已停止。 */
+    public static final String TASK_STATE_CANCELLED = "canceled";
 
     /** AgentCard 中声明的传输绑定。 */
     public record AgentInterface(String protocolBinding, String protocolVersion, String url) {

@@ -64,6 +64,11 @@ agent:
       model: ${NEWLAND_MODEL:newland-coding}
       anthropic-version: 2023-06-01
       timeout-ms: ${NEWLAND_TIMEOUT_MS:3000000}
+  dialogue:
+    # 运行中插话：是否允许补充内容合并进当前活动轮（关闭后退化为停止并重发/下一条消息）
+    interjection-enabled: ${AGENT_DIALOGUE_INTERJECTION_ENABLED:true}
+    # 单个活动轮排队插话上限，超出返回可读拒绝
+    interjection-queue-capacity: ${AGENT_DIALOGUE_INTERJECTION_QUEUE_CAPACITY:8}
   session:
     store: memory
     ttl-minutes: 120

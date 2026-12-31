@@ -388,4 +388,139 @@ class A2aRuntimeEndpointTest {
         assertThat(response.getBody().error().code()).isEqualTo(A2aProtocol.ErrorCode.UNAUTHORIZED);
         assertThat(tasks.size()).isZero();
     }
+
+    @Test
+    @DisplayName("可选方法 interject 把补充并入活动委托任务，任务结束后返回无活动轮结果")
+    @SuppressWarnings("unchecked")
+    void interjectControlsActiveTask() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        AtomicReference<String> merged = new AtomicReference<>("");
+        A2aRuntimeEndpoint target = endpointWith(new AgentRuntime() {
+            @Override
+            public AgentReply invoke(AgentRequest request, ToolContext context) {
+                return new AgentReply("t-1", "同步调用", List.of(), Confidence.HIGH, List.of(),
+                        Usage.unavailable(), false, null, TurnStatus.COMPLETED, List.of(), null);
+            }
+
+            @Override
+            public AgentReply invokeStream(AgentRequest request, ToolContext context,
+                                           java.util.function.Consumer<com.nxch.agent.core.runtime.ThinkingEvent> progress,
+                                           com.nxch.agent.core.runtime.AnswerStream answer,
+                                           com.nxch.agent.core.runtime.TurnControl control,
+                                           java.util.function.Consumer<com.nxch.agent.core.runtime.InterjectionUpdate> sink) {
+                started.countDown();
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+                while (!control.isCancelled() && !control.hasPending() && System.nanoTime() < deadline) {
+                    try {
+                        Thread.sleep(10);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                if (control.isCancelled()) {
+                    return new AgentReply("t-1", "", List.of(), Confidence.LOW, List.of(),
+                            Usage.unavailable(), false, null, TurnStatus.CANCELLED, List.of(), null);
+                }
+                List<com.nxch.agent.core.runtime.InterjectionUpdate> drained = control.drainPending();
+                control.markApplied(drained, "MODEL_CALL_BOUNDARY");
+                merged.set(drained.stream()
+                        .map(com.nxch.agent.core.runtime.InterjectionUpdate::input)
+                        .collect(java.util.stream.Collectors.joining(",")));
+                return new AgentReply("t-1", "已并入补充", List.of(), Confidence.HIGH, List.of(),
+                        Usage.unavailable(), false, null, TurnStatus.COMPLETED, List.of(), null);
+            }
+        });
+        Map<String, Object> params = delegationParams("a2a-ctl-1");
+        params.put("sessionId", "a2a-ctl-1");
+        target.jsonRpc(request(A2aProtocol.METHOD_SEND_MESSAGE, params),
+                "user-1", "trace-1", "a2a-ctl-1", null);
+        assertThat(started.await(3, TimeUnit.SECONDS)).isTrue();
+
+        Map<String, Object> interjectParams = new LinkedHashMap<>();
+        interjectParams.put("taskId", "a2a-ctl-1");
+        interjectParams.put("sessionId", "a2a-ctl-1");
+        interjectParams.put("input", "只看评审中的需求");
+        JsonRpcResponse interjected = target.jsonRpc(
+                request(A2aProtocol.METHOD_INTERJECT, interjectParams),
+                "user-1", "trace-2", "a2a-ctl-1", null).getBody();
+        assertThat(interjected).isNotNull();
+        assertThat(interjected.error()).isNull();
+        Map<String, Object> data = (Map<String, Object>) interjected.result();
+        assertThat(data.get("accepted")).isEqualTo(true);
+        assertThat(data.get("status")).isEqualTo("QUEUED");
+
+        A2aTask task = awaitTerminal(target, "a2a-ctl-1", "user-1", "trace-1");
+        assertThat(task.status().state()).isEqualTo(A2aProtocol.TASK_STATE_COMPLETED);
+        assertThat(merged.get()).isEqualTo("只看评审中的需求");
+
+        Map<String, Object> cancelParams = new LinkedHashMap<>();
+        cancelParams.put("taskId", "a2a-ctl-1");
+        cancelParams.put("sessionId", "a2a-ctl-1");
+        JsonRpcResponse afterDone = target.jsonRpc(
+                request(A2aProtocol.METHOD_CANCEL, cancelParams),
+                "user-1", "trace-3", "a2a-ctl-1", null).getBody();
+        Map<String, Object> cancelData = (Map<String, Object>) afterDone.result();
+        assertThat(cancelData.get("cancelled")).isEqualTo(false);
+        assertThat(cancelData.get("reason")).isEqualTo("NO_ACTIVE_TURN");
+    }
+
+    @Test
+    @DisplayName("可选方法 cancel 停止活动任务：跨用户隔离，任务终态为 canceled 且输出已停止")
+    @SuppressWarnings("unchecked")
+    void cancelStopsActiveTaskWithUserIsolation() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        A2aRuntimeEndpoint target = endpointWith(new AgentRuntime() {
+            @Override
+            public AgentReply invoke(AgentRequest request, ToolContext context) {
+                return new AgentReply("t-1", "同步调用", List.of(), Confidence.HIGH, List.of(),
+                        Usage.unavailable(), false, null, TurnStatus.COMPLETED, List.of(), null);
+            }
+
+            @Override
+            public AgentReply invokeStream(AgentRequest request, ToolContext context,
+                                           java.util.function.Consumer<com.nxch.agent.core.runtime.ThinkingEvent> progress,
+                                           com.nxch.agent.core.runtime.AnswerStream answer,
+                                           com.nxch.agent.core.runtime.TurnControl control,
+                                           java.util.function.Consumer<com.nxch.agent.core.runtime.InterjectionUpdate> sink) {
+                started.countDown();
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+                while (!control.isCancelled() && System.nanoTime() < deadline) {
+                    try {
+                        Thread.sleep(10);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                return new AgentReply("t-1", "", List.of(), Confidence.LOW, List.of(),
+                        Usage.unavailable(), false, null,
+                        control.isCancelled() ? TurnStatus.CANCELLED : TurnStatus.COMPLETED, List.of(), null);
+            }
+        });
+        Map<String, Object> params = delegationParams("a2a-ctl-2");
+        params.put("sessionId", "a2a-ctl-2");
+        target.jsonRpc(request(A2aProtocol.METHOD_SEND_MESSAGE, params),
+                "user-1", "trace-1", "a2a-ctl-2", null);
+        assertThat(started.await(3, TimeUnit.SECONDS)).isTrue();
+
+        Map<String, Object> cancelParams = new LinkedHashMap<>();
+        cancelParams.put("taskId", "a2a-ctl-2");
+        cancelParams.put("sessionId", "a2a-ctl-2");
+        JsonRpcResponse crossUser = target.jsonRpc(
+                request(A2aProtocol.METHOD_CANCEL, cancelParams),
+                "user-2", "trace-2", "a2a-ctl-2", null).getBody();
+        Map<String, Object> crossData = (Map<String, Object>) crossUser.result();
+        assertThat(crossData.get("cancelled")).isEqualTo(false);
+        assertThat(crossData.get("reason")).isEqualTo("NO_ACTIVE_TURN");
+
+        JsonRpcResponse cancelled = target.jsonRpc(
+                request(A2aProtocol.METHOD_CANCEL, cancelParams),
+                "user-1", "trace-3", "a2a-ctl-2", null).getBody();
+        Map<String, Object> cancelData = (Map<String, Object>) cancelled.result();
+        assertThat(cancelData.get("cancelled")).isEqualTo(true);
+        assertThat(cancelData.get("reason")).isEqualTo("USER_STOPPED");
+
+        A2aTask task = awaitTerminal(target, "a2a-ctl-2", "user-1", "trace-1");
+        assertThat(task.status().state()).isEqualTo(A2aProtocol.TASK_STATE_CANCELLED);
+        assertThat(task.status().message().text()).isEqualTo("已停止");
+    }
 }

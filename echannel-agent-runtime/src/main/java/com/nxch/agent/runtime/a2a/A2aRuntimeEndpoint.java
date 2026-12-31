@@ -11,6 +11,11 @@ import com.nxch.agent.common.trace.TraceContext;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
 import com.nxch.agent.core.runtime.AgentRuntime;
+import com.nxch.agent.core.runtime.AnswerStream;
+import com.nxch.agent.core.runtime.InterjectionState;
+import com.nxch.agent.core.runtime.InterjectionUpdate;
+import com.nxch.agent.core.runtime.TurnControl;
+import com.nxch.agent.core.runtime.TurnStatus;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.runtime.dialogue.UserFacingText;
 import lombok.extern.slf4j.Slf4j;
@@ -25,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -50,6 +56,8 @@ public class A2aRuntimeEndpoint {
     private final A2aTaskStore tasks;
     private final String baseUrl;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    /** 运行时侧活动轮控制：键 userId|sessionId|taskId，供 interject / cancel 控制方法命中。 */
+    private final ConcurrentHashMap<String, TurnControl> activeControls = new ConcurrentHashMap<>();
 
     public A2aRuntimeEndpoint(AgentRuntime runtime,
                               A2aTaskStore tasks,
@@ -121,6 +129,8 @@ public class A2aRuntimeEndpoint {
                 case A2aProtocol.METHOD_SEND_MESSAGE -> ResponseEntity.ok(
                         sendMessage(id, params, userId, trace, allowedTools));
                 case A2aProtocol.METHOD_GET_TASK -> ResponseEntity.ok(getTask(id, params, trace));
+                case A2aProtocol.METHOD_INTERJECT -> ResponseEntity.ok(interjectTask(id, params, userId, trace));
+                case A2aProtocol.METHOD_CANCEL -> ResponseEntity.ok(cancelTask(id, params, userId, trace));
                 default -> ResponseEntity.ok(JsonRpcResponse.fail(id,
                         A2aProtocol.ErrorCode.METHOD_NOT_FOUND,
                         "不支持的 A2A 方法：" + request.method(), trace));
@@ -232,14 +242,26 @@ public class A2aRuntimeEndpoint {
         ToolContext toolContext = new ToolContext(userId, "nxch", List.of(), "local",
                 agentRequest.sessionId(), resolvedTaskId, traceId);
 
-        AgentReply reply = runtime.invoke(agentRequest, toolContext);
+        String controlKey = controlKey(userId, agentRequest.sessionId(), resolvedTaskId);
+        TurnControl control = new TurnControl(true, TurnControl.DEFAULT_INTERJECTION_CAPACITY);
+        activeControls.put(controlKey, control);
+        AgentReply reply;
+        try {
+            reply = runtime.invokeStream(agentRequest, toolContext, null, AnswerStream.NONE, control, null);
+        } finally {
+            activeControls.remove(controlKey, control);
+        }
         boolean denied = authorizationDenied(reply);
         String state = switch (reply.status()) {
             case NEEDS_CLARIFICATION -> A2aProtocol.TASK_STATE_INPUT_REQUIRED;
+            case CANCELLED -> A2aProtocol.TASK_STATE_CANCELLED;
             case DEGRADED -> denied ? A2aProtocol.TASK_STATE_AUTH_REQUIRED : A2aProtocol.TASK_STATE_FAILED;
             default -> A2aProtocol.TASK_STATE_COMPLETED;
         };
         String output = reply.text() == null ? "" : reply.text();
+        if (reply.status() == TurnStatus.CANCELLED && output.isBlank()) {
+            output = "已停止";
+        }
         if (reply.degraded() && (output.isBlank() || !A2aProtocol.TASK_STATE_COMPLETED.equals(state))) {
             output = "问答服务暂不可用，请稍后重试";
         }
@@ -302,6 +324,52 @@ public class A2aRuntimeEndpoint {
                 + "## 风险点\n最多 3 条\n"
                 + "## 建议\n最多 3 条\n\n"
                 + requirement;
+    }
+
+    /** 可选控制方法：向本机活动轮追加插话；找不到活动轮时返回可读拒绝结果。 */
+    private JsonRpcResponse interjectTask(String id, Map<String, Object> params, String userId, String traceId) {
+        String sessionId = firstText(params.get("sessionId"), "");
+        String taskId = firstText(params.get("taskId"), TraceContext.taskId().orElse(""));
+        String input = firstText(params.get("input"), "");
+        TurnControl control = activeControls.get(controlKey(userId, sessionId, taskId));
+        Map<String, Object> data = new LinkedHashMap<>();
+        if (control == null) {
+            data.put("accepted", false);
+            data.put("status", "NO_ACTIVE_TURN");
+            data.put("message", "当前没有可补充的进行中对话");
+            return JsonRpcResponse.ok(id, data);
+        }
+        InterjectionUpdate update = control.offer(input);
+        boolean accepted = update.state() != InterjectionState.REJECTED;
+        data.put("accepted", accepted);
+        data.put("seq", update.seq());
+        data.put("status", update.state().name());
+        if (!accepted && update.reason() != null) {
+            data.put("message", update.reason());
+        }
+        return JsonRpcResponse.ok(id, data);
+    }
+
+    /** 可选控制方法：停止本机活动轮。 */
+    private JsonRpcResponse cancelTask(String id, Map<String, Object> params, String userId, String traceId) {
+        String sessionId = firstText(params.get("sessionId"), "");
+        String taskId = firstText(params.get("taskId"), TraceContext.taskId().orElse(""));
+        String reason = firstText(params.get("reason"), "USER_STOPPED");
+        TurnControl control = activeControls.get(controlKey(userId, sessionId, taskId));
+        Map<String, Object> data = new LinkedHashMap<>();
+        if (control == null) {
+            data.put("cancelled", false);
+            data.put("reason", "NO_ACTIVE_TURN");
+            return JsonRpcResponse.ok(id, data);
+        }
+        data.put("cancelled", true);
+        data.put("reason", control.cancel() ? reason : "ALREADY_CANCELLING");
+        return JsonRpcResponse.ok(id, data);
+    }
+
+    private static String controlKey(String userId, String sessionId, String taskId) {
+        return (userId == null ? "anonymous" : userId) + "|" + (sessionId == null ? "" : sessionId)
+                + "|" + (taskId == null ? "" : taskId);
     }
 
     private JsonRpcResponse getTask(String id, Map<String, Object> params, String traceId) {

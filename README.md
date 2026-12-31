@@ -287,6 +287,8 @@ npm run dev
 | `agent.conversation.max-sessions` | `50` | 每用户最多保留的会话数，超出淘汰最久未活跃的 |
 | `agent.conversation.max-turns` | `50` | 每会话最多保留的轮次数 |
 | `agent.conversation.snippet-length` | `60` | 历史列表末条摘要的字符数 |
+| `agent.dialogue.interjection-enabled` | `true` | 是否允许运行中插话合并进活动轮（关闭后退化为停止并重发） |
+| `agent.dialogue.interjection-queue-capacity` | `8` | 单个活动轮排队插话上限，超出返回可读拒绝 |
 
 生产 profile：`--spring.profiles.active=prod`，切换到 DashScope + Redis。各模型通道的完整启动命令见上文[「启动 → 后端各模型通道」](#后端各模型通道)。
 
@@ -320,6 +322,8 @@ npm run dev
 | --- | --- | --- |
 | POST | `/api/v1/chat` | 同步对话 |
 | POST | `/api/v1/chat/stream` | 流式对话（SSE），实时推送「思考过程」与最终结果 |
+| POST | `/api/v1/chat/turns/interject` | 运行中插话（请求体 `{sessionId,taskId,input}`），合并进当前活动轮上下文 |
+| POST | `/api/v1/chat/turns/cancel` | 停止活动轮（请求体 `{sessionId,taskId,reason?}`），服务端推送 `cancelled` 终态但不回滚已执行写操作 |
 | GET | `/api/v1/admin/health/summary` | 运行摘要 |
 | GET | `/api/v1/admin/tools` | 工具清单与权限 |
 | GET | `/actuator/health` | 健康检查 |
@@ -334,11 +338,16 @@ npm run dev
 | --- | --- | --- |
 | `thinking` | `{"seq":1,"phase":"UNDERSTAND","summary":"正在理解你的需求","elapsedMs":0}` | 阶段进展；`phase` 为 `UNDERSTAND` / `PLAN` / `ACT` / `OBSERVE` / `ANSWER` |
 | `result` | 与 `POST /api/v1/chat` 的 `data` 同构（`ChatResponse`） | 最终回答、`status`、`steps` 等 |
+| `interjection-accepted` | `{"seq":1,"input":"只看评审中的需求","state":"QUEUED"}` | 运行中插话已被接收，等待下一安全检查点并入 |
+| `interjection-applied` | `{"seq":1,"state":"APPLIED","checkpoint":"MODEL_CALL_BOUNDARY"}` | 插话已在安全检查点合并进模型上下文 |
+| `cancelled` | `{"reason":"USER_STOPPED","traceId":"...","writeOccurred":false,"steps":[],"partialText":"..."}` | 用户停止或客户端断连后的唯一终态；保留已到达正文，不再推送 `result` |
 | `error` | `{"message":"...","traceId":"..."}` | 可读错误文案与追踪号 |
 
 响应头带 `Cache-Control: no-cache`、`X-Accel-Buffering: no`，每 15 秒发送心跳注释帧，超时为 `agent.dialogue.timeout-seconds + 30s`；网关 `/api/agent/**` 原样透传流。
 
 展示边界：仅推送用户可理解的阶段动作摘要（与 `AgentReply.steps()` 同源、最多 5 条），不返回原始思维链、系统提示词、内部工具标识或敏感入参原文。`POST /api/v1/chat` 同步契约不变。
+
+一轮流式对话只以 `result` / `error` / `cancelled` 之一收口。控制台在生成期间提供四个独立操作：「停止」终止当前轮并清空追加队列；「停止并重发」停止当前轮后以输入框内容新开一轮；「插话」调用 `POST /chat/turns/interject` 把内容并入当前运行上下文（气泡展示待并入/已并入/未并入）；「追加任务」把输入排队（显示「追加任务 · 本轮结束后自动发送」），本轮收到终态帧后自动以新 `X-Task-Id` 在同一会话按提交顺序发起下一轮。已完成的写操作不回滚、重开不重复写入；关闭面板/连接断开与显式停止走同一取消路径。
 
 向下兼容：仅在未收到任何 `thinking` 帧的连接失败时自动回退同步 `/chat`；已收到阶段帧后再中断则不自动重放可能已执行的写操作，展示可读错误与 `traceId`，用户手动重试沿用同一 `X-Task-Id`，命中服务端幂等不产生二次写入。
 

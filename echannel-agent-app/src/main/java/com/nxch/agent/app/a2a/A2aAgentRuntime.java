@@ -7,6 +7,9 @@ import com.nxch.agent.common.trace.TraceContext;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
 import com.nxch.agent.core.runtime.AgentRuntime;
+import com.nxch.agent.core.runtime.AnswerStream;
+import com.nxch.agent.core.runtime.InterjectionUpdate;
+import com.nxch.agent.core.runtime.TurnControl;
 import com.nxch.agent.core.runtime.Confidence;
 import com.nxch.agent.core.runtime.TurnStatus;
 import com.nxch.agent.core.runtime.Usage;
@@ -21,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * app 侧的 A2A 运行时适配：把统一 {@link AgentRuntime} 端口桥接到独立问答服务。
@@ -75,6 +79,59 @@ public class A2aAgentRuntime implements AgentRuntime {
             log.warn("A2A 问答对端不可达 traceId={}", callContext.traceId(), e);
             return AgentReply.degraded(taskId, "问答服务暂不可用，请稍后重试", "A2A 对端不可达");
         }
+    }
+
+    @Override
+    public AgentReply invokeStream(AgentRequest request, ToolContext context,
+                                   Consumer<com.nxch.agent.core.runtime.ThinkingEvent> progress,
+                                   AnswerStream answer, TurnControl control,
+                                   Consumer<InterjectionUpdate> interjectionSink) {
+        if (control == null) {
+            return invokeStream(request, context, progress, answer);
+        }
+        if (interjectionSink != null) {
+            control.setListener(interjectionSink);
+        }
+        String taskId = context.taskId() == null || context.taskId().isBlank()
+                ? "a2a-" + UUID.randomUUID()
+                : context.taskId();
+        A2aClient.A2aCallContext callContext = new A2aClient.A2aCallContext(
+                context.userId(), TraceContext.traceId().orElse(context.traceId()), taskId,
+                request.sessionId(), String.join(",", request.allowedTools()));
+        control.bindCancelAction(() -> {
+            try {
+                JsonRpcResponse response = client.cancel(request.sessionId(), taskId, "USER_STOPPED", callContext);
+                if (response != null && response.error() != null) {
+                    log.info("A2A 停止控制返回错误，已由本端终态收口 code={}", response.error().code());
+                }
+            } catch (RuntimeException e) {
+                log.warn("A2A 停止控制转发失败，已由本端终态收口 traceId={}", callContext.traceId());
+            }
+        });
+        control.bindInterruptAction(text -> {
+            JsonRpcResponse response = client.interject(request.sessionId(), taskId, text, callContext);
+            if (response == null || response.error() != null) {
+                String reason = response == null || response.error() == null
+                        ? "当前运行模式暂不支持补充"
+                        : "当前运行模式暂不支持补充：" + response.error().message();
+                throw new IllegalStateException(reason);
+            }
+        });
+        AgentReply reply = invoke(request, context);
+        if (control.isCancelled()) {
+            return new AgentReply(taskId, reply.text() == null ? "" : reply.text(), List.of(),
+                    Confidence.LOW, List.of(), reply.usage(), false, null, TurnStatus.CANCELLED,
+                    reply.steps(), null);
+        }
+        return reply;
+    }
+
+    @Override
+    public AgentReply invokeStream(AgentRequest request, ToolContext context,
+                                   Consumer<com.nxch.agent.core.runtime.ThinkingEvent> progress,
+                                   TurnControl control,
+                                   Consumer<InterjectionUpdate> interjectionSink) {
+        return invokeStream(request, context, progress, AnswerStream.NONE, control, interjectionSink);
     }
 
     private static String stateOf(Object result) {
