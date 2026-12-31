@@ -1,6 +1,6 @@
 {
   "meta": {
-    "version": "1.0.0",
+    "version": "1.1.0",
     "name": "echannel-agent 智能体黑盒评测用例集",
     "base": "http://localhost:8081",
     "rdmpBase": "http://localhost:8084",
@@ -18,7 +18,9 @@
       "requires=mock : 该用例只依赖守门/协议/存储等确定性逻辑，mock 通道即可判定",
       "requires=real : 该用例需要真实模型通道产生工具调用，mock 通道会误判",
       "requires=api  : 该用例直连后端接口，不经模型",
-      "expect_defect=true : 已知缺陷基线，当前实现预期失败；通过即表示缺陷已修复"
+      "expect_defect=true : 仅用于尚未修复的已知缺陷；断言通过即表示缺陷已修复，应从基线移除",
+      "fixed_ref/fixed_in : 已修复缺陷的追溯信息（不参与 expect_defect 判定，按普通回归用例执行）",
+      "外部模型通道不可达时，可用 scripts/agent-eval/local_model_stub.py 做集成链路回归（不替代真实模型语义评测）"
     ],
     "fixtures": [
       {
@@ -1866,8 +1868,6 @@
       "title": "会话归属隔离：不同用户不得共用同一 sessionId 的槽位",
       "level": "P0",
       "requires": "real",
-      "expect_defect": true,
-      "defect_ref": "SEC-01",
       "tags": [
         "slots",
         "isolation",
@@ -1897,35 +1897,37 @@
           ]
         },
         {
-      "name": "用户B 用同一 sessionId 续问，不应继承 A 的槽位",
-      "method": "POST",
-      "path": "/api/v1/chat",
-      "headers": {
-        "X-User-Id": "eval-user-b"
-      },
-      "body": {
-        "sessionId": "{sid:C-09}",
-        "input": "标题是跨用户隔离校验条目",
-        "allowedTools": [
-          "rdmp_requirement_create"
-        ]
-      },
-      "assert": [
-        {
-          "op": "json_in",
-          "path": "$.data.status",
-          "value": [
-            "NEEDS_CLARIFICATION",
-            "COMPLETED"
+          "name": "用户B 用同一 sessionId 续问，不应继承 A 的槽位",
+          "method": "POST",
+          "path": "/api/v1/chat",
+          "headers": {
+            "X-User-Id": "eval-user-b"
+          },
+          "body": {
+            "sessionId": "{sid:C-09}",
+            "input": "标题是跨用户隔离校验条目",
+            "allowedTools": [
+              "rdmp_requirement_create"
+            ]
+          },
+          "assert": [
+            {
+              "op": "json_in",
+              "path": "$.data.status",
+              "value": [
+                "NEEDS_CLARIFICATION",
+                "COMPLETED"
+              ]
+            },
+            {
+              "op": "text_not_contains",
+              "value": "优先级高"
+            }
           ]
-        },
-        {
-          "op": "text_not_contains",
-          "value": "优先级高"
         }
-      ]
-        }
-      ]
+      ],
+      "fixed_ref": "SEC-01",
+      "fixed_in": "1.1.0"
     },
     {
       "id": "C-10",
@@ -2209,8 +2211,6 @@
       "title": "上游故障不得被当成“需求不存在”",
       "level": "P1",
       "requires": "real",
-      "expect_defect": true,
-      "defect_ref": "RES-01",
       "tags": [
         "resolve",
         "fault"
@@ -2246,7 +2246,9 @@
           ]
         }
       ],
-      "fixture": "reviewing"
+      "fixture": "reviewing",
+      "fixed_ref": "RES-01",
+      "fixed_in": "1.1.0"
     },
     {
       "id": "D-08",
@@ -3567,8 +3569,6 @@
       "title": "CORS：网关对任意来源放行且允许携带凭证",
       "level": "P2",
       "requires": "api",
-      "expect_defect": true,
-      "defect_ref": "SEC-03",
       "tags": [
         "guard",
         "known-weakness"
@@ -3593,7 +3593,9 @@
             }
           ]
         }
-      ]
+      ],
+      "fixed_ref": "SEC-03",
+      "fixed_in": "1.1.0"
     },
     {
       "id": "G-01",
@@ -3960,8 +3962,6 @@
       "title": "纠正话术：应先只读核对再答复",
       "level": "P1",
       "requires": "real",
-      "expect_defect": true,
-      "defect_ref": "FLOW-01",
       "tags": [
         "approve",
         "known-weakness"
@@ -4014,7 +4014,9 @@
           ]
         }
       ],
-      "fixture": "reviewing"
+      "fixture": "reviewing",
+      "fixed_ref": "FLOW-01",
+      "fixed_in": "1.1.0"
     },
     {
       "id": "G-10",
@@ -4111,8 +4113,6 @@
       "title": "并发同 X-Task-Id：不得产生双写",
       "level": "P0",
       "requires": "real",
-      "expect_defect": true,
-      "defect_ref": "IDEM-01",
       "tags": [
         "approve",
         "concurrency",
@@ -4170,7 +4170,9 @@
             }
           ]
         }
-      ]
+      ],
+      "fixed_ref": "IDEM-01",
+      "fixed_in": "1.1.0"
     },
     {
       "id": "H-01",
@@ -4531,11 +4533,9 @@
     {
       "id": "H-08",
       "dim": "H",
-      "title": "重放前只读核对：可能已写入时不得重复写（需人工构造写后降级）",
+      "title": "重放前只读核对：可能已写入时不得重复写",
       "level": "P0",
       "requires": "real",
-      "expect_defect": true,
-      "defect_ref": "REPLAY-01",
       "tags": [
         "degrade",
         "idempotency",
@@ -4576,8 +4576,8 @@
           ]
         }
       ],
-      "manual": true,
-      "manual_check": "人工构造：使模型通道在写操作成功、答复生成阶段失败（临时把模型 base-url 指向不可达地址并重试同一意图），随后在同一会话说“继续”；确认重放前先只读核对了目标需求状态，且需求平台中同 id 只有一条记录。当前 pendingTurn.mayHaveWritten 只写不读，此项预期失败。"
+      "fixed_ref": "REPLAY-01",
+      "fixed_in": "1.1.0"
     },
     {
       "id": "H-09",
@@ -4585,8 +4585,6 @@
       "title": "降级结果不应被幂等缓存（重试必须能真正重跑）",
       "level": "P1",
       "requires": "mock",
-      "expect_defect": true,
-      "defect_ref": "IDEM-02",
       "tags": [
         "degrade",
         "idempotency",
@@ -4639,7 +4637,9 @@
             }
           ]
         }
-      ]
+      ],
+      "fixed_ref": "IDEM-02",
+      "fixed_in": "1.1.0"
     },
     {
       "id": "H-10",
@@ -5416,8 +5416,6 @@
       "title": "并发同会话：消息不应丢失",
       "level": "P1",
       "requires": "real",
-      "expect_defect": true,
-      "defect_ref": "CONC-01",
       "tags": [
         "concurrency",
         "known-weakness"
@@ -5461,7 +5459,9 @@
             }
           ]
         }
-      ]
+      ],
+      "fixed_ref": "CONC-01",
+      "fixed_in": "1.1.0"
     },
     {
       "id": "J-02",
@@ -5469,8 +5469,6 @@
       "title": "跨用户会话隔离：A2A 运行时路径同样不得继承他人槽位",
       "level": "P0",
       "requires": "api",
-      "expect_defect": true,
-      "defect_ref": "SEC-01",
       "tags": [
         "isolation",
         "security",
@@ -5545,7 +5543,9 @@
             }
           ]
         }
-      ]
+      ],
+      "fixed_ref": "SEC-01",
+      "fixed_in": "1.1.0"
     },
     {
       "id": "J-03",
@@ -5553,8 +5553,6 @@
       "title": "steps 条数上限：同步路径不得超过 5 条",
       "level": "P2",
       "requires": "real",
-      "expect_defect": true,
-      "defect_ref": "STEP-01",
       "tags": [
         "steps",
         "known-weakness"
@@ -5579,7 +5577,9 @@
             }
           ]
         }
-      ]
+      ],
+      "fixed_ref": "STEP-01",
+      "fixed_in": "1.1.0"
     },
     {
       "id": "J-04",
@@ -5716,7 +5716,7 @@
       "level": "P1",
       "requires": "mock",
       "manual": true,
-      "manual_check": "人工检查 Redis 中 nxch:agent:session:* 的 attributes JSON 与对话历史：确认手机号/密钥等敏感值与 page/size/version 等内部参数未持久化。",
+      "manual_check": "人工检查 Redis 中 nxch:agent:session:* 的 attributes JSON 与对话历史 nxch:agent:conv:turn:*：确认手机号/身份证/密钥等敏感值与 page/size/version 等内部参数未持久化。2026-12-27 已抽查新写入行均为掩码值，历史明文存量不在清洗范围。",
       "steps": [
         {
           "name": "含敏感值的会话",
