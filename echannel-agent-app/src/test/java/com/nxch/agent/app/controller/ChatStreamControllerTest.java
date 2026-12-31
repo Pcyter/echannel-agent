@@ -24,6 +24,8 @@ import com.nxch.agent.core.runtime.AgentRuntime;
 import com.nxch.agent.core.session.InMemorySessionStore;
 import com.nxch.agent.core.tool.ToolRegistry;
 import com.nxch.agent.core.model.ModelGateway;
+import com.nxch.agent.core.model.ModelMessage;
+import com.nxch.agent.core.model.ModelOptions;
 import com.nxch.agent.core.model.ModelResponse;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
@@ -153,6 +155,45 @@ class ChatStreamControllerTest {
     }
 
     @Test
+    void plainAnswerStreamsTextDeltasBeforeAuthoritativeResult() throws Exception {
+        String answer = "我可以帮你查需求、建需求。";
+        ModelGateway gateway = new ModelGateway() {
+            @Override
+            public ModelResponse chat(java.util.List<ModelMessage> messages, ModelOptions options) {
+                throw new AssertionError("流式链路应走 streamChat");
+            }
+
+            @Override
+            public ModelResponse streamChat(java.util.List<ModelMessage> messages, ModelOptions options,
+                                            java.util.function.Consumer<String> onDelta) {
+                String json = "{\"tool\":null,\"answer\":\"" + answer + "\"}";
+                for (int i = 0; i < json.length(); i += 8) {
+                    onDelta.accept(json.substring(i, Math.min(json.length(), i + 8)));
+                }
+                return ModelResponse.ok(json, 10, 8, "mock");
+            }
+        };
+        MockMvc mvc = mvc(runtime(gateway), new ChatTurnOrchestrator[1]);
+
+        TraceContext.set("trace-1", "task-delta", "u1");
+        try {
+            List<Frame> frames = frames(stream(mvc, "你能做什么？", List.of(), "task-delta"));
+            assertThat(frames.get(frames.size() - 1).event()).isEqualTo("result");
+            List<Frame> deltas = frames.stream().filter(f -> "text-delta".equals(f.event())).toList();
+            assertThat(deltas).isNotEmpty();
+            assertThat(String.join("", deltas.stream().map(f -> f.data().get("delta").asText()).toList()))
+                    .isEqualTo(answer);
+            int resultIndex = frames.size() - 1;
+            int lastDeltaIndex = frames.indexOf(deltas.get(deltas.size() - 1));
+            assertThat(lastDeltaIndex).isLessThan(resultIndex);
+            assertThat(frames).filteredOn(f -> "text-delta".equals(f.event()))
+                    .allMatch(f -> !f.data().has("reset") || !f.data().get("reset").asBoolean());
+        } finally {
+            TraceContext.clear();
+        }
+    }
+
+    @Test
     void toolExecutionEmitsEarlierThinkingFrames() throws Exception {
         ModelGateway gateway = (messages, options) ->
                 ModelResponse.ok("{\"tool\":\"rdmp_requirement_query\",\"arguments\":{\"size\":20}}", 10, 8, "mock");
@@ -233,6 +274,8 @@ class ChatStreamControllerTest {
         ModelGateway gateway = Mockito.mock(ModelGateway.class);
         Mockito.when(gateway.chat(any(), any()))
                 .thenReturn(ModelResponse.ok("{\"tool\":null,\"answer\":\"已记下。\"}", 10, 8, "mock"));
+        Mockito.when(gateway.streamChat(any(), any(), any()))
+                .thenAnswer(inv -> gateway.chat(inv.getArgument(0), inv.getArgument(1)));
         MockMvc mvc = mvc(runtime(gateway), new ChatTurnOrchestrator[1]);
 
         TraceContext.set("trace-1", "task-replay", "u1");
@@ -253,6 +296,8 @@ class ChatStreamControllerTest {
         ModelGateway gateway = Mockito.mock(ModelGateway.class);
         Mockito.when(gateway.chat(any(), any()))
                 .thenReturn(ModelResponse.ok("{\"tool\":null,\"answer\":\"已记下。\"}", 10, 8, "mock"));
+        Mockito.when(gateway.streamChat(any(), any(), any()))
+                .thenAnswer(inv -> gateway.chat(inv.getArgument(0), inv.getArgument(1)));
         MockMvc mvc = mvc(runtime(gateway), new ChatTurnOrchestrator[1]);
 
         // 例外说明（add-gateway-observability）：断言日志内容需 logback 具体 Logger 挂 ListAppender

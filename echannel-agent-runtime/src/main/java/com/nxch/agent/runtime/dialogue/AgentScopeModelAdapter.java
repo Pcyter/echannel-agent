@@ -76,7 +76,24 @@ public class AgentScopeModelAdapter extends ChatModelBase {
     @Override
     protected Flux<ChatResponse> doStream(List<Msg> messages, List<ToolSchema> tools,
                                           GenerateOptions options) {
-        ModelResponse response;
+        List<ModelMessage> modelMessages = toModelMessages(messages, tools);
+        ModelOptions modelOptions = new ModelOptions(maxTokens, ModelOptions.defaults().temperature());
+        return Flux.create(sink -> {
+            Thread worker = Thread.ofVirtual().name("agent-model-stream").start(() -> {
+                streamModel(modelMessages, modelOptions, sink);
+            });
+            sink.onCancel(worker::interrupt);
+        });
+    }
+
+    /**
+     * 真流式执行一次模型调用：后台线程读 {@code gateway.streamChat}，用增量协议解析器提取
+     * {@code answer} 正文并逐片发出仅含新增文本的 {@link ChatResponse}；流结束发终帧
+     * （已流式输出时终帧不重复携带文本，仅保留 finishReason/usage/metadata）。
+     * 工具调用或无法增量解析的输出直接由终帧携带完整内容。
+     */
+    private void streamModel(List<ModelMessage> modelMessages, ModelOptions modelOptions,
+                             reactor.core.publisher.FluxSink<ChatResponse> sink) {
         String previousTrace = com.nxch.agent.common.trace.TraceContext.traceId().orElse(null);
         String previousTask = com.nxch.agent.common.trace.TraceContext.taskId().orElse(null);
         String previousUser = com.nxch.agent.common.trace.TraceContext.userId().orElse(null);
@@ -84,17 +101,37 @@ public class AgentScopeModelAdapter extends ChatModelBase {
             if (traceId != null || taskId != null || userId != null) {
                 com.nxch.agent.common.trace.TraceContext.set(traceId, taskId, userId);
             }
-            response = gateway.chat(toModelMessages(messages, tools),
-                    new ModelOptions(maxTokens, ModelOptions.defaults().temperature()));
+            ProtocolStreamExtractor extractor = new ProtocolStreamExtractor(delta -> {
+                if (!sink.isCancelled()) {
+                    sink.next(new ChatResponse(UUID.randomUUID().toString(),
+                            List.of(TextBlock.builder().text(delta).build()),
+                            new ChatUsage(0, 0, 0.0), Map.of(), null));
+                }
+            });
+            ModelResponse response = gateway.streamChat(modelMessages, modelOptions, extractor::feed);
+            extractor.finish();
+            if (response != null) {
+                promptTokens += response.promptTokens();
+                completionTokens += response.completionTokens();
+                lastModel = response.model();
+            }
+            sink.next(finalResponse(response, extractor.emitted()));
+            sink.complete();
+        } catch (Throwable e) {
+            sink.error(e);
         } finally {
             com.nxch.agent.common.trace.TraceContext.set(previousTrace, previousTask, previousUser);
         }
-        if (response != null) {
-            promptTokens += response.promptTokens();
-            completionTokens += response.completionTokens();
-            lastModel = response.model();
+    }
+
+    /** 终帧：已逐片下发正文时不重复携带文本；否则给出完整解析结果（回答全文或工具调用块）。 */
+    private ChatResponse finalResponse(ModelResponse response, boolean streamed) {
+        ChatResponse parsed = toChatResponse(response);
+        if (!streamed) {
+            return parsed;
         }
-        return Flux.just(toChatResponse(response));
+        return new ChatResponse(UUID.randomUUID().toString(), List.of(),
+                parsed.getUsage(), parsed.getMetadata(), parsed.getFinishReason());
     }
 
     /** 本次调用累计消耗（多轮工具循环会累加），供运行时写 usage。 */

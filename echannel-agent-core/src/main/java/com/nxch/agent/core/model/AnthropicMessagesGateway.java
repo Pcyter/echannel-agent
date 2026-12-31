@@ -1,5 +1,6 @@
 package com.nxch.agent.core.model;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nxch.agent.common.trace.TraceContext;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -9,9 +10,13 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 /**
@@ -28,6 +33,8 @@ abstract class AnthropicMessagesGateway implements RawModelGateway {
     private static final ParameterizedTypeReference<Map<String, Object>> MAP_TYPE =
             new ParameterizedTypeReference<>() {
             };
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** 达到输出上限的停止原因。 */
     private static final String STOP_MAX_TOKENS = "max_tokens";
@@ -117,7 +124,8 @@ abstract class AnthropicMessagesGateway implements RawModelGateway {
         }
     }
 
-    protected Attempt call(List<ModelMessage> messages, int maxTokens, double temperature) {
+    /** 拼装 Messages 请求体：system 上提，只保留 user/assistant 对话。 */
+    protected Map<String, Object> requestBody(List<ModelMessage> messages, int maxTokens, double temperature) {
         String system = messages.stream()
                 .filter(m -> "system".equals(m.role()))
                 .map(ModelMessage::content)
@@ -135,6 +143,11 @@ abstract class AnthropicMessagesGateway implements RawModelGateway {
             body.put("system", system);
         }
         body.put("messages", conversation);
+        return body;
+    }
+
+    protected Attempt call(List<ModelMessage> messages, int maxTokens, double temperature) {
+        Map<String, Object> body = requestBody(messages, maxTokens, temperature);
 
         try {
             Map<String, Object> response = client.post()
@@ -159,6 +172,125 @@ abstract class AnthropicMessagesGateway implements RawModelGateway {
         } catch (RuntimeException e) {
             throw new ModelInvocationException(provider(), provider() + " 调用失败: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * 真流式调用：以 {@code stream:true} 读取 Anthropic SSE 文本增量并逐段回调 {@code onDelta}，
+     * 返回完整响应。逐段流出后不再做截断重试；严格通道截断/空内容仍在流结束后抛出
+     * {@link ModelOutputIncompleteException} 走既有降级。
+     */
+    @Override
+    public ModelResponse streamChat(List<ModelMessage> messages, ModelOptions options,
+                                    Consumer<String> onDelta) {
+        String missing = missingCredentialMessage();
+        if (!missing.isEmpty()) {
+            throw new ModelInvocationException(provider(), missing, null);
+        }
+        int maxTokens = maxTokensFor(options);
+        Map<String, Object> body = requestBody(messages, maxTokens, options.temperature());
+        body.put("stream", true);
+
+        StringBuilder content = new StringBuilder();
+        int[] usage = new int[2];
+        String[] stopReason = {""};
+        try {
+            client.post()
+                    .uri(uri())
+                    .headers(h -> {
+                        applyAuth(h);
+                        h.set("anthropic-version", anthropicVersion);
+                    })
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.TEXT_EVENT_STREAM)
+                    .body(body)
+                    .exchange((request, response) -> {
+                        try (BufferedReader reader = new BufferedReader(
+                                new InputStreamReader(response.getBody(), StandardCharsets.UTF_8))) {
+                            String line;
+                            while ((line = reader.readLine()) != null) {
+                                if (!line.startsWith("data:")) {
+                                    continue;
+                                }
+                                String payload = line.substring(5).trim();
+                                if (payload.isEmpty() || "[DONE]".equals(payload)) {
+                                    continue;
+                                }
+                                consumeStreamEvent(payload, content, usage, stopReason, onDelta);
+                            }
+                        }
+                        return null;
+                    });
+        } catch (ModelInvocationException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new ModelInvocationException(provider(), provider() + " 流式调用失败: " + e.getMessage(), e);
+        }
+
+        String text = content.toString();
+        int inputTokens = usage[0];
+        int outputTokens = usage[1];
+        if (strictOutput()) {
+            List<String> blockTypes = text.isBlank() ? List.of() : List.of("text");
+            if (STOP_MAX_TOKENS.equals(stopReason[0])) {
+                warnIncomplete("流式输出截断", 1, new Attempt(text, stopReason[0], blockTypes, inputTokens, outputTokens));
+                throw new ModelOutputIncompleteException(provider(), ModelOutputIncompleteException.Reason.TRUNCATED,
+                        stopReason[0], blockTypes, inputTokens, outputTokens);
+            }
+            if (text.isBlank()) {
+                warnIncomplete("流式输出为空", 1, new Attempt(text, stopReason[0], blockTypes, inputTokens, outputTokens));
+                throw new ModelOutputIncompleteException(provider(), ModelOutputIncompleteException.Reason.EMPTY,
+                        stopReason[0], blockTypes, inputTokens, outputTokens);
+            }
+        }
+        return ModelResponse.ok(text, inputTokens, outputTokens, model);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void consumeStreamEvent(String payload, StringBuilder content, int[] usage,
+                                    String[] stopReason, Consumer<String> onDelta) {
+        Map<String, Object> event;
+        try {
+            event = MAPPER.readValue(payload, Map.class);
+        } catch (Exception ignored) {
+            // 非 JSON 事件帧忽略，不影响已流出的文本
+            return;
+        }
+        Object type = event.get("type");
+        if ("message_start".equals(type) && event.get("message") instanceof Map<?, ?> message
+                && message.get("usage") instanceof Map<?, ?> startUsage) {
+            usage[0] = intOf(startUsage.get("input_tokens"));
+        } else if ("content_block_delta".equals(type) && event.get("delta") instanceof Map<?, ?> delta
+                && "text_delta".equals(delta.get("type"))) {
+            appendText(delta.get("text"), content, onDelta);
+        } else if ("content_block_start".equals(type) && event.get("content_block") instanceof Map<?, ?> block
+                && "text".equals(block.get("type"))) {
+            appendText(block.get("text"), content, onDelta);
+        } else if ("message_delta".equals(type)) {
+            if (event.get("delta") instanceof Map<?, ?> delta && delta.get("stop_reason") != null) {
+                stopReason[0] = String.valueOf(delta.get("stop_reason"));
+            }
+            if (event.get("usage") instanceof Map<?, ?> deltaUsage) {
+                usage[1] = intOf(deltaUsage.get("output_tokens"));
+            }
+        }
+    }
+
+    private static void appendText(Object text, StringBuilder content, Consumer<String> onDelta) {
+        if (text == null) {
+            return;
+        }
+        String piece = text.toString();
+        if (piece.isEmpty()) {
+            return;
+        }
+        content.append(piece);
+        if (onDelta != null) {
+            onDelta.accept(piece);
+        }
+    }
+
+    private static int intOf(Object value) {
+        return value instanceof Number number ? number.intValue() : 0;
     }
 
     private ModelOutputIncompleteException incomplete(String stage, int attempt, Attempt result,

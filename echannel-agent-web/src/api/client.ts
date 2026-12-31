@@ -63,10 +63,34 @@ export const api = {
       taskId,
       timeoutMs: 210_000,
       onEvent: (event, data) => {
-        if (event === 'thinking' || event === 'result' || event === 'error') {
+        if (event === 'thinking' || event === 'text-delta' || event === 'interjection-accepted'
+          || event === 'interjection-applied' || event === 'cancelled'
+          || event === 'result' || event === 'error') {
           onEvent({ event, data } as ChatStreamEvent)
         }
       }
+    })
+  },
+
+  /** 运行中插话：合并进当前活动轮上下文，不新建轮次。 */
+  interject(sessionId: string, taskId: string, input: string,
+            traceId?: string): Promise<{ accepted: boolean; seq: number; status: string; message?: string }> {
+    return request('/chat/turns/interject', {
+      method: 'POST',
+      body: { sessionId, taskId, input },
+      traceId,
+      timeoutMs: 30_000
+    })
+  },
+
+  /** 显式停止活动轮：服务端推送 cancelled 终态帧，已执行写操作不回滚。 */
+  cancelTurn(sessionId: string, taskId: string, reason = 'USER_STOPPED',
+             traceId?: string): Promise<{ cancelled: boolean; reason: string }> {
+    return request('/chat/turns/cancel', {
+      method: 'POST',
+      body: { sessionId, taskId, reason },
+      traceId,
+      timeoutMs: 30_000
     })
   },
 

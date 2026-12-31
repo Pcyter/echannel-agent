@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import ConversationSidebar from './ConversationSidebar.vue'
@@ -44,6 +44,17 @@ interface Item {
   retry?: RetryContext
   /** AG-UI 写操作确认中断，决策后同 threadId 带 resume[] 恢复 */
   interrupt?: AguiInterrupt | null
+  /** 用户插话气泡：运行中补充内容，不新建助手轮次 */
+  kind?: 'interjection' | 'queued'
+  interjectionSeq?: number
+  mergeState?: 'PENDING' | 'APPLIED' | 'UNMERGED'
+  interjectionNote?: string
+  /** 追加排队状态：本轮结束后自动作为下一轮发送 */
+  queueState?: 'WAITING' | 'SENT'
+  /** 本轮被主动停止：保留已到达正文与思考过程 */
+  cancelled?: boolean
+  cancelReason?: string
+  cancelWriteOccurred?: boolean
 }
 
 /** AG-UI 事件流开关：默认关闭保持既有 SSE 契约；开启后走独立运行时 :8082 */
@@ -62,6 +73,12 @@ const historyOpen = ref(false)
 /** 当前加载阶段的最新摘要，替换静态「正在理解并处理…」 */
 const loadingSummary = ref('')
 const activeStream = ref<StreamHandle | null>(null)
+/** 当前活动轮的任务标识与完成 Promise：用于插话/停止与停止并重发。 */
+const activeTaskId = ref<string | null>(null)
+let activeTurnPromise: Promise<void> | null = null
+/** 生成期间提交的「追加任务」消息：本轮收口后自动依次作为新对话轮发送。 */
+const queuedFollowUps: Array<{ text: string; item: Item }> = []
+const queuedItems = computed(() => items.value.filter(item => item.kind === 'queued'))
 const writeTools = [
   { value: 'rdmp_requirement_create', label: '新增需求' },
   { value: 'rdmp_requirement_approve', label: '审批需求' },
@@ -69,6 +86,14 @@ const writeTools = [
 ]
 const examples = ['你能做什么？', '帮我查一下最近的需求', '帮我建一条需求']
 const listRef = ref<HTMLElement | null>(null)
+
+/** 距底部阈值：小于该距离视为“贴底”，正文增量才自动跟随滚动。 */
+const STICKY_BOTTOM_PX = 40
+/** 流式正文增量缓冲：按帧合并后统一更新文本并重解析 Markdown，避免每个片段全量渲染。 */
+const pendingDeltas = new Map<number, string>()
+const pendingReset = new Set<number>()
+let flushFrame: number | null = null
+let flushTimer: ReturnType<typeof setTimeout> | null = null
 
 function useExample(text: string) {
   input.value = text
@@ -78,11 +103,85 @@ function newTrace(): string {
   return 'sess-' + Math.random().toString(16).slice(2, 10)
 }
 
-async function scrollToBottom() {
+function isNearBottom(): boolean {
+  const el = listRef.value
+  if (!el) return true
+  return el.scrollHeight - el.scrollTop - el.clientHeight <= STICKY_BOTTOM_PX
+}
+
+async function scrollToBottom(force = false) {
+  if (!force && !isNearBottom()) {
+    return
+  }
   await nextTick()
   if (listRef.value) {
     listRef.value.scrollTop = listRef.value.scrollHeight
   }
+}
+
+function appendAnswerDelta(item: Item, delta: string) {
+  if (!delta) return
+  pendingDeltas.set(item.id, (pendingDeltas.get(item.id) ?? '') + delta)
+  scheduleFlush()
+}
+
+function resetAnswerText(item: Item) {
+  pendingDeltas.delete(item.id)
+  pendingReset.add(item.id)
+  item.text = ''
+  scheduleFlush()
+}
+
+function clearPending(id: number) {
+  pendingDeltas.delete(id)
+  pendingReset.delete(id)
+}
+
+function applyPending(item: Item) {
+  if (pendingReset.has(item.id)) {
+    pendingReset.delete(item.id)
+    pendingDeltas.delete(item.id)
+    item.text = ''
+  }
+  const chunk = pendingDeltas.get(item.id)
+  if (chunk) {
+    pendingDeltas.delete(item.id)
+    item.text += chunk
+  }
+}
+
+function flushPending(itemsToFlush: Item[] = items.value) {
+  for (const target of itemsToFlush) {
+    applyPending(target)
+  }
+}
+
+function scheduleFlush() {
+  if (flushFrame !== null || flushTimer !== null) return
+  if (typeof requestAnimationFrame === 'function') {
+    flushFrame = requestAnimationFrame(() => {
+      flushFrame = null
+      flushPending()
+      void scrollToBottom()
+    })
+  } else {
+    flushTimer = setTimeout(() => {
+      flushTimer = null
+      flushPending()
+      void scrollToBottom()
+    }, 50)
+  }
+}
+
+function cancelScheduledFlush() {
+  if (flushFrame !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(flushFrame)
+  }
+  flushFrame = null
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer)
+  }
+  flushTimer = null
 }
 
 async function refreshHistory() {
@@ -148,6 +247,7 @@ async function openConversation(id: string) {
   if (loading.value || !id) {
     return
   }
+  clearQueuedFollowUps()
   sessionId.value = id
   historyOpen.value = false
   try {
@@ -161,6 +261,7 @@ async function openConversation(id: string) {
 }
 
 function newConversation() {
+  clearQueuedFollowUps()
   sessionId.value = newTrace()
   items.value = []
   historyOpen.value = false
@@ -188,6 +289,7 @@ async function deleteConversation(id: string) {
 }
 
 function applyResult(item: Item, data: ChatResponse) {
+  clearPending(item.id)
   item.text = data.text
   item.meta = data
   if (item.thinking.length === 0) {
@@ -199,15 +301,195 @@ function applyResult(item: Item, data: ChatResponse) {
 }
 
 function applyError(item: Item, e: unknown) {
+  clearPending(item.id)
   item.text = e instanceof Error ? e.message : '请求失败'
   item.error = true
   item.thinkingOpen = false
 }
 
-async function runTurn(text: string, allowed: string[], reuse?: RetryContext) {
+function markPendingInterjectionsUnmerged() {
+  for (const item of items.value) {
+    if (item.kind === 'interjection' && item.mergeState === 'PENDING') {
+      item.mergeState = 'UNMERGED'
+      item.interjectionNote = item.interjectionNote ?? '当前轮已结束，补充未并入'
+    }
+  }
+}
+
+/** 生成中提交「插话」：并入当前运行中的模型上下文，不新建助手轮次。 */
+async function interjectTurn(text: string) {
+  const taskId = activeTaskId.value
+  if (!taskId) {
+    return
+  }
+  if (aguiEnabled) {
+    window.alert('当前通道不支持服务端停止/插话，请关闭 AG-UI 开关或等待本次完成。')
+    return
+  }
+  input.value = ''
+  const item: Item = {
+    id: ++seq,
+    role: 'user',
+    text,
+    thinking: [],
+    thinkingOpen: false,
+    kind: 'interjection',
+    mergeState: 'PENDING'
+  }
+  items.value.push(item)
+  await scrollToBottom()
+  try {
+    const res = await api.interject(sessionId.value, taskId, text)
+    if (item.interjectionSeq == null) {
+      item.interjectionSeq = res.seq
+    }
+    if (!res.accepted) {
+      item.mergeState = 'UNMERGED'
+      item.interjectionNote = res.message ?? '补充未被接收'
+    }
+  } catch (e) {
+    item.mergeState = 'UNMERGED'
+    item.interjectionNote = e instanceof Error ? e.message : '补充提交失败'
+  }
+}
+
+function interjectFromInput() {
+  const text = input.value.trim()
+  if (!text || !loading.value) {
+    return
+  }
+  void interjectTurn(text)
+}
+
+/** 生成中提交「追加任务」：不打断当前轮，等本轮收口后自动以新对话轮继续执行。 */
+function enqueueFollowUp(text: string) {
+  input.value = ''
+  const item: Item = {
+    id: ++seq,
+    role: 'user',
+    text,
+    thinking: [],
+    thinkingOpen: false,
+    kind: 'queued',
+    queueState: 'WAITING'
+  }
+  items.value.push(item)
+  queuedFollowUps.push({ text, item })
+  void scrollToBottom()
+}
+
+function clearQueuedFollowUps() {
+  if (queuedFollowUps.length === 0) {
+    return
+  }
+  const pendingIds = new Set(queuedFollowUps.map(q => q.item.id))
+  queuedFollowUps.length = 0
+  items.value = items.value.filter(item => !pendingIds.has(item.id))
+}
+
+function removeQueued(id: number) {
+  const index = queuedFollowUps.findIndex(q => q.item.id === id)
+  if (index >= 0) {
+    queuedFollowUps.splice(index, 1)
+  }
+  items.value = items.value.filter(item => item.id !== id)
+}
+
+function enqueueFromInput() {
+  const text = input.value.trim()
+  if (!text || !loading.value) {
+    return
+  }
+  enqueueFollowUp(text)
+}
+
+async function runNextQueuedFollowUp() {
+  if (loading.value) {
+    return
+  }
+  const next = queuedFollowUps.shift()
+  if (!next) {
+    return
+  }
+  next.item.kind = undefined
+  next.item.queueState = 'SENT'
+  await runTurn(next.text, authorizedTools.value, undefined, next.item)
+}
+
+async function stopTurn() {
+  if (!loading.value) {
+    return
+  }
+  clearQueuedFollowUps()
+  if (aguiEnabled) {
+    window.alert('当前通道不支持服务端停止/插话，请等待本次完成或关闭 AG-UI 开关。')
+    return
+  }
+  const taskId = activeTaskId.value
+  if (!taskId) {
+    return
+  }
+  try {
+    await api.cancelTurn(sessionId.value, taskId)
+  } catch (e) {
+    window.alert(e instanceof Error ? e.message : '停止失败，请稍后重试')
+  }
+}
+
+async function stopAndRestart() {
+  const text = input.value.trim()
+  if (!text) {
+    await stopTurn()
+    return
+  }
+  if (!loading.value) {
+    await runTurn(text, authorizedTools.value)
+    return
+  }
+  if (aguiEnabled) {
+    window.alert('当前通道不支持服务端停止/插话，请关闭 AG-UI 开关后再使用停止并重发。')
+    return
+  }
+  clearQueuedFollowUps()
+  const taskId = activeTaskId.value
+  const pending = activeTurnPromise
+  if (!taskId) {
+    return
+  }
+  try {
+    await api.cancelTurn(sessionId.value, taskId)
+  } catch (e) {
+    window.alert(e instanceof Error ? e.message : '停止失败，请稍后重试')
+    return
+  }
+  if (pending) {
+    await Promise.race([pending, new Promise(resolve => setTimeout(resolve, 5000))])
+    if (loading.value) {
+      activeStream.value?.abort()
+      await Promise.race([pending, new Promise(resolve => setTimeout(resolve, 1000))])
+    }
+  }
+  input.value = text
+  await runTurn(text, authorizedTools.value)
+}
+
+async function resendCancelled(item: Item) {
+  if (loading.value || !item.retry) {
+    return
+  }
+  await runTurn(item.retry.input, authorizedTools.value)
+}
+
+function editCancelled(item: Item) {
+  if (item.retry) {
+    input.value = item.retry.input
+  }
+}
+
+async function runTurn(text: string, allowed: string[], reuse?: RetryContext, existingUserItem?: Item) {
   const traceId = reuse?.traceId ?? newTraceId()
   const taskId = reuse?.taskId ?? newTaskId()
-  if (!reuse) {
+  if (!reuse && !existingUserItem) {
     items.value.push({ id: ++seq, role: 'user', text, thinking: [], thinkingOpen: false })
   }
   const item: Item = {
@@ -222,10 +504,12 @@ async function runTurn(text: string, allowed: string[], reuse?: RetryContext) {
   input.value = ''
   loading.value = true
   loadingSummary.value = '正在理解并处理…'
-  await scrollToBottom()
+  activeTaskId.value = taskId
+  await scrollToBottom(true)
 
   let gotThinking = false
   let gotResult = false
+  const run = (async () => {
   try {
     const handle = aguiEnabled
       ? runAguiTurn(item, text, traceId, taskId, [], () => { gotThinking = true }, () => { gotResult = true })
@@ -236,12 +520,50 @@ async function runTurn(text: string, allowed: string[], reuse?: RetryContext) {
         item.thinkingOpen = true
         loadingSummary.value = event.data.summary
         scrollToBottom()
+      } else if (event.event === 'text-delta') {
+        if (event.data.reset) {
+          resetAnswerText(item)
+        } else {
+          appendAnswerDelta(item, event.data.delta)
+        }
+      } else if (event.event === 'interjection-accepted') {
+        const target = items.value.find(it => it.kind === 'interjection'
+          && (it.interjectionSeq === event.data.seq
+            || (it.interjectionSeq == null && it.mergeState === 'PENDING')))
+        if (target) {
+          target.interjectionSeq = event.data.seq
+          if (!target.text && event.data.input) {
+            target.text = event.data.input
+          }
+        }
+      } else if (event.event === 'interjection-applied') {
+        const target = items.value.find(it => it.kind === 'interjection'
+          && it.interjectionSeq === event.data.seq)
+        if (target) {
+          target.mergeState = 'APPLIED'
+          target.interjectionNote = undefined
+        }
+      } else if (event.event === 'cancelled') {
+        gotResult = true
+        markPendingInterjectionsUnmerged()
+        flushPending([item])
+        item.cancelled = true
+        item.cancelReason = event.data.reason
+        item.cancelWriteOccurred = event.data.writeOccurred
+        if (!item.text && event.data.partialText) {
+          item.text = event.data.partialText
+        }
+        item.thinkingOpen = false
+        loadingSummary.value = ''
+        scrollToBottom()
       } else if (event.event === 'result') {
         gotResult = true
+        markPendingInterjectionsUnmerged()
         applyResult(item, event.data)
         scrollToBottom()
       } else if (event.event === 'error') {
         gotResult = true
+        markPendingInterjectionsUnmerged()
         applyError(item, new ApiError(-1, event.data.message || '本次未能完成，请稍后重试。', event.data.traceId ?? traceId))
       }
     })
@@ -251,7 +573,9 @@ async function runTurn(text: string, allowed: string[], reuse?: RetryContext) {
       throw new ApiError(-1, '连接已中断，未收到最终结果。', traceId)
     }
   } catch (e) {
-    if (!gotThinking && !gotResult) {
+    if (item.cancelled) {
+      // 已收到 cancelled 终态或停止成功后的收口：不回退同步 /chat，不覆盖部分内容
+    } else if (!gotThinking && !gotResult) {
       // 尚未收到任何阶段帧：自动回退同步接口，沿用同一任务标识保证幂等
       try {
         const data = await api.chat(sessionId.value, text, allowed, traceId, taskId)
@@ -266,10 +590,16 @@ async function runTurn(text: string, allowed: string[], reuse?: RetryContext) {
     }
   } finally {
     activeStream.value = null
+    activeTaskId.value = null
     loading.value = false
     loadingSummary.value = ''
+    flushPending([item])
     await scrollToBottom()
   }
+  })()
+  activeTurnPromise = run
+  await run
+  void runNextQueuedFollowUp()
 }
 
 /** 把 AG-UI 帧映射到既有思考折叠区与助手回复，不新增第二条助手气泡。 */
@@ -284,10 +614,13 @@ function runAguiTurn(item: Item, text: string, traceId: string, taskId: string,
       item.thinkingOpen = true
       loadingSummary.value = event.delta
       scrollToBottom()
+    } else if (event.type === AGUI_EVENTS.TEXT_MESSAGE_START) {
+      // 新的正文消息开始：丢弃此前已显示的过渡文本（含工具轮话术）
+      resetAnswerText(item)
     } else if (event.type === AGUI_EVENTS.TEXT_MESSAGE_CONTENT && event.delta) {
-      item.text += event.delta
-      scrollToBottom()
+      appendAnswerDelta(item, event.delta)
     } else if (event.type === AGUI_EVENTS.RUN_FINISHED) {
+      flushPending([item])
       onResult()
       item.interrupt = extractInterrupt(event.outcome)
       item.thinkingOpen = false
@@ -345,13 +678,18 @@ async function resumeInterrupt(item: Item, decision: 'APPROVE' | 'REJECT') {
     activeStream.value = null
     loading.value = false
     loadingSummary.value = ''
+    flushPending([item])
     await scrollToBottom()
   }
 }
 
 async function send() {
   const text = input.value.trim()
-  if (!text || loading.value) {
+  if (!text) {
+    return
+  }
+  if (loading.value) {
+    enqueueFollowUp(text)
     return
   }
   await runTurn(text, authorizedTools.value)
@@ -369,7 +707,9 @@ async function retryTurn(item: Item) {
 }
 
 onBeforeUnmount(() => {
+  clearQueuedFollowUps()
   activeStream.value?.abort()
+  cancelScheduledFlush()
 })
 
 function onKeydown(event: KeyboardEvent) {
@@ -451,6 +791,17 @@ onMounted(async () => {
             ></div>
             <div v-else class="msg__body pre">{{ item.text }}</div>
 
+            <div v-if="item.kind === 'queued'" class="msg__meta">
+              <span class="tag tag--warn">追加任务 · 本轮结束后自动发送</span>
+            </div>
+
+            <div v-if="item.kind === 'interjection'" class="msg__meta">
+              <span class="tag" :class="item.mergeState === 'APPLIED' ? 'tag--ok' : 'tag--warn'">
+                插话 · {{ item.mergeState === 'PENDING' ? '待并入' : item.mergeState === 'APPLIED' ? '已并入' : '未并入' }}
+              </span>
+              <span v-if="item.interjectionNote" class="muted">{{ item.interjectionNote }}</span>
+            </div>
+
             <div v-if="item.meta" class="msg__meta">
               <span class="tag" :class="confidenceClass(item.meta)">
                 置信度 {{ confidenceText(item.meta) }}
@@ -485,6 +836,15 @@ onMounted(async () => {
               重试
             </button>
 
+            <div v-if="item.cancelled" class="warnbox">
+              已停止{{ item.cancelWriteOccurred ? '（本轮已执行写操作，不回滚）' : '' }}
+              <span v-if="item.cancelReason" class="muted">｜{{ item.cancelReason }}</span>
+              <div class="chat__actions">
+                <button type="button" @click="resendCancelled(item)">重新发送</button>
+                <button type="button" class="ghost" @click="editCancelled(item)">编辑后重发</button>
+              </div>
+            </div>
+
             <div v-if="item.meta?.clarification?.fields?.length" class="warnbox">
               待确认：{{ item.meta.clarification.fields.join('、') }}
               <span v-if="item.meta.clarification.prompt">｜{{ item.meta.clarification.prompt }}</span>
@@ -515,10 +875,23 @@ onMounted(async () => {
         </div>
 
         <footer class="chat__input">
+          <div v-if="queuedItems.length" class="chat__queue">
+            <div class="chat__queue-head">
+              <span class="tag tag--warn">队列 {{ queuedItems.length }}</span>
+              <span class="muted">本轮结束后按顺序自动发送</span>
+              <button type="button" class="ghost" @click="clearQueuedFollowUps">清空队列</button>
+            </div>
+            <ul class="chat__queue-list">
+              <li v-for="q in queuedItems" :key="q.id">
+                <span class="pre">{{ q.text }}</span>
+                <button type="button" class="ghost" @click="removeQueued(q.id)">移除</button>
+              </li>
+            </ul>
+          </div>
           <textarea
             v-model="input"
             rows="2"
-            placeholder="用一句话说明你想办的事，例如「帮我查一下最近的需求」，Ctrl + Enter 发送"
+            :placeholder="loading ? '生成中可在输入框输入后选择「插话」（并入当前回答）或「追加任务」（本轮结束后自动发起下一轮）；也可点击「停止」或「停止并重发」' : '用一句话说明你想办的事，例如「帮我查一下最近的需求」，Ctrl + Enter 发送'"
             @keydown="onKeydown"
           ></textarea>
           <div class="chat__tools">
@@ -528,8 +901,14 @@ onMounted(async () => {
             </label>
           </div>
           <div class="chat__actions">
-            <span class="muted">Ctrl + Enter</span>
-            <button type="button" :disabled="loading" @click="send">发送</button>
+            <span class="muted">Ctrl + Enter {{ loading ? '追加任务' : '发送' }}</span>
+            <div class="chat__buttons">
+              <button v-if="loading" type="button" class="ghost" title="停止当前生成" @click="stopTurn">停止</button>
+              <button v-if="loading" type="button" class="ghost" title="停止当前生成，并用输入框内容重新发送" :disabled="!input.trim()" @click="stopAndRestart">停止并重发</button>
+              <button v-if="loading" type="button" class="ghost" title="插话：将输入内容并入当前回答，不新建轮次" :disabled="!input.trim()" @click="interjectFromInput">插话</button>
+              <button v-if="loading" type="button" title="追加此消息，不中断模型输出；本轮结束后自动发送" :disabled="!input.trim()" @click="enqueueFromInput">追加任务</button>
+              <button v-else type="button" :disabled="!input.trim()" @click="send">发送</button>
+            </div>
           </div>
         </footer>
       </div>
@@ -804,12 +1183,54 @@ onMounted(async () => {
   cursor: pointer;
 }
 
+.chat__queue {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.chat__queue-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat__queue-head button {
+  margin-left: auto;
+}
+
+.chat__queue-list {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chat__queue-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat__queue-list li button {
+  margin-left: auto;
+}
+
 .chat__actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-top: 8px;
   font-size: 12px;
+}
+
+.chat__buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .chat__actions button {

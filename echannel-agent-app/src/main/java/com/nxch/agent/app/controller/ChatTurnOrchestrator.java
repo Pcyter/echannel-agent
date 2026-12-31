@@ -10,20 +10,28 @@ import com.nxch.agent.runtime.rdmp.PendingTurn;
 import com.nxch.agent.core.conversation.AssistantSnapshot;
 import com.nxch.agent.core.conversation.ConversationHistoryStore;
 import com.nxch.agent.core.conversation.ConversationTurn;
+import com.nxch.agent.core.guard.DefaultDataClassifier;
+import com.nxch.agent.core.guard.DefaultGatekeeper;
 import com.nxch.agent.core.guard.DenialReason;
+import com.nxch.agent.core.guard.GateDecision;
+import com.nxch.agent.core.guard.Gatekeeper;
 import com.nxch.agent.core.guard.Masker;
 import com.nxch.agent.common.trace.TraceContext;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
 import com.nxch.agent.core.runtime.AgentRuntime;
+import com.nxch.agent.core.runtime.AnswerStream;
+import com.nxch.agent.core.runtime.InterjectionState;
+import com.nxch.agent.core.runtime.InterjectionUpdate;
+import com.nxch.agent.core.runtime.TurnControl;
 import com.nxch.agent.core.runtime.ThinkingEvent;
 import com.nxch.agent.core.session.SessionData;
 import com.nxch.agent.core.session.SessionMessage;
 import com.nxch.agent.core.session.SessionStore;
 import com.nxch.agent.core.tool.ToolContext;
 import lombok.NonNull;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -31,6 +39,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 
@@ -40,7 +49,6 @@ import java.util.function.Consumer;
  */
 @Component
 @Slf4j
-@RequiredArgsConstructor
 public class ChatTurnOrchestrator {
 
     /**
@@ -58,7 +66,184 @@ public class ChatTurnOrchestrator {
     private final ConversationHistoryStore history;
     @NonNull
     private final Masker masker;
+    private final Gatekeeper gatekeeper;
     private final ConcurrentHashMap<String, CachedTurn> completed = new ConcurrentHashMap<>();
+    /** 活动轮注册表：键 userId|sessionId|taskId，单实例内存态（重启/多副本即失效）。 */
+    private final ConcurrentHashMap<String, ActiveTurn> activeTurns = new ConcurrentHashMap<>();
+
+    @Autowired
+    public ChatTurnOrchestrator(AgentRuntime agentRuntime, SessionStore sessionStore,
+                                AgentProperties properties, ConversationHistoryStore history,
+                                Masker masker, Gatekeeper gatekeeper) {
+        this.agentRuntime = agentRuntime;
+        this.sessionStore = sessionStore;
+        this.properties = properties;
+        this.history = history;
+        this.masker = masker;
+        this.gatekeeper = gatekeeper;
+    }
+
+    /** 兼容既有构造点：门槛策略按配置默认分级与当前 Masker 组装。 */
+    public ChatTurnOrchestrator(AgentRuntime agentRuntime, SessionStore sessionStore,
+                                AgentProperties properties, ConversationHistoryStore history,
+                                Masker masker) {
+        this(agentRuntime, sessionStore, properties, history, masker,
+                new DefaultGatekeeper(new DefaultDataClassifier(properties.guard().defaultClass()),
+                        masker, properties.guard().maxPayloadBytes()));
+    }
+
+    /** 流式帧出口：由控制器提供线程安全的 SSE 发送实现。 */
+    @FunctionalInterface
+    public interface FrameSink {
+        void send(String event, Object data);
+    }
+
+    /** 会话控制接口回执。 */
+    public record InterjectionOutcome(boolean accepted, int seq, String status, String message) {
+    }
+
+    public record CancelOutcome(boolean cancelled, String reason) {
+    }
+
+    /** 一轮活动对话的控制句柄与终态认领。 */
+    public static final class ActiveTurn {
+        private final String userId;
+        private final String sessionId;
+        private final String taskId;
+        private final String traceId;
+        private final String key;
+        private final TurnControl control;
+        private final AtomicReference<String> terminalKind = new AtomicReference<>();
+        private volatile FrameSink frameSink;
+        private volatile String cancelReason = "USER_STOPPED";
+
+        ActiveTurn(String userId, String sessionId, String taskId, String traceId,
+                   boolean interjectionEnabled, int interjectionCapacity) {
+            this.userId = userId;
+            this.sessionId = sessionId;
+            this.taskId = taskId;
+            this.traceId = traceId;
+            this.key = turnKey(userId, sessionId, taskId);
+            this.control = new TurnControl(interjectionEnabled, interjectionCapacity);
+        }
+
+        public TurnControl control() {
+            return control;
+        }
+
+        public String traceId() {
+            return traceId;
+        }
+
+        public String taskId() {
+            return taskId;
+        }
+
+        public String sessionId() {
+            return sessionId;
+        }
+
+        public void setFrameSink(FrameSink frameSink) {
+            this.frameSink = frameSink;
+        }
+
+        public FrameSink frameSink() {
+            return frameSink;
+        }
+
+        public String cancelReason() {
+            return cancelReason;
+        }
+
+        public void setCancelReason(String cancelReason) {
+            if (cancelReason != null && !cancelReason.isBlank()) {
+                this.cancelReason = cancelReason;
+            }
+        }
+
+        /** CAS 认领唯一终态（RESULT / ERROR / CANCELLED）；抢占失败者不得再发终态帧。 */
+        public boolean claimTerminal(String kind) {
+            return terminalKind.compareAndSet(null, kind);
+        }
+
+        public boolean isTerminal() {
+            return terminalKind.get() != null;
+        }
+    }
+
+    private static String turnKey(String userId, String sessionId, String taskId) {
+        return userId + "|" + sessionId + "|" + taskId;
+    }
+
+    /** 登记一轮流式对话；同键重复登记会覆盖旧活动轮（新的流式请求接管该任务号）。 */
+    public ActiveTurn registerActiveTurn(String userId, String sessionId, String taskId, String traceId) {
+        ActiveTurn active = new ActiveTurn(userId, sessionId, taskId, traceId,
+                properties.dialogue().isInterjectionEnabled(),
+                properties.dialogue().interjectionQueueCapacity());
+        active.control.setListener(update -> emitInterjection(active, update));
+        activeTurns.put(active.key, active);
+        return active;
+    }
+
+    public void unregisterActiveTurn(ActiveTurn active) {
+        if (active != null) {
+            activeTurns.remove(active.key, active);
+        }
+    }
+
+    /** 提交运行中插话：先按用户输入同一守门校验，再按 (userId, sessionId, taskId) 入队。 */
+    public InterjectionOutcome interject(String userId, String sessionId, String taskId, String input) {
+        ActiveTurn active = activeTurns.get(turnKey(userId, sessionId, taskId));
+        if (active == null || active.isTerminal()) {
+            return new InterjectionOutcome(false, 0, "NO_ACTIVE_TURN", "当前没有可补充的进行中对话");
+        }
+        if (input == null || input.isBlank()) {
+            return new InterjectionOutcome(false, 0, "REJECTED", "补充内容不能为空");
+        }
+        GateDecision decision = gatekeeper.inspect(input);
+        if (!decision.allow()) {
+            return new InterjectionOutcome(false, 0, "REJECTED", "补充内容未通过安全校验：" + decision.reason());
+        }
+        String masked = decision.payload() == null ? input : decision.payload().content();
+        InterjectionUpdate update = active.control.offer(masked);
+        if (update.state() == InterjectionState.REJECTED) {
+            return new InterjectionOutcome(false, update.seq(), "REJECTED",
+                    update.reason() == null ? "当前无法补充" : update.reason());
+        }
+        return new InterjectionOutcome(true, update.seq(), "QUEUED", null);
+    }
+
+    /** 请求停止活动轮：只置取消信号，终态帧由流式执行线程统一收口。 */
+    public CancelOutcome cancelActiveTurn(String userId, String sessionId, String taskId, String reason) {
+        ActiveTurn active = activeTurns.get(turnKey(userId, sessionId, taskId));
+        if (active == null || active.isTerminal()) {
+            return new CancelOutcome(false, "NO_ACTIVE_TURN");
+        }
+        String effectiveReason = reason == null || reason.isBlank() ? "USER_STOPPED" : reason;
+        active.setCancelReason(effectiveReason);
+        boolean first = active.control.cancel();
+        return new CancelOutcome(true, first ? effectiveReason : "ALREADY_CANCELLING");
+    }
+
+    private static void emitInterjection(ActiveTurn active, InterjectionUpdate update) {
+        FrameSink sink = active.frameSink();
+        if (sink == null) {
+            return;
+        }
+        if (update.state() == InterjectionState.QUEUED) {
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("seq", update.seq());
+            data.put("input", update.input());
+            data.put("state", "QUEUED");
+            sink.send("interjection-accepted", data);
+        } else if (update.state() == InterjectionState.APPLIED) {
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("seq", update.seq());
+            data.put("state", "APPLIED");
+            data.put("checkpoint", update.checkpoint());
+            sink.send("interjection-applied", data);
+        }
+    }
     /** 同任务号并发串行化（IDEM-01/G-11）：非 leader 请求等待 leader 完成并复用其结果，不各自执行写。 */
     private final ConcurrentHashMap<String, ReentrantLock> idemLocks = new ConcurrentHashMap<>();
 
@@ -156,6 +341,22 @@ public class ChatTurnOrchestrator {
      */
     public AgentReply streamReply(PreparedTurn turn, Consumer<ThinkingEvent> progress) {
         return agentRuntime.invokeStream(turn.agentRequest(), turn.context(), progress);
+    }
+
+    /**
+     * 带正文增量的流式转发：{@code answer} 为空时等同旧入口；{@code progress} 走 thinking 帧、
+     * {@code answer} 走 text-delta 帧，本层仍不做业务判断。
+     */
+    public AgentReply streamReply(PreparedTurn turn, Consumer<ThinkingEvent> progress, AnswerStream answer) {
+        return agentRuntime.invokeStream(turn.agentRequest(), turn.context(), progress,
+                answer == null ? AnswerStream.NONE : answer);
+    }
+
+    /** 带正文增量、取消/插话控制的流式转发。 */
+    public AgentReply streamReply(PreparedTurn turn, Consumer<ThinkingEvent> progress,
+                                  AnswerStream answer, TurnControl control) {
+        return agentRuntime.invokeStream(turn.agentRequest(), turn.context(), progress,
+                answer == null ? AnswerStream.NONE : answer, control, null);
     }
 
     public ChatResponse invokeSync(ChatRequest request, boolean idempotent) {

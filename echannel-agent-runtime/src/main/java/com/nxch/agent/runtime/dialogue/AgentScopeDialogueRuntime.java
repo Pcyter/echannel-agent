@@ -23,11 +23,20 @@ import com.nxch.agent.core.runtime.AgentRuntime;
 import com.nxch.agent.core.runtime.Clarification;
 import com.nxch.agent.core.runtime.Confidence;
 import com.nxch.agent.core.runtime.DialoguePersona;
+import com.nxch.agent.core.runtime.AnswerStream;
 import com.nxch.agent.core.runtime.Evidence;
+import com.nxch.agent.core.runtime.InterjectionState;
+import com.nxch.agent.core.runtime.InterjectionUpdate;
 import com.nxch.agent.core.runtime.RiskLevel;
 import com.nxch.agent.core.runtime.ThinkingEvent;
+import com.nxch.agent.core.runtime.TurnControl;
 import com.nxch.agent.core.runtime.TurnStatus;
 import com.nxch.agent.core.runtime.Usage;
+import com.nxch.agent.core.guard.DefaultDataClassifier;
+import com.nxch.agent.core.guard.DefaultGatekeeper;
+import com.nxch.agent.core.guard.DefaultMasker;
+import com.nxch.agent.core.guard.GateDecision;
+import com.nxch.agent.core.guard.Gatekeeper;
 import com.nxch.agent.core.session.SessionData;
 import com.nxch.agent.core.session.SessionMessage;
 import com.nxch.agent.core.session.SessionStore;
@@ -44,6 +53,7 @@ import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.event.AgentResultEvent;
 import io.agentscope.core.event.AgentStartEvent;
 import io.agentscope.core.event.ModelCallStartEvent;
+import io.agentscope.core.event.TextBlockDeltaEvent;
 import io.agentscope.core.event.ThinkingBlockStartEvent;
 import io.agentscope.core.event.ToolCallStartEvent;
 import io.agentscope.core.event.ToolResultStartEvent;
@@ -52,7 +62,9 @@ import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.tool.Toolkit;
 import io.agentscope.harness.agent.HarnessAgent;
 import lombok.extern.slf4j.Slf4j;
+import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
+import reactor.core.scheduler.Schedulers;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
@@ -68,6 +80,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 /**
@@ -170,6 +186,45 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
     @Override
     public AgentReply invokeStream(AgentRequest request, ToolContext context,
                                    Consumer<ThinkingEvent> progress) {
+        return invokeStream(request, context, progress, AnswerStream.NONE);
+    }
+
+    /**
+     * 流式入口（含正文增量）：除阶段进展外，把主 Agent 最终正文片段经 {@code answer} 实时回调，
+     * 同轮已输出文本后转为工具调用时回调 {@link AnswerStream#reset()} 丢弃过渡文本。
+     */
+    @Override
+    public AgentReply invokeStream(AgentRequest request, ToolContext context,
+                                   Consumer<ThinkingEvent> progress, AnswerStream answer) {
+        return invokeStream(request, context, progress, answer, TurnControl.disabled(), null);
+    }
+
+    @Override
+    public AgentReply invokeStream(AgentRequest request, ToolContext context,
+                                   Consumer<ThinkingEvent> progress, TurnControl control,
+                                   Consumer<InterjectionUpdate> interjectionSink) {
+        return invokeStream(request, context, progress, AnswerStream.NONE, control, interjectionSink);
+    }
+
+    @Override
+    public AgentReply invokeStream(AgentRequest request, ToolContext context,
+                                   Consumer<ThinkingEvent> progress, AnswerStream answer,
+                                   TurnControl control, Consumer<InterjectionUpdate> interjectionSink) {
+        TurnControl turnControl = control == null ? TurnControl.disabled() : control;
+        if (interjectionSink != null) {
+            turnControl.setListener(interjectionSink);
+        }
+        try {
+            return doInvokeStream(request, context, progress, answer, turnControl);
+        } finally {
+            // 本轮收口（正常/降级/取消/异常）后不再接受插话，残留队列标记未并入
+            turnControl.close();
+        }
+    }
+
+    private AgentReply doInvokeStream(AgentRequest request, ToolContext context,
+                                      Consumer<ThinkingEvent> progress, AnswerStream answer,
+                                      TurnControl turnControl) {
         long startedAt = System.nanoTime();
         String taskId = TraceContext.taskId().orElseGet(() -> UUID.randomUUID().toString());
         DialogueExchange exchange = exchangeOf(request);
@@ -244,7 +299,7 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
                     request.input(), intent.withKind(currentIntent), recorder,
                     new ThinkingRecorder(progress), exchange, pendingTurnEnabled);
         }
-        ThinkingRecorder thinking = new ThinkingRecorder(progress);
+        ThinkingRecorder thinking = new ThinkingRecorder(progress, answer);
 
         // 用户原话事实抽取：只有这些值才允许以 user 来源落槽
         Map<String, String> userFacts = new UserInputFacts().extract(effectiveInput);
@@ -255,25 +310,177 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         // [8] 工具调用出口：来源是模型产出的 tool_call，去向是 [9] 的授权闸门（Toolkit 按名字路由）；
         // 正常信号是工具结果回灌模型、进入下一轮；失败分界是工具名不在 [6] 注册集合（路由不到）、
         // 参数不合法（schema 不声明 required，必填由工具自身校验并给中文提示）。
-        Msg reply;
+        Msg reply = null;
+        final StringBuilder partialText = new StringBuilder();
+        final AtomicReference<Disposable> subscriptionRef = new AtomicReference<>();
+        final AtomicReference<CountDownLatch> latchRef = new AtomicReference<>();
+        turnControl.bindCancelAction(() -> {
+            Disposable subscription = subscriptionRef.get();
+            if (subscription != null) {
+                subscription.dispose();
+            }
+            CountDownLatch latch = latchRef.get();
+            if (latch != null) {
+                latch.countDown();
+            }
+            try {
+                agent.interrupt();
+            } catch (RuntimeException ignored) {
+                // 原生中断失败仅影响收敛速度，取消标志仍会阻断后续迭代
+            }
+        });
+        // 插话不打断进行中的模型/工具步骤（规格：不得强行改写单次请求输入）；
+        // 运行时在模型步骤结束后的安全检查点排空队列并重入 streamEvents，无需绑定中断动作。
         try {
             // ReAct / Harness 循环本体：harness 模式只传本轮输入，历史由 AgentState 自动恢复
-            List<Msg> inputMessages = properties.harness().isHarnessMode()
+            List<Msg> baseMessages = properties.harness().isHarnessMode()
                     ? List.of(Msg.builderForRole(MsgRole.USER).textContent(effectiveInput).build())
                     : toMessages(session, request, effectiveInput);
             Duration turnTimeout = effectiveTurnTimeout();
-            agent.streamEvents(inputMessages, runtimeContext)
-                    .timeout(turnTimeout)
-                    .doOnNext(thinking::accept)
-                    .blockLast(turnTimeout);
-            reply = thinking.result();
+            List<Msg> appliedExtras = new ArrayList<>();
+            boolean cancelled = false;
+            int iterations = 0;
+            while (true) {
+                if (turnControl.isCancelled()) {
+                    cancelled = true;
+                    break;
+                }
+                if (++iterations > AgentRequest.HARD_MAX_ROUNDS + 4) {
+                    break;
+                }
+                // 安全检查点：下一次模型调用前排空插话队列并按提交顺序合并进上下文
+                boolean mergedThisIteration = false;
+                List<InterjectionUpdate> drained = turnControl.isInterjectionEnabled()
+                        ? turnControl.drainPending() : List.of();
+                List<Msg> appliedBatch = new ArrayList<>();
+                List<InterjectionUpdate> accepted = new ArrayList<>();
+                for (InterjectionUpdate update : drained) {
+                    GateDecision decision = interjectionGate().inspect(update.input());
+                    if (!decision.allow()) {
+                        turnControl.reject(update.seq(), update.input(),
+                                "补充内容未通过安全校验：" + decision.reason());
+                        continue;
+                    }
+                    String masked = decision.payload() == null ? update.input() : decision.payload().content();
+                    appliedBatch.add(Msg.builderForRole(MsgRole.USER).textContent(masked).build());
+                    accepted.add(update);
+                }
+                if (!accepted.isEmpty()) {
+                    mergedThisIteration = true;
+                    appliedExtras.addAll(appliedBatch);
+                    turnControl.markApplied(accepted, "MODEL_CALL_BOUNDARY");
+                    thinking.addAppliedSupplement(appliedBatch.size());
+                    thinking.clearResult();
+                    reply = null;
+                }
+                if (reply != null) {
+                    break;
+                }
+                // 上一轮流已收口且本轮没有新并入的补充：不再重复调用模型
+                if (iterations > 1 && !mergedThisIteration) {
+                    break;
+                }
+                List<Msg> streamMessages;
+                if (properties.harness().isHarnessMode()) {
+                    if (iterations == 1) {
+                        // 首次调用：本轮输入 + 检查点已并入的补充一起送入模型
+                        List<Msg> all = new ArrayList<>(baseMessages);
+                        all.addAll(appliedBatch);
+                        streamMessages = all;
+                    } else {
+                        // 重入调用：历史由 AgentState 承接，只追加新并入的补充
+                        streamMessages = appliedBatch.isEmpty() ? baseMessages : List.copyOf(appliedBatch);
+                    }
+                } else if (appliedExtras.isEmpty()) {
+                    streamMessages = baseMessages;
+                } else {
+                    List<Msg> all = new ArrayList<>(baseMessages);
+                    all.addAll(appliedExtras);
+                    streamMessages = all;
+                }
+                AtomicReference<Throwable> failure = new AtomicReference<>();
+                CountDownLatch latch = new CountDownLatch(1);
+                Disposable subscription = agent.streamEvents(streamMessages, runtimeContext)
+                        .subscribeOn(Schedulers.boundedElastic())
+                        .timeout(turnTimeout)
+                        .doOnNext(event -> {
+                            if (turnControl.isCancelled()) {
+                                return;
+                            }
+                            thinking.accept(event);
+                            boolean delegated = event.getSource() != null && !event.getSource().isBlank();
+                            if (!delegated && event instanceof TextBlockDeltaEvent delta
+                                    && delta.getDelta() != null) {
+                                partialText.append(delta.getDelta());
+                            }
+                        })
+                        .subscribe(ignored -> { }, error -> {
+                            failure.set(error);
+                            latch.countDown();
+                        }, latch::countDown);
+                subscriptionRef.set(subscription);
+                latchRef.set(latch);
+                boolean completed;
+                try {
+                    completed = latch.await(turnTimeout.toMillis() + 1000L, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    subscription.dispose();
+                    if (turnControl.isCancelled()) {
+                        cancelled = true;
+                        break;
+                    }
+                    failure.compareAndSet(null, e);
+                    completed = true;
+                }
+                if (turnControl.isCancelled()) {
+                    subscription.dispose();
+                    cancelled = true;
+                    break;
+                }
+                if (!completed) {
+                    subscription.dispose();
+                    failure.compareAndSet(null, new TimeoutException("对话超时"));
+                }
+                Throwable error = failure.get();
+                if (error != null) {
+                    if (error instanceof RuntimeException runtimeException) {
+                        throw runtimeException;
+                    }
+                    throw new RuntimeException(error);
+                }
+                reply = thinking.result();
+                if (!turnControl.hasPending()) {
+                    break;
+                }
+                if (!properties.dialogue().isInterjectionEnabled() || !turnControl.isInterjectionEnabled()) {
+                    break;
+                }
+                // 仍有待合并插话：回到循环顶部检查点排空合并后重入 streamEvents
+            }
+            if (cancelled) {
+                if (recorder.lastWrite().isPresent()) {
+                    turnControl.markWriteOccurred();
+                }
+                turnControl.markUnmerged();
+                return cancelledReply(taskId, partialText.toString(), thinking, usageOf(adapter));
+            }
+            if (recorder.lastWrite().isPresent()) {
+                turnControl.markWriteOccurred();
+            }
+            if (reply == null) {
+                reply = thinking.result();
+            }
         } catch (ModelOutputIncompleteException e) {
+            turnControl.markUnmerged();
             return degradeTurn(taskId, "输出截断 / ModelOutputIncomplete", spentUsage(adapter, e),
                     request.input(), intent.withKind(currentIntent), recorder, thinking, exchange, pendingTurnEnabled);
         } catch (ModelAccessDeniedException e) {
+            turnControl.markUnmerged();
             return degradeTurn(taskId, "出网内容被安全策略拦截：" + e.getMessage(), usageOf(adapter),
                     request.input(), intent.withKind(currentIntent), recorder, thinking, exchange, pendingTurnEnabled);
         } catch (RuntimeException e) {
+            turnControl.markUnmerged();
             // 框架可能把异常包进自己的错误类型，按 cause 链再认一次「输出不完整」
             ModelOutputIncompleteException incomplete = causeOf(e, ModelOutputIncompleteException.class);
             if (incomplete != null) {
@@ -434,18 +641,38 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         private static final int MAX_STEPS = 5;
 
         private final Consumer<ThinkingEvent> sink;
+        private final AnswerStream answer;
         private final long startedAt = System.nanoTime();
         private final List<ThinkingEvent> events = new ArrayList<>();
         private Msg result;
         private int modelCalls;
         private boolean delegatedSummaryEmitted;
+        /** 当前模型轮已实时外发过正文增量（若随后出现工具调用需发 reset）。 */
+        private boolean streamedTextInRound;
 
         ThinkingRecorder(Consumer<ThinkingEvent> sink) {
+            this(sink, AnswerStream.NONE);
+        }
+
+        ThinkingRecorder(Consumer<ThinkingEvent> sink, AnswerStream answer) {
             this.sink = sink;
+            this.answer = answer == null ? AnswerStream.NONE : answer;
         }
 
         Msg result() {
             return result;
+        }
+
+        /** 插话重入前清掉上一段被中断的临时结果，避免旧 AgentResultEvent 覆盖新结果。 */
+        void clearResult() {
+            this.result = null;
+        }
+
+        /** 已并入插话时在思考步骤中留一条面向用户的摘要。 */
+        void addAppliedSupplement(int count) {
+            if (count > 0) {
+                emit("PLAN", "已并入补充说明");
+            }
         }
 
         void accept(AgentEvent event) {
@@ -468,14 +695,30 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
                 return;
             }
             if (event instanceof AgentStartEvent || event instanceof ModelCallStartEvent) {
+                if (streamedTextInRound) {
+                    streamedTextInRound = false;
+                    answer.reset();
+                }
                 if (modelCalls++ == 0) {
                     emit("UNDERSTAND", "理解你的需求");
                 } else {
                     emit("PLAN", "正在梳理处理步骤");
                 }
+            } else if (event instanceof TextBlockDeltaEvent textDelta) {
+                // 只外发主 Agent 的正文增量（子 Agent 已在上方按 delegated 过滤）
+                String delta = textDelta.getDelta();
+                if (delta != null && !delta.isEmpty()) {
+                    streamedTextInRound = true;
+                    answer.delta(delta);
+                }
             } else if (event instanceof ThinkingBlockStartEvent) {
                 emit("PLAN", "正在梳理处理步骤");
             } else if (event instanceof ToolCallStartEvent toolCall) {
+                if (streamedTextInRound) {
+                    // 同轮已输出的文字属于工具前过渡话术，丢弃以免与最终正文混杂
+                    streamedTextInRound = false;
+                    answer.reset();
+                }
                 emit("ACT", UserFacingText.actionName(toolCall.getToolCallName()));
             } else if (event instanceof ToolResultStartEvent) {
                 emit("OBSERVE", "已获取结果，正在整理");
@@ -522,15 +765,33 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         }
     }
 
+    /** 插话与普通输入共用同一守门：L2 拦截、体积上限与脱敏。 */
+    private Gatekeeper interjectionGate() {
+        return new DefaultGatekeeper(new DefaultDataClassifier(properties.guard().defaultClass()),
+                new DefaultMasker(), properties.guard().maxPayloadBytes());
+    }
+
+    private static AgentReply cancelledReply(String taskId, String partialText,
+                                             ThinkingRecorder thinking, Usage usage) {
+        return new AgentReply(taskId, partialText == null ? "" : partialText, List.of(), Confidence.LOW,
+                List.of(), usage == null ? Usage.unavailable() : usage, false, null,
+                TurnStatus.CANCELLED, thinking == null ? List.of() : thinking.steps(), null);
+    }
+
     /**
      * <b>[6] 装配本轮 agent</b>：{@code Toolkit} 只注册 {@code DIALOGUE_TOOLS} 里的 4 个工具（需求创建 /
      * 查询 / 审批 / 驳回），每个都包一层
      * {@link AuthorizingAgentTool}。模型能看到的工具面由这里决定——注册表里没有的工具，模型就算产出
      * 同名 tool_call 也路由不到。每轮调用都重建 agent，因此写授权清单按轮独立，不会被上一轮放大。
      */
-    @FunctionalInterface
     private interface EventStream {
         Flux<AgentEvent> streamEvents(List<Msg> messages, RuntimeContext runtimeContext);
+
+        /** 协作式中断当前模型/工具步骤（用于用户停止与插话打断）。 */
+        void interrupt();
+
+        /** 带用户消息的中断（AgentScope 原生语义，作为后续用户输入）。 */
+        void interrupt(Msg message);
     }
 
     private EventStream buildAgent(AgentScopeModelAdapter adapter, ToolRunRecorder recorder,
@@ -549,7 +810,22 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
             HarnessAgent harness = harnessAgentFactory.create(
                     adapter, toolkit, sysPrompt, request.allowedTools(), maxIters,
                     sessionUserId, request.sessionId());
-            return harness::streamEvents;
+            return new EventStream() {
+                @Override
+                public Flux<AgentEvent> streamEvents(List<Msg> messages, RuntimeContext runtimeContext) {
+                    return harness.streamEvents(messages, runtimeContext);
+                }
+
+                @Override
+                public void interrupt() {
+                    harness.interrupt();
+                }
+
+                @Override
+                public void interrupt(Msg message) {
+                    harness.interrupt(message);
+                }
+            };
         }
         ReActAgent legacy = ReActAgent.builder()
                 .name(HarnessAgentFactory.AGENT_ID)
@@ -563,7 +839,22 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
                 .enableMetaTool(false)
                 .enableTaskList(false)
                 .build();
-        return legacy::streamEvents;
+        return new EventStream() {
+            @Override
+            public Flux<AgentEvent> streamEvents(List<Msg> messages, RuntimeContext runtimeContext) {
+                return legacy.streamEvents(messages, runtimeContext);
+            }
+
+            @Override
+            public void interrupt() {
+                legacy.interrupt();
+            }
+
+            @Override
+            public void interrupt(Msg message) {
+                legacy.interrupt(message);
+            }
+        };
     }
 
     /** 会话历史折成 AgentScope 消息；末尾若还没有本轮输入则补上（续跑时用重放后的输入）。 */

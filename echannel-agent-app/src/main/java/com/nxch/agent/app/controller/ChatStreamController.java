@@ -7,6 +7,9 @@ import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.runtime.config.TraceIdFilter;
 import com.nxch.agent.runtime.dialogue.UserFacingText;
 import com.nxch.agent.common.trace.TraceContext;
+import com.nxch.agent.core.runtime.AnswerStream;
+import com.nxch.agent.core.runtime.AgentReply;
+import com.nxch.agent.core.runtime.TurnStatus;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.AccessLevel;
@@ -22,6 +25,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -102,47 +107,128 @@ public class ChatStreamController {
         String traceId = turn.traceId();
         String taskId = turn.taskId();
         String userId = turn.userId();
+        ChatTurnOrchestrator.ActiveTurn active = orchestrator.registerActiveTurn(
+                userId, request.sessionId(), taskId, traceId);
+        // 所有帧经同一个串行出口（synchronized emitter），避免插话线程与执行线程交错写帧
+        active.setFrameSink((event, data) -> {
+            if (active.isTerminal()) {
+                return;
+            }
+            try {
+                send(emitter, event, data);
+            } catch (RuntimeException ignored) {
+                orchestrator.cancelActiveTurn(userId, request.sessionId(), taskId, "CLIENT_DISCONNECTED");
+            }
+        });
         ScheduledFuture<?> heartbeat = HEARTBEAT.scheduleAtFixedRate(() -> {
             try {
                 emitter.send(SseEmitter.event().comment("heartbeat"));
-            } catch (IOException | IllegalStateException ignored) {
-                // 客户端已断开或 emitter 已结束：心跳任务会在 finally 中取消
+            } catch (IOException | IllegalStateException e) {
+                heartbeatCancelOnDisconnect(userId, request.sessionId(), taskId);
             }
         }, HEARTBEAT_SECONDS, HEARTBEAT_SECONDS, TimeUnit.SECONDS);
 
-        emitter.onCompletion(() -> heartbeat.cancel(false));
-        emitter.onTimeout(() -> heartbeat.cancel(false));
-        emitter.onError(e -> heartbeat.cancel(false));
+        Runnable onDisconnect = () -> {
+            heartbeat.cancel(false);
+            heartbeatCancelOnDisconnect(userId, request.sessionId(), taskId);
+        };
+        emitter.onCompletion(onDisconnect);
+        emitter.onTimeout(onDisconnect);
+        emitter.onError(e -> onDisconnect.run());
 
         executor.execute(() -> {
             TraceContext.set(traceId, taskId, userId);
             try {
-                //TODO 纯转发=>流式入口：在推理进行中逐条回调用户可见阶段进展，默认回退为阻塞调用
-                ChatResponse result = orchestrator.finish(turn, orchestrator.streamReply(turn, event -> send(emitter, "thinking", event)));
-                send(emitter, "result", result);
-                emitter.complete();
+                // 流式入口：阶段进展走 thinking 帧，助手正文增量走 text-delta 帧，最终结果仍走 result 帧
+                AnswerStream answer = new AnswerStream() {
+                    @Override
+                    public void delta(String text) {
+                        if (text != null && !text.isEmpty() && !active.isTerminal()) {
+                            send(emitter, "text-delta", Map.of("delta", text));
+                        }
+                    }
+
+                    @Override
+                    public void reset() {
+                        if (!active.isTerminal()) {
+                            send(emitter, "text-delta", Map.of("delta", "", "reset", true));
+                        }
+                    }
+                };
+                AgentReply reply = orchestrator.streamReply(turn,
+                        event -> {
+                            if (!active.isTerminal()) {
+                                send(emitter, "thinking", event);
+                            }
+                        }, answer, active.control());
+                boolean cancelled = active.control().isCancelled()
+                        || reply.status() == TurnStatus.CANCELLED;
+                if (cancelled) {
+                    if (active.claimTerminal("CANCELLED")) {
+                        sendCancelledQuietly(emitter, active, reply, traceId);
+                    }
+                } else if (active.claimTerminal("RESULT")) {
+                    ChatResponse result = orchestrator.finish(turn, reply);
+                    send(emitter, "result", result);
+                }
             } catch (Throwable e) {
-                log.warn("流式对话异常 traceId={} taskId={}", traceId, taskId, e);
-                String message = UserFacingText.reason("模型通道异常：" + rootMessage(e), traceId);
-                try {
-                    send(emitter, "error", Map.of("message", message, "traceId", traceId));
-                    emitter.complete();
-                } catch (RuntimeException ignored) {
-                    // 连接已不可写，交由框架清理
+                if (active.control().isCancelled()) {
+                    if (active.claimTerminal("CANCELLED")) {
+                        sendCancelledQuietly(emitter, active, null, traceId);
+                    }
+                } else {
+                    log.warn("流式对话异常 traceId={} taskId={}", traceId, taskId, e);
+                    if (active.claimTerminal("ERROR")) {
+                        String message = UserFacingText.reason("模型通道异常：" + rootMessage(e), traceId);
+                        try {
+                            send(emitter, "error", Map.of("message", message, "traceId", traceId));
+                        } catch (RuntimeException ignored) {
+                            // 连接已不可写，交由框架清理
+                        }
+                    }
                 }
             } finally {
                 heartbeat.cancel(false);
+                orchestrator.unregisterActiveTurn(active);
+                try {
+                    emitter.complete();
+                } catch (RuntimeException ignored) {
+                    // 已断开或已完成
+                }
                 TraceContext.clear();
             }
         });
         return emitter;
     }
 
-    private static void send(SseEmitter emitter, String event, Object data) {
+    private void heartbeatCancelOnDisconnect(String userId, String sessionId, String taskId) {
+        orchestrator.cancelActiveTurn(userId, sessionId, taskId, "CLIENT_DISCONNECTED");
+    }
+
+    private static void sendCancelledQuietly(SseEmitter emitter, ChatTurnOrchestrator.ActiveTurn active,
+                                             AgentReply reply, String traceId) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("reason", active.cancelReason());
+        data.put("traceId", traceId);
+        data.put("writeOccurred", active.control().writeOccurred());
+        data.put("steps", reply == null ? List.of() : reply.steps());
+        if (reply != null && reply.text() != null && !reply.text().isBlank()) {
+            data.put("partialText", reply.text());
+        }
         try {
-            emitter.send(SseEmitter.event().name(event).data(MAPPER.writeValueAsString(data)));
-        } catch (IOException | IllegalStateException e) {
-            throw new IllegalStateException("SSE 帧写入失败", e);
+            send(emitter, "cancelled", data);
+        } catch (RuntimeException ignored) {
+            // 断连取消时连接已不可写：不向客户端抛错，终态仍已认领
+        }
+    }
+
+    private static void send(SseEmitter emitter, String event, Object data) {
+        synchronized (emitter) {
+            try {
+                emitter.send(SseEmitter.event().name(event).data(MAPPER.writeValueAsString(data)));
+            } catch (IOException | IllegalStateException e) {
+                throw new IllegalStateException("SSE 帧写入失败", e);
+            }
         }
     }
 

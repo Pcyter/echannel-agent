@@ -32,18 +32,50 @@ public final class AguiEventMapper {
                         Map.of("phase", event.phase(), "seq", event.seq())));
     }
 
-    /** 回复映射为 TOOL_CALL_* / TEXT_MESSAGE_* / RUN_FINISHED 帧。 */
-    public static List<AguiEvent> reply(String threadId, String runId, AgentReply reply) {
+    /** 正文消息开始帧。 */
+    public static AguiEvent textStart(String threadId, String runId, String messageId) {
+        return AguiEvent.text(AguiProtocol.TEXT_MESSAGE_START, threadId, runId, messageId, null);
+    }
+
+    /** 正文增量帧：同一 messageId 下可多次发送。 */
+    public static AguiEvent textDelta(String threadId, String runId, String messageId, String delta) {
+        return AguiEvent.text(AguiProtocol.TEXT_MESSAGE_CONTENT, threadId, runId, messageId, delta);
+    }
+
+    /** 正文消息结束帧。 */
+    public static AguiEvent textEnd(String threadId, String runId, String messageId) {
+        return AguiEvent.text(AguiProtocol.TEXT_MESSAGE_END, threadId, runId, messageId, null);
+    }
+
+    /**
+     * 回复映射为 TOOL_CALL_* / TEXT_MESSAGE_* / RUN_FINISHED 帧。
+     * {@code textAlreadyStreamed} 为 true 时不再重复发送整段正文，只补齐工具占位与终态。
+     */
+    public static List<AguiEvent> reply(String threadId, String runId, AgentReply reply,
+                                        boolean textAlreadyStreamed) {
         List<AguiEvent> events = new ArrayList<>();
         String messageId = "msg-" + runId;
         events.add(AguiEvent.text(AguiProtocol.TOOL_CALL_START, threadId, runId, messageId, null));
         events.add(AguiEvent.text(AguiProtocol.TOOL_CALL_END, threadId, runId, messageId, null));
 
-        String text = reply.text() == null ? "" : reply.text();
-        events.add(AguiEvent.text(AguiProtocol.TEXT_MESSAGE_START, threadId, runId, messageId, null));
-        events.add(AguiEvent.text(AguiProtocol.TEXT_MESSAGE_CONTENT, threadId, runId, messageId, text));
-        events.add(AguiEvent.text(AguiProtocol.TEXT_MESSAGE_END, threadId, runId, messageId, null));
+        if (!textAlreadyStreamed) {
+            String text = reply.text() == null ? "" : reply.text();
+            events.add(textStart(threadId, runId, messageId));
+            events.add(textDelta(threadId, runId, messageId, text));
+            events.add(textEnd(threadId, runId, messageId));
+        }
+        events.add(finish(threadId, runId, reply));
+        return List.copyOf(events);
+    }
 
+    /** 回复映射为 TOOL_CALL_* / TEXT_MESSAGE_* / RUN_FINISHED 帧（整段正文单帧送达）。 */
+    public static List<AguiEvent> reply(String threadId, String runId, AgentReply reply) {
+        return reply(threadId, runId, reply, false);
+    }
+
+    /** 终态 RUN_FINISHED 帧（含中断信息）。 */
+    public static AguiEvent finish(String threadId, String runId, AgentReply reply) {
+        String text = reply.text() == null ? "" : reply.text();
         boolean interrupted = hasInterrupt(reply);
         Map<String, Object> outcome = new LinkedHashMap<>();
         outcome.put("status", interrupted ? "interrupted"
@@ -57,8 +89,7 @@ public final class AguiEventMapper {
         } else {
             outcome.put("interrupts", List.of());
         }
-        events.add(AguiEvent.finished(threadId, runId, outcome));
-        return List.copyOf(events);
+        return AguiEvent.finished(threadId, runId, outcome);
     }
 
     /** 是否需要前端呈现写操作确认中断。 */

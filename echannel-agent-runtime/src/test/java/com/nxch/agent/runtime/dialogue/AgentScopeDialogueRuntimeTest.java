@@ -12,6 +12,7 @@ import com.nxch.agent.runtime.rdmp.RequirementCreateTool;
 import com.nxch.agent.runtime.rdmp.RequirementQueryTool;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
+import com.nxch.agent.core.runtime.AnswerStream;
 import com.nxch.agent.core.runtime.DialoguePersona;
 import com.nxch.agent.core.runtime.ThinkingEvent;
 import com.nxch.agent.core.runtime.TurnStatus;
@@ -19,6 +20,8 @@ import com.nxch.agent.core.session.InMemorySessionStore;
 import com.nxch.agent.core.tool.ToolContext;
 import com.nxch.agent.core.tool.ToolRegistry;
 import com.nxch.agent.core.model.ModelGateway;
+import com.nxch.agent.core.model.ModelMessage;
+import com.nxch.agent.core.model.ModelOptions;
 import com.nxch.agent.core.model.ModelOutputIncompleteException;
 import com.nxch.agent.core.model.ModelResponse;
 import java.time.LocalDateTime;
@@ -231,6 +234,50 @@ class AgentScopeDialogueRuntimeTest {
                 assertThat(event.summary()).doesNotContain(term);
             }
         }
+    }
+
+    @Test
+    void streamReplyStreamsAnswerDeltasThroughProtocolJsonChunks() {
+        String answer = "我可以帮你查需求、建需求。";
+        ModelGateway gateway = new ModelGateway() {
+            @Override
+            public ModelResponse chat(java.util.List<ModelMessage> messages, ModelOptions options) {
+                throw new AssertionError("流式链路应走 streamChat");
+            }
+
+            @Override
+            public ModelResponse streamChat(java.util.List<ModelMessage> messages, ModelOptions options,
+                                            java.util.function.Consumer<String> onDelta) {
+                String json = "{\"tool\":null,\"answer\":\"" + answer + "\"}";
+                for (int i = 0; i < json.length(); i += 7) {
+                    onDelta.accept(json.substring(i, Math.min(json.length(), i + 7)));
+                }
+                return ModelResponse.ok(json, 10, 8, "mock");
+            }
+        };
+        AgentScopeDialogueRuntime runtime = runtime(queryClient(), gateway);
+        List<ThinkingEvent> thinking = new ArrayList<>();
+        List<String> deltas = new ArrayList<>();
+        AnswerStream answerStream = new AnswerStream() {
+            @Override
+            public void delta(String text) {
+                deltas.add(text);
+            }
+
+            @Override
+            public void reset() {
+                deltas.add("<RESET>");
+            }
+        };
+
+        AgentReply reply = runtime.invokeStream(
+                request("你能做什么？", List.of()), context, thinking::add, answerStream);
+
+        assertThat(reply.text()).isEqualTo(answer);
+        assertThat(deltas).doesNotContain("<RESET>");
+        assertThat(deltas.size()).isGreaterThan(1);
+        assertThat(String.join("", deltas)).isEqualTo(answer);
+        assertThat(thinking).isNotEmpty();
     }
 
     @Test

@@ -7,6 +7,7 @@ import com.nxch.agent.common.trace.TraceContext;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
 import com.nxch.agent.core.runtime.AgentRuntime;
+import com.nxch.agent.core.runtime.AnswerStream;
 import com.nxch.agent.core.runtime.ThinkingEvent;
 import com.nxch.agent.core.tool.ToolContext;
 import jakarta.servlet.http.HttpServletResponse;
@@ -69,6 +70,7 @@ public class AguiRuntimeEndpoint {
                 : run.runId();
         String trace = traceId == null || traceId.isBlank() ? UUID.randomUUID().toString() : traceId;
 
+        TextStreamer textStreamer = new TextStreamer(emitter, threadId, runId);
         try {
             send(emitter, AguiEvent.of(AguiProtocol.RUN_STARTED, threadId, runId));
             TraceContext.set(trace, taskId, userId);
@@ -85,15 +87,20 @@ public class AguiRuntimeEndpoint {
                         userId == null || userId.isBlank() ? "anonymous" : userId,
                         "nxch", List.of(), "local", threadId,
                         taskId == null || taskId.isBlank() ? runId : taskId, trace);
-                reply = runtime.invokeStream(agentRequest, context, event -> emitThinking(emitter, threadId, runId, event));
+                reply = runtime.invokeStream(agentRequest, context,
+                        event -> emitThinking(emitter, threadId, runId, event), textStreamer);
             }
-            for (AguiEvent event : AguiEventMapper.reply(threadId, runId, reply)) {
+            // 流式增量与终态正文一致时不再重复发送整段；降级/不一致或无增量时由终态帧完整送达
+            boolean consistent = textStreamer.matches(reply.text());
+            textStreamer.close();
+            for (AguiEvent event : AguiEventMapper.reply(threadId, runId, reply, consistent)) {
                 send(emitter, event);
             }
             emitter.complete();
         } catch (Exception e) {
             log.warn("AG-UI 事件流异常 threadId={} traceId={}", threadId, trace, e);
             try {
+                textStreamer.close();
                 send(emitter, AguiEventMapper.error(threadId, runId, trace));
                 emitter.complete();
             } catch (IOException ignored) {
@@ -103,6 +110,68 @@ public class AguiRuntimeEndpoint {
             TraceContext.clear();
         }
         return emitter;
+    }
+
+    /**
+     * 正文增量推送器：首个片段前发 TEXT_MESSAGE_START，片段逐个发 TEXT_MESSAGE_CONTENT，结束时 END；
+     * {@link #reset()} 结束旧 messageId 并在下一片段开启新 messageId，用于丢弃工具轮过渡文本。
+     */
+    private final class TextStreamer implements AnswerStream {
+
+        private final SseEmitter emitter;
+        private final String threadId;
+        private final String runId;
+        private final StringBuilder buffer = new StringBuilder();
+        private int messageSeq;
+        private String activeMessageId;
+
+        private TextStreamer(SseEmitter emitter, String threadId, String runId) {
+            this.emitter = emitter;
+            this.threadId = threadId;
+            this.runId = runId;
+        }
+
+        @Override
+        public void delta(String text) {
+            if (text == null || text.isEmpty()) {
+                return;
+            }
+            try {
+                if (activeMessageId == null) {
+                    messageSeq++;
+                    activeMessageId = messageSeq == 1 ? "msg-" + runId : "msg-" + runId + "-" + messageSeq;
+                    buffer.setLength(0);
+                    send(emitter, AguiEventMapper.textStart(threadId, runId, activeMessageId));
+                }
+                buffer.append(text);
+                send(emitter, AguiEventMapper.textDelta(threadId, runId, activeMessageId, text));
+            } catch (IOException e) {
+                log.debug("AG-UI 客户端已断开，停止推送正文增量 threadId={}", threadId);
+            }
+        }
+
+        @Override
+        public void reset() {
+            close();
+            buffer.setLength(0);
+        }
+
+        /** 当前已流出的正文是否与最终回复完全一致（一致则终态不再重复整段）。 */
+        boolean matches(String finalText) {
+            return activeMessageId != null && buffer.toString().equals(finalText == null ? "" : finalText);
+        }
+
+        void close() {
+            if (activeMessageId == null) {
+                return;
+            }
+            try {
+                send(emitter, AguiEventMapper.textEnd(threadId, runId, activeMessageId));
+            } catch (IOException e) {
+                log.debug("AG-UI 客户端已断开，正文结束帧未送达 threadId={}", threadId);
+            }
+            activeMessageId = null;
+        }
     }
 
     /** 把阶段事件映射为面向用户的中文摘要帧，不携带增量原文。 */

@@ -19,7 +19,7 @@ export interface Usage {
   model: string
 }
 
-export type TurnStatus = 'IN_PROGRESS' | 'NEEDS_CLARIFICATION' | 'COMPLETED' | 'DEGRADED'
+export type TurnStatus = 'IN_PROGRESS' | 'NEEDS_CLARIFICATION' | 'COMPLETED' | 'DEGRADED' | 'CANCELLED'
 
 export interface Clarification {
   fields: string[]
@@ -57,8 +57,38 @@ export interface StreamErrorFrame {
   traceId?: string
 }
 
+/** 助手正文增量帧：reset=true 表示丢弃本轮已显示的过渡文本。 */
+export interface TextDeltaFrame {
+  delta: string
+  reset?: boolean
+}
+
+export interface InterjectionAcceptedFrame {
+  seq: number
+  input?: string
+  state?: string
+}
+
+export interface InterjectionAppliedFrame {
+  seq: number
+  state?: string
+  checkpoint?: string
+}
+
+export interface CancelledFrame {
+  reason: string
+  traceId?: string
+  writeOccurred?: boolean
+  steps?: string[]
+  partialText?: string
+}
+
 export type ChatStreamEvent =
   | { event: 'thinking'; data: ThinkingStep }
+  | { event: 'text-delta'; data: TextDeltaFrame }
+  | { event: 'interjection-accepted'; data: InterjectionAcceptedFrame }
+  | { event: 'interjection-applied'; data: InterjectionAppliedFrame }
+  | { event: 'cancelled'; data: CancelledFrame }
   | { event: 'result'; data: ChatResponse }
   | { event: 'error'; data: StreamErrorFrame }
 
