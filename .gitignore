@@ -19,6 +19,12 @@ dump.rdb
 .DS_Store
 Thumbs.db
 .env.local
+# Docker 部署真实环境文件（含数据库/Redis/模型密钥）；仅保留样例
+.env
+.env.docker
+!.env.docker.example
+# Docker 构建临时上下文（Maven settings 等构建期注入文件）
+.tmp-docker-build/
 .workbuddy/
 .claude/*
 !.claude/CLAUDE.md

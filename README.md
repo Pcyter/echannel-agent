@@ -133,6 +133,17 @@ flowchart TB
 
 依赖方向：`common -> core -> 服务`；`app`/`graph`/`runtime` 依赖 `{common, core}`，`gateway`/`rdmp` 只依赖 `common`；`app -> graph` 走 A2A。禁反向与循环依赖，也不为减少模块数让 `gateway`/`rdmp` 依赖 `core`。
 
+## Docker 全量部署（MySQL + Redis + 五后端 + Nginx 前端）
+
+```powershell
+Copy-Item .env.docker.example .env.docker   # 首次：修改密码/模型密钥
+powershell -ExecutionPolicy Bypass -File scripts/docker-up.ps1
+```
+
+默认访问前端 <http://localhost:8088>、网关 <http://localhost:8080/actuator/health>；MySQL/Redis 宿主端口分别为 **13306/16379**，不会与本机已有的 3306/6379 冲突。MySQL 空数据卷首启自动执行 `scripts/mysql/` 初始化脚本。停止用 `scripts/docker-down.ps1`（保留数据卷），`-Volumes` 才会删除数据库等全部卷。
+
+完整说明见 [Docker 全量部署](docs/docker-deployment.md)，包括仅启动后端、复用外部 MySQL/Redis、Maven 私服构建、SSE 反代、沙箱 override 与故障排查。
+
 ## 内网演示（推荐入口）
 
 目标：单机内网演示「需求平台 + Agent 控制台 + 统一网关」，不接外部模型服务。
@@ -144,9 +155,10 @@ mysql -h127.0.0.1 -uroot -p < scripts/mysql/01_schema.sql
 mysql -h127.0.0.1 -uroot -p rdmpdb < scripts/mysql/02_dict_init.sql
 mysql -h127.0.0.1 -uroot -p rdmpdb < scripts/mysql/03_dict_item_version.sql          # 幂等
 mysql -h127.0.0.1 -uroot -p rdmpdb < scripts/mysql/04_requirement_project_id_nullable.sql  # 幂等，旧库补迁移
+mysql -h127.0.0.1 -uroot -p rdmpdb < scripts/mysql/05_user_auth.sql                         # 幂等，旧库补用户/会话表
 ```
 
-脚本序列固定为 `01 → 02 → 03 → 04`：01 建表（`project_id` 已为可空）、02 初始化三类需求字典、03 补字典项版本列、04 对旧库把 `project_id` 改可空并清理 `PROJECT_STATUS` 字典（幂等，新库执行只输出跳过提示）。
+脚本序列固定为 `01 → 02 → 03 → 04 → 05`：01 建表（`project_id` 已为可空，并含 `t_sys_user` / `t_sys_login_session`）、02 初始化三类需求字典、03 补字典项版本列、04 对旧库把 `project_id` 改可空并清理 `PROJECT_STATUS` 字典（幂等，新库执行只输出跳过提示）、05 对旧库补用户/会话表并幂等插入 6 个内置账号占位行（密码哈希由 RDMP 启动时回填）。
 
 默认库名 `rdmpdb`、账号 `root`；联调环境用 `RDMP_DB_URL` / `RDMP_DB_USER` / `RDMP_DB_PASSWORD` 覆盖（`echannel-agent-rdmp/src/main/resources/application.yml:10-14`）。
 
@@ -171,7 +183,7 @@ bash scripts/demo-up.sh down
 
 | 入口 | 地址 |
 | --- | --- |
-| 前端控制台 | http://localhost:5173 （工作台默认首页 / 需求 / 字典 / 流程 / 运维台；深链 `?view=home\|requirements\|dicts\|graph\|status`；对话在右下浮动抽屉） |
+| 前端控制台 | http://localhost:5173 （需先登录；工作台默认首页 / 需求 / 字典 / 流程 / 运维台 / 用户管理（仅 ADMIN）；深链 `?view=home\|requirements\|dicts\|graph\|status\|users`，未登录登录后回到原深链；对话在右下浮动抽屉） |
 | 网关健康 | http://localhost:8080/actuator/health |
 | Agent 接入健康 | http://localhost:8081/actuator/health |
 | 问答运行时健康 / AgentCard | http://localhost:8082/actuator/health · http://localhost:8082/.well-known/agent-card.json |
@@ -186,10 +198,37 @@ bash scripts/demo-up.sh down
 
 ### 4. 演示环境边界（务必知悉）
 
-- **无鉴权**：操作人取请求头 `X-User-Id`，可伪造；`reviewer` 审批人校验（错误码 1008）是防误操作的**软约束**，不是安全边界。
-- **仅限内网**：网关与 rdmp 的 CORS 全放行，禁止公网暴露。
-- **数据可重置**：演示库为独立 `rdmpdb`，需要重来时可 DROP 后重跑 01/02/03。
+- **已启用登录鉴权**：RDMP 业务接口仅接受 `Authorization: Bearer <token>` 或受信内部凭证 `X-Internal-Token`，浏览器侧 `X-User-Id` 不再作为身份；`reviewer` 审批人校验（错误码 1008）仍是防误操作的软约束。
+- **仅限内网**：网关与 rdmp 的 CORS 全放行，禁止公网暴露；上线前务必覆盖默认密码与内部 Token。
+- **数据可重置**：演示库为独立 `rdmpdb`，需要重来时可 DROP 后重跑 01/02/03/04/05。
 - **不接真模型时**：`local` profile 用 Mock 模型 + 内存会话，零外部依赖；要真模型改 `-Profile newland`（需 `NEWLAND_AUTH_TOKEN`）。
+
+### 5. RDMP 登录与用户管理
+
+内置 6 个账号：`admin`（`ADMIN`）与 `user01`～`user05`（`USER`），初始密码均为 `123456`，首次登录强制改密（密码须 8–64 位且同时包含字母与数字）。用户管理接口 `/api/v1/users` 仅 `ADMIN` 可访问，停用或重置密码会立即撤销目标用户的全部会话。
+
+| 环境变量 | 作用 | 适用服务 |
+| --- | --- | --- |
+| `RDMP_ADMIN_INITIAL_PASSWORD` | 覆盖 `admin` 初始密码（缺省 `123456`），仅为空密码哈希占位行回填，不覆盖已修改密码 | `echannel-agent-rdmp` |
+| `RDMP_INTERNAL_TOKEN` | 内部服务凭证；留空关闭内部通道。Graph/Runtime 调用 RDMP 时需携带 `X-Internal-Token` 才能透传 `X-User-Id` | `echannel-agent-rdmp`、`echannel-agent-runtime` |
+| `WORKFLOW_TOOLS_RDMP_INTERNAL_TOKEN` | Graph 侧 RDMP 内部凭证，需与 `RDMP_INTERNAL_TOKEN` 一致 | `echannel-agent-graph` |
+
+Docker 部署时在 `.env.docker` 中设置上述变量（见 `.env.docker.example`）；本地五进程启动时由 `demo-up.ps1` / `demo-up.sh` 继承宿主环境变量。
+
+快速验证（网关前缀 `/api/rdmp/` 或直连 RDMP `:8084`）：
+
+```bash
+# 未登录应返回 401 / code=1013
+curl -s http://localhost:8080/api/rdmp/api/v1/users
+
+# 登录并保存 Token（首次登录须调用 /change-password 改密后才能访问业务接口）
+TOKEN=$(curl -s -X POST http://localhost:8080/api/rdmp/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"123456"}' | node -pe "JSON.parse(require('fs').readFileSync(0,'utf8')).data.token")
+
+curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/rdmp/api/v1/auth/me
+curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/rdmp/api/v1/users
+```
 
 ## 启动
 

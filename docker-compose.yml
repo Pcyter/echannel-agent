@@ -1,0 +1,257 @@
+# echannel-agent 全量 Docker 编排
+# 启动：scripts/docker-up.ps1（自动使用 .env.docker）；或 docker compose --env-file .env.docker up -d --build
+# 服务：mysql / redis / gateway / app / runtime / rdmp / graph / web
+# 容器内一律用服务名寻址；宿主端口通过 .env.docker 中的 *_HOST_PORT 调整。
+
+name: echannel-agent
+
+x-backend-common: &backend-common
+  restart: unless-stopped
+  networks:
+    - echannel
+
+services:
+  # ---------- 中间件 ----------
+  mysql:
+    image: mysql:8.0
+    container_name: echannel-agent-mysql
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-rdmpdb}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env.docker 设置 MYSQL_ROOT_PASSWORD}
+      MYSQL_USER: ${MYSQL_USER:-rdmp}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在 .env.docker 设置 MYSQL_PASSWORD}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+08:00
+    ports:
+      - "${MYSQL_HOST_PORT:-13306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./deploy/mysql/init/00-use-database.sql:/docker-entrypoint-initdb.d/00-use-database.sql:ro
+      - ./scripts/mysql/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./scripts/mysql/02_dict_init.sql:/docker-entrypoint-initdb.d/02_dict_init.sql:ro
+      - ./scripts/mysql/03_dict_item_version.sql:/docker-entrypoint-initdb.d/03_dict_item_version.sql:ro
+      - ./scripts/mysql/04_requirement_project_id_nullable.sql:/docker-entrypoint-initdb.d/04_requirement_project_id_nullable.sql:ro
+      - ./scripts/mysql/05_user_auth.sql:/docker-entrypoint-initdb.d/05_user_auth.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+    networks:
+      - echannel
+
+  redis:
+    image: redis:7-alpine
+    container_name: echannel-agent-redis
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env.docker 设置 REDIS_PASSWORD}
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    ports:
+      - "${REDIS_HOST_PORT:-16379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    networks:
+      - echannel
+
+  # ---------- 后端五服务 ----------
+  gateway:
+    build:
+      context: .
+      dockerfile: echannel-agent-gateway/Dockerfile
+    image: echannel-agent-gateway:${IMAGE_TAG:-dev}
+    container_name: echannel-agent-gateway
+    <<: *backend-common
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      GATEWAY_ROUTE_AGENT_URI: ${GATEWAY_ROUTE_AGENT_URI:-http://app:8081}
+      GATEWAY_ROUTE_RUNTIME_URI: ${GATEWAY_ROUTE_RUNTIME_URI:-http://runtime:8082}
+      GATEWAY_ROUTE_GRAPH_URI: ${GATEWAY_ROUTE_GRAPH_URI:-http://graph:8085}
+      GATEWAY_ROUTE_RDMP_URI: ${GATEWAY_ROUTE_RDMP_URI:-http://rdmp:8084}
+    ports:
+      - "${GATEWAY_HOST_PORT:-8080}:8080"
+    depends_on:
+      app:
+        condition: service_started
+      runtime:
+        condition: service_started
+      rdmp:
+        condition: service_started
+      graph:
+        condition: service_started
+
+  app:
+    build:
+      context: .
+      dockerfile: echannel-agent-app/Dockerfile
+    image: echannel-agent-app:${IMAGE_TAG:-dev}
+    container_name: echannel-agent-app
+    <<: *backend-common
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env.docker 设置 REDIS_PASSWORD}
+      RDMP_BASE_URL: ${RDMP_BASE_URL:-http://rdmp:8084}
+      A2A_RUNTIME_URL: ${A2A_RUNTIME_URL:-http://runtime:8082}
+      A2A_GRAPH_URL: ${A2A_GRAPH_URL:-http://graph:8085}
+      NEWLAND_BASE_URL: ${NEWLAND_BASE_URL:-}
+      NEWLAND_AUTH_TOKEN: ${NEWLAND_AUTH_TOKEN:-}
+      NEWLAND_MODEL: ${NEWLAND_MODEL:-newland-coding}
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
+      AGNES_API_KEY: ${AGNES_API_KEY:-}
+      AGNES_BASE_URL: ${AGNES_BASE_URL:-}
+      AGNES_MODEL: ${AGNES_MODEL:-agnes-3.0-flash}
+    ports:
+      - "${APP_HOST_PORT:-8081}:8081"
+    volumes:
+      - app-logs:/app/logs
+    depends_on:
+      redis:
+        condition: service_healthy
+      rdmp:
+        condition: service_started
+      runtime:
+        condition: service_started
+
+  runtime:
+    build:
+      context: .
+      dockerfile: echannel-agent-runtime/Dockerfile
+    image: echannel-agent-runtime:${IMAGE_TAG:-dev}
+    container_name: echannel-agent-runtime
+    <<: *backend-common
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env.docker 设置 REDIS_PASSWORD}
+      RDMP_BASE_URL: ${RDMP_BASE_URL:-http://rdmp:8084}
+      RDMP_INTERNAL_TOKEN: ${RDMP_INTERNAL_TOKEN:-}
+      A2A_BASE_URL: ${A2A_BASE_URL:-http://runtime:8082}
+      A2A_TASK_STORE_DIR: /app/data/a2a-tasks
+      AGENTSCOPE_WORKSPACE: /app/data/workspace
+      AGENT_HARNESS_SANDBOX_ENABLED: ${AGENT_HARNESS_SANDBOX_ENABLED:-false}
+      AGENT_HARNESS_DISTRIBUTED_ENABLED: ${AGENT_HARNESS_DISTRIBUTED_ENABLED:-false}
+      AGENT_HARNESS_SANDBOX_IMAGE: ${AGENT_HARNESS_SANDBOX_IMAGE:-ubuntu:24.04}
+      NEWLAND_BASE_URL: ${NEWLAND_BASE_URL:-}
+      NEWLAND_AUTH_TOKEN: ${NEWLAND_AUTH_TOKEN:-}
+      NEWLAND_MODEL: ${NEWLAND_MODEL:-newland-coding}
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
+      AGNES_API_KEY: ${AGNES_API_KEY:-}
+      AGNES_BASE_URL: ${AGNES_BASE_URL:-}
+      AGNES_MODEL: ${AGNES_MODEL:-agnes-3.0-flash}
+    ports:
+      - "${RUNTIME_HOST_PORT:-8082}:8082"
+    volumes:
+      - runtime-a2a-tasks:/app/data/a2a-tasks
+      - runtime-workspace:/app/data/workspace
+      - runtime-logs:/app/logs
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  rdmp:
+    build:
+      context: .
+      dockerfile: echannel-agent-rdmp/Dockerfile
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      RDMP_DB_URL: ${RDMP_DB_URL:-jdbc:mysql://mysql:3306/rdmpdb?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
+      RDMP_DB_USER: ${RDMP_DB_USER:-rdmp}
+      RDMP_DB_PASSWORD: ${RDMP_DB_PASSWORD:?请在 .env.docker 设置 RDMP_DB_PASSWORD}
+      RDMP_ADMIN_INITIAL_PASSWORD: ${RDMP_ADMIN_INITIAL_PASSWORD:-123456}
+      RDMP_INTERNAL_TOKEN: ${RDMP_INTERNAL_TOKEN:-}
+    image: echannel-agent-rdmp:${IMAGE_TAG:-dev}
+    container_name: echannel-agent-rdmp
+    <<: *backend-common
+    ports:
+      - "${RDMP_HOST_PORT:-8084}:8084"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  graph:
+    build:
+      context: .
+      dockerfile: echannel-agent-graph/Dockerfile
+    image: echannel-agent-graph:${IMAGE_TAG:-dev}
+    container_name: echannel-agent-graph
+    <<: *backend-common
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      A2A_BASE_URL: ${A2A_BASE_URL:-http://graph:8085}
+      A2A_RUNTIME_URL: ${A2A_RUNTIME_URL:-http://runtime:8082}
+      A2A_DELEGATE_ENABLED: ${A2A_DELEGATE_ENABLED:-true}
+      RDMP_URL: ${RDMP_URL:-http://rdmp:8084}
+      WORKFLOW_TOOLS_MODE: ${WORKFLOW_TOOLS_MODE:-rdmp}
+      WORKFLOW_TOOLS_USER_ID: ${WORKFLOW_TOOLS_USER_ID:-workflow-agent}
+      WORKFLOW_TOOLS_RDMP_INTERNAL_TOKEN: ${WORKFLOW_TOOLS_RDMP_INTERNAL_TOKEN:-}
+      WORKFLOW_TOOLS_AFTER_PERSIST: ${WORKFLOW_TOOLS_AFTER_PERSIST:-submit-review}
+      GRAPH_CHECKPOINT_FOLDER: /app/data/graph-checkpoints
+    ports:
+      - "${GRAPH_HOST_PORT:-8085}:8085"
+    volumes:
+      - graph-checkpoints:/app/data/graph-checkpoints
+      - graph-logs:/app/logs
+    depends_on:
+      runtime:
+        condition: service_started
+      rdmp:
+        condition: service_started
+
+  # ---------- 前端 ----------
+  web:
+    build:
+      context: .
+      dockerfile: echannel-agent-web/Dockerfile
+      args:
+        VITE_API_BASE: ${VITE_API_BASE:-/api/agent/api/v1}
+        VITE_GATEWAY_URL: ${VITE_GATEWAY_URL:-}
+        VITE_WORKFLOW_WRITE_PATH: ${VITE_WORKFLOW_WRITE_PATH:-on}
+    image: echannel-agent-web:${IMAGE_TAG:-dev}
+    container_name: echannel-agent-web
+    restart: unless-stopped
+    ports:
+      - "${WEB_HTTP_PORT:-8088}:80"
+    depends_on:
+      gateway:
+        condition: service_started
+    networks:
+      - echannel
+
+networks:
+  echannel:
+    driver: bridge
+
+volumes:
+  mysql-data:
+  redis-data:
+  app-logs:
+  runtime-a2a-tasks:
+  runtime-workspace:
+  runtime-logs:
+  graph-checkpoints:
+  graph-logs:
