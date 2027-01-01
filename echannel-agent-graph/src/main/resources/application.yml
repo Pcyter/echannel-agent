@@ -35,6 +35,7 @@ agent:
     rdmp-url: ${RDMP_URL:http://localhost:8084}
     timeout-ms: ${WORKFLOW_TOOLS_TIMEOUT_MS:5000}
     default-user-id: ${WORKFLOW_TOOLS_USER_ID:workflow-agent}
+    rdmp-internal-token: ${WORKFLOW_TOOLS_RDMP_INTERNAL_TOKEN:}
     # 新建需求落库后：submit-review 交回评审队列（默认）；none 保持 DRAFT
     after-persist: ${WORKFLOW_TOOLS_AFTER_PERSIST:submit-review}
 

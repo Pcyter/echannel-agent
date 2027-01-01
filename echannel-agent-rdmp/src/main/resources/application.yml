@@ -17,6 +17,14 @@ mybatis-flex:
   configuration:
     map-underscore-to-camel-case: true
 
+rdmp:
+  auth:
+    # 默认内置密码 123456；生产请通过 RDMP_ADMIN_INITIAL_PASSWORD 覆盖
+    admin-initial-password: ${RDMP_ADMIN_INITIAL_PASSWORD:123456}
+    # 内部服务凭证，留空表示关闭内部通道
+    internal-token: ${RDMP_INTERNAL_TOKEN:}
+    session-ttl-hours: ${RDMP_SESSION_TTL_HOURS:8}
+
 management:
   endpoints:
     web:

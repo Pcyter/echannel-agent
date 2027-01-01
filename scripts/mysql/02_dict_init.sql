@@ -2,8 +2,10 @@
 -- RDMP 需求平台管理 · 字典初始化（BE-02）
 -- 依据：技术设计 §3.2 / 需求梳理 §5.4（三类字典；项目管理能力已下线，PROJECT_STATUS 不再初始化）
 -- 口径：INSERT IGNORE 幂等；code 稳定不可改；color 用 Element Plus 语义色
--- 执行：mysql -h127.0.0.1 -uroot -p rdmpdb < scripts/mysql/02_dict_init.sql
+-- 执行：mysql --default-character-set=utf8mb4 -h127.0.0.1 -uroot -p rdmpdb < scripts/mysql/02_dict_init.sql
 -- ============================================================
+
+SET NAMES utf8mb4;
 
 -- 字典类型（3 类）
 INSERT IGNORE INTO t_sys_dict_type (dict_type, name, remark, status, created_by) VALUES

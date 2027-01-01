@@ -30,6 +30,7 @@ class RdmpRequirementWorkflowToolsTest {
     private final Map<String, String> responses = new ConcurrentHashMap<>();
     private final Map<String, Integer> statuses = new ConcurrentHashMap<>();
     private final List<String> requests = new CopyOnWriteArrayList<>();
+    private final List<String> receivedTokens = new CopyOnWriteArrayList<>();
 
     @BeforeEach
     void setUp() throws IOException {
@@ -52,6 +53,7 @@ class RdmpRequirementWorkflowToolsTest {
         String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         requests.add(key + "?" + (query == null ? "" : query) + "#" + body
                 + "|user=" + exchange.getRequestHeaders().getFirst("X-User-Id"));
+        receivedTokens.add(exchange.getRequestHeaders().getFirst("X-Internal-Token"));
         String response = responses.getOrDefault(key, "{\"code\":1001,\"message\":\"not found\"}");
         int status = statuses.getOrDefault(key, 200);
         byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
@@ -65,6 +67,24 @@ class RdmpRequirementWorkflowToolsTest {
     private static String record(long id, String reqCode, String status, int version) {
         return "{\"id\":" + id + ",\"reqCode\":\"" + reqCode + "\",\"title\":\"标题\",\"status\":\"" + status
                 + "\",\"version\":" + version + "}";
+    }
+
+    @Test
+    @DisplayName("内部服务凭证按配置发送并保留终端用户标识")
+    void internalTokenIsSentWhenConfigured() {
+        responses.put("GET /api/v1/requirements",
+                "{\"code\":0,\"message\":\"ok\",\"data\":{\"total\":0,\"records\":[]}}");
+        assertThat(tools.findSimilarRequirements("登录")).isEmpty();
+        assertThat(receivedTokens).containsExactly((String) null);
+
+        receivedTokens.clear();
+        requests.clear();
+        RdmpRequirementWorkflowTools secured = new RdmpRequirementWorkflowTools(
+                "http://127.0.0.1:" + server.getAddress().getPort(), Duration.ofSeconds(5),
+                "workflow-agent", "submit-review", "graph-secret");
+        assertThat(secured.findSimilarRequirements("登录")).isEmpty();
+        assertThat(receivedTokens).containsExactly("graph-secret");
+        assertThat(requests.get(0)).contains("|user=workflow-agent");
     }
 
     @Test

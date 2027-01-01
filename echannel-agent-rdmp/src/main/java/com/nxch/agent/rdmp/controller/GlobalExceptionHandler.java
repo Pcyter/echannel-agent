@@ -2,6 +2,7 @@ package com.nxch.agent.rdmp.controller;
 
 import com.nxch.agent.common.api.ApiResponse;
 import com.nxch.agent.rdmp.service.BizException;
+import com.nxch.agent.rdmp.service.ConflictBizException;
 import com.nxch.agent.common.trace.TraceContext;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
@@ -40,14 +41,27 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(ApiResponse.fail(1006, message));
     }
 
-    /** 业务异常（ADR-20261213-03）：1001→404，其余业务码→400；响应体 code 保持业务码。 */
+    /** 业务异常（ADR-20261213-03 + add-rdmp-user-auth）：按业务码映射 HTTP 状态，响应体 code 保持业务码。 */
     @ExceptionHandler(BizException.class)
     public ResponseEntity<ApiResponse<Void>> handleBiz(BizException e, HttpServletRequest request) {
-        HttpStatus status = e.getCode() == 1001 ? HttpStatus.NOT_FOUND : HttpStatus.BAD_REQUEST;
+        HttpStatus status = statusFor(e);
         log.warn("request.rejected code={} method={} path={} operator={} reason={}",
                 e.getCode(), request.getMethod(), request.getRequestURI(),
                 TraceContext.userIdOr("anonymous"), e.getMessage());
         return ResponseEntity.status(status).body(ApiResponse.fail(e.getCode(), e.getMessage()));
+    }
+
+    private static HttpStatus statusFor(BizException e) {
+        if (e instanceof ConflictBizException) {
+            return HttpStatus.CONFLICT;
+        }
+        return switch (e.getCode()) {
+            case 1001 -> HttpStatus.NOT_FOUND;
+            case 1011, 1012, 1013 -> HttpStatus.UNAUTHORIZED;
+            case 1015, 1016 -> HttpStatus.FORBIDDEN;
+            case 1017 -> HttpStatus.CONFLICT;
+            default -> HttpStatus.BAD_REQUEST;
+        };
     }
 
     /** 参数类型不匹配（B-06）：400 + 统一信封，消除 500/HTML 双态与异常解析器英文报错。 */

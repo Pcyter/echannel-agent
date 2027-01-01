@@ -1,5 +1,6 @@
 package com.nxch.agent.rdmp.mcp;
 
+import com.nxch.agent.rdmp.auth.AuthContext;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -23,9 +24,10 @@ public class McpToolCallContext {
     public static final String HEADER_TRACE_ID = "X-Trace-Id";
     public static final String HEADER_ALLOWED_TOOLS = "X-Allowed-Tools";
 
-    /** 调用方用户标识；无请求上下文时为空。 */
+    /** 调用方用户标识：认证账号优先，仅受信内部通道接受 X-User-Id。 */
     public String userId() {
-        return header(HEADER_USER_ID);
+        String operator = AuthContext.operator();
+        return "anonymous".equals(operator) ? header(HEADER_USER_ID) : operator;
     }
 
     /** 链路追踪标识；无请求上下文时为空。 */

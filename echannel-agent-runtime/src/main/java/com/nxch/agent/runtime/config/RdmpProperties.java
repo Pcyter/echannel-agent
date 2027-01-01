@@ -17,6 +17,9 @@ public class RdmpProperties {
     /** 读取超时（毫秒）。 */
     private int readTimeoutMs = 3000;
 
+    /** RDMP 内部服务凭证（对应请求头 X-Internal-Token）。 */
+    private String internalToken = "";
+
     public String getBaseUrl() {
         return baseUrl;
     }
@@ -39,5 +42,13 @@ public class RdmpProperties {
 
     public void setReadTimeoutMs(int readTimeoutMs) {
         this.readTimeoutMs = readTimeoutMs;
+    }
+
+    public String getInternalToken() {
+        return internalToken == null ? "" : internalToken;
+    }
+
+    public void setInternalToken(String internalToken) {
+        this.internalToken = internalToken == null ? "" : internalToken;
     }
 }

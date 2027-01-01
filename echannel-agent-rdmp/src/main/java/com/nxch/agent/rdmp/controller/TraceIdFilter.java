@@ -27,8 +27,8 @@ public class TraceIdFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
         String traceId = headerOr(request, TRACE_HEADER, UUID.randomUUID().toString());
-        String userId = headerOr(request, USER_HEADER, "anonymous");
-        TraceContext.set(traceId, null, userId);
+        // 身份由 AuthFilter 建立：此处不再信任 X-User-Id
+        TraceContext.set(traceId, null, "anonymous");
         response.setHeader(TRACE_HEADER, traceId);
         try {
             filterChain.doFilter(request, response);

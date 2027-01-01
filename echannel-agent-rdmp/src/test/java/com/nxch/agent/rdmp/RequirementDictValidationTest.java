@@ -1,5 +1,6 @@
 package com.nxch.agent.rdmp;
 
+import com.nxch.agent.rdmp.auth.AuthContext;
 import com.nxch.agent.rdmp.entity.ReqHistory;
 import com.nxch.agent.rdmp.entity.ReqRequirement;
 import com.nxch.agent.rdmp.mapper.ReqHistoryMapper;
@@ -41,11 +42,12 @@ class RequirementDictValidationTest {
 
     @BeforeEach
     void setUp() {
-        TraceContext.set("t-dict-validation", null, "rxw");
+        AuthContext.set(new AuthContext.Principal(1L, null, "rxw", "USER", false, false));
     }
 
     @AfterEach
     void clearTrace() {
+        AuthContext.clear();
         TraceContext.clear();
     }
 

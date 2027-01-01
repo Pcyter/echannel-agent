@@ -33,6 +33,7 @@ public class RdmpRequirementWorkflowTools implements RequirementWorkflowTools {
 
     private static final String HEADER_USER_ID = "X-User-Id";
     private static final String HEADER_TRACE_ID = "X-Trace-Id";
+    private static final String HEADER_INTERNAL_TOKEN = "X-Internal-Token";
 
     /** 落库后处理口径：交回评审（默认）或保持 DRAFT。 */
     public static final String AFTER_PERSIST_SUBMIT_REVIEW = "submit-review";
@@ -42,19 +43,26 @@ public class RdmpRequirementWorkflowTools implements RequirementWorkflowTools {
     private final Duration timeout;
     private final String defaultUserId;
     private final String afterPersist;
+    private final String internalToken;
     private final HttpClient http;
 
     public RdmpRequirementWorkflowTools(String baseUrl, Duration timeout, String defaultUserId) {
-        this(baseUrl, timeout, defaultUserId, AFTER_PERSIST_SUBMIT_REVIEW);
+        this(baseUrl, timeout, defaultUserId, AFTER_PERSIST_SUBMIT_REVIEW, "");
     }
 
     public RdmpRequirementWorkflowTools(String baseUrl, Duration timeout, String defaultUserId,
                                         String afterPersist) {
+        this(baseUrl, timeout, defaultUserId, afterPersist, "");
+    }
+
+    public RdmpRequirementWorkflowTools(String baseUrl, Duration timeout, String defaultUserId,
+                                        String afterPersist, String internalToken) {
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.timeout = timeout;
         this.defaultUserId = defaultUserId == null || defaultUserId.isBlank() ? "workflow-agent" : defaultUserId;
         this.afterPersist = AFTER_PERSIST_NONE.equalsIgnoreCase(afterPersist == null ? "" : afterPersist.trim())
                 ? AFTER_PERSIST_NONE : AFTER_PERSIST_SUBMIT_REVIEW;
+        this.internalToken = internalToken == null ? "" : internalToken.trim();
         this.http = HttpClient.newBuilder().connectTimeout(timeout).build();
     }
 
@@ -207,6 +215,9 @@ public class RdmpRequirementWorkflowTools implements RequirementWorkflowTools {
                 .header("Accept", "application/json")
                 .header(HEADER_USER_ID, userId)
                 .header(HEADER_TRACE_ID, traceId == null || traceId.isBlank() ? "-" : traceId);
+        if (!internalToken.isEmpty()) {
+            builder.header(HEADER_INTERNAL_TOKEN, internalToken);
+        }
         try {
             if ("POST".equals(method)) {
                 String payload = body == null ? "{}" : MAPPER.writeValueAsString(body);

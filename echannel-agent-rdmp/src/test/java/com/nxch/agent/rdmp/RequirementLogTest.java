@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.nxch.agent.rdmp.auth.AuthContext;
 import com.nxch.agent.rdmp.entity.ReqRequirement;
 import com.nxch.agent.rdmp.mapper.ReqHistoryMapper;
 import com.nxch.agent.rdmp.mapper.ReqRequirementMapper;
@@ -48,7 +49,7 @@ class RequirementLogTest {
 
     @BeforeEach
     void attach() {
-        TraceContext.set("t-log", null, "reviewer-a");
+        AuthContext.set(new AuthContext.Principal(1L, null, "reviewer-a", "USER", false, false));
         appender.start();
         serviceLogger.addAppender(appender);
     }
@@ -57,6 +58,7 @@ class RequirementLogTest {
     void detach() {
         serviceLogger.detachAppender(appender);
         appender.stop();
+        AuthContext.clear();
         TraceContext.clear();
     }
 
@@ -90,7 +92,7 @@ class RequirementLogTest {
     @Test
     void 非审批人拒绝留下WARN() {
         when(requirementMapper.selectOneById(1L)).thenReturn(reviewing());
-        TraceContext.set("t-log", null, "someone-else");
+        AuthContext.set(new AuthContext.Principal(2L, null, "someone-else", "USER", false, false));
 
         assertThatThrownBy(() -> service.transition(1L, "approve", null, 3))
                 .isInstanceOf(BizException.class)

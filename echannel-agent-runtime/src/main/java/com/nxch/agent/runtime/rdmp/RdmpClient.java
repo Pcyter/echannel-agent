@@ -44,15 +44,25 @@ public class RdmpClient {
             };
 
     private final RestClient rest;
+    private final String internalToken;
 
     public RdmpClient(RdmpProperties props) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(props.getConnectTimeoutMs());
         factory.setReadTimeout(props.getReadTimeoutMs());
+        this.internalToken = props.getInternalToken();
         this.rest = RestClient.builder()
                 .baseUrl(props.getBaseUrl())
                 .requestFactory(factory)
                 .build();
+    }
+
+    private org.springframework.http.HttpHeaders internalHeaders() {
+        org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+        if (!internalToken.isEmpty()) {
+            headers.set("X-Internal-Token", internalToken);
+        }
+        return headers;
     }
 
     /**
@@ -130,6 +140,7 @@ public class RdmpClient {
                 .header("Content-Type", "application/json")
                 .header("X-User-Id", userId)
                 .header("X-Trace-Id", TraceContext.traceIdOr("-"))
+                .headers(h -> h.putAll(internalHeaders()))
                 .body(body)
                 .retrieve()
                 .body(VIEW_TYPE));
@@ -144,6 +155,7 @@ public class RdmpClient {
                 .header("Content-Type", "application/json")
                 .header("X-User-Id", userId)
                 .header("X-Trace-Id", TraceContext.traceIdOr("-"))
+                .headers(h -> h.putAll(internalHeaders()))
                 .body(body)
                 .retrieve()
                 .body(VIEW_TYPE));
@@ -154,6 +166,7 @@ public class RdmpClient {
         return call(TOOL_APPROVE, () -> rest.get()
                 .uri("/api/v1/requirements/{id}", id)
                 .header("X-User-Id", "agent-reader")
+                .headers(h -> h.putAll(internalHeaders()))
                 .retrieve()
                 .body(DETAIL_TYPE));
     }
@@ -182,6 +195,7 @@ public class RdmpClient {
                             .build();
                 })
                 .header("X-User-Id", "agent-reader")
+                .headers(h -> h.putAll(internalHeaders()))
                 .retrieve()
                 .body(PAGE_TYPE));
     }

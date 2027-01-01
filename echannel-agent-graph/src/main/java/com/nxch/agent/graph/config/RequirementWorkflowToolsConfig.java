@@ -25,6 +25,6 @@ public class RequirementWorkflowToolsConfig {
     public RequirementWorkflowTools rdmpRequirementWorkflowTools(RequirementWorkflowToolsProperties properties) {
         return new RdmpRequirementWorkflowTools(properties.rdmpUrl(),
                 Duration.ofMillis(properties.timeoutMs()), properties.defaultUserId(),
-                properties.afterPersist());
+                properties.afterPersist(), properties.rdmpInternalToken());
     }
 }

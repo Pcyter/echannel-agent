@@ -1,5 +1,6 @@
 package com.nxch.agent.rdmp;
 
+import com.nxch.agent.rdmp.auth.AuthContext;
 import com.nxch.agent.rdmp.entity.ReqHistory;
 import com.nxch.agent.rdmp.entity.ReqRequirement;
 import com.nxch.agent.rdmp.mapper.ReqHistoryMapper;
@@ -32,12 +33,13 @@ class RequirementApprovalWithoutCallbackTest {
 
     @AfterEach
     void clearTrace() {
+        AuthContext.clear();
         TraceContext.clear();
     }
 
     @Test
     void 审批通过只写TRANSITION历史() {
-        TraceContext.set("t-approve", null, "reviewer-a");
+        AuthContext.set(new AuthContext.Principal(1L, null, "reviewer-a", "USER", false, false));
         ReqRequirement reviewing = new ReqRequirement();
         reviewing.setId(1L);
         reviewing.setReqCode("REQ-20261223-0001");

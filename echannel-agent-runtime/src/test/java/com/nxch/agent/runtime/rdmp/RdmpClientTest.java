@@ -27,6 +27,7 @@ class RdmpClientTest {
     private final List<String> receivedPaths = new ArrayList<>();
     private final List<String> receivedQueries = new ArrayList<>();
     private final List<String> receivedUsers = new ArrayList<>();
+    private final List<String> receivedTokens = new ArrayList<>();
     private volatile String responseBody = "";
     private volatile int responseStatus = 200;
 
@@ -37,6 +38,7 @@ class RdmpClientTest {
             receivedPaths.add(exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath());
             receivedQueries.add(String.valueOf(exchange.getRequestURI().getQuery()));
             receivedUsers.add(exchange.getRequestHeaders().getFirst("X-User-Id"));
+            receivedTokens.add(exchange.getRequestHeaders().getFirst("X-Internal-Token"));
             byte[] out = responseBody.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
             exchange.sendResponseHeaders(responseStatus, out.length == 0 ? -1 : out.length);
@@ -154,6 +156,30 @@ class RdmpClientTest {
         assertThatThrownBy(() -> client.detail(7L))
                 .isInstanceOf(RdmpUnavailableException.class)
                 .hasMessageContaining("需求平台暂时不可用");
+    }
+
+    @Test
+    void internalTokenIsSentWhenConfigured() {
+        responseBody = "{\"code\":0,\"message\":\"ok\",\"data\":" + VIEW_JSON + ",\"traceId\":\"tr1\"}";
+        client.create(new CreateRequirementRequest("登录失败重试", null, null, null, null, null, null), "alice");
+        assertThat(receivedTokens).containsExactly((String) null);
+
+        receivedTokens.clear();
+        RdmpProperties securedProps = new RdmpProperties();
+        securedProps.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+        securedProps.setInternalToken("runtime-secret");
+        new RdmpClient(securedProps).detail(7L);
+        assertThat(receivedTokens).containsExactly("runtime-secret");
+    }
+
+    @Test
+    void unauthorizedErrorBodyIsConvertedToUnifiedErrorCode() {
+        responseStatus = 401;
+        responseBody = "{\"code\":1013,\"message\":\"请先登录\",\"data\":null,\"traceId\":\"tr-401\"}";
+        assertThatThrownBy(() -> client.detail(7L))
+                .isInstanceOf(ToolException.class)
+                .hasMessageContaining("RDMP code=1013")
+                .hasMessageContaining("请先登录");
     }
 
     @Test

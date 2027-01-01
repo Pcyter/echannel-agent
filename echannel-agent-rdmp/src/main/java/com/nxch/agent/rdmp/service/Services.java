@@ -1,9 +1,9 @@
 package com.nxch.agent.rdmp.service;
 
-import com.nxch.agent.common.trace.TraceContext;
+import com.nxch.agent.rdmp.auth.AuthContext;
 
 /**
- * 服务层共用小工具：操作人（BR-08 口径）、空串判断、乐观锁版本校验（1005）。
+ * 服务层共用小工具：操作人（认证上下文口径）、空串判断、乐观锁版本校验（1005）。
  * 只收「三处以上逐字重复且语义固定」的实现，避免各服务各写一份。
  */
 final class Services {
@@ -11,9 +11,9 @@ final class Services {
     private Services() {
     }
 
-    /** 操作人：X-User-Id 透传，缺省 anonymous。 */
+    /** 操作人：认证账号优先，仅受信内部通道接受 X-User-Id。 */
     static String operator() {
-        return TraceContext.userIdOr("anonymous");
+        return AuthContext.operator();
     }
 
     static boolean notBlank(String value) {
