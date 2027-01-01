@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import ShellSidebar from './components/ShellSidebar.vue'
 import ShellTopbar from './components/ShellTopbar.vue'
-import AssistantDock from './components/AssistantDock.vue'
+import AiView from './views/AiView.vue'
 import HomeView from './views/HomeView.vue'
 import RequirementsView from './views/RequirementsView.vue'
 import DictsView from './views/DictsView.vue'
@@ -19,8 +19,8 @@ import { resolveView, VIEW_TITLES, type ViewName } from './home/modules'
 /**
  * 控制台外壳（web-console-redesign P1）：
  * - 登录/改密门禁沿用既有 auth 逻辑，门禁阶段不渲染侧栏外壳、不改写 URL
- * - 外壳为「左侧深色侧栏 + 顶栏 + 主区」，侧栏承载跨模块唯一导航（AI 视图于 P6 接入）
- * - 深链：?view=home|requirements|dicts|graph|status|users（P6 增加 ai），未识别或缺失落 home；
+ * - 外壳为「左侧深色侧栏 + 顶栏 + 主区」，侧栏承载跨模块唯一导航（7 项，含管理员可见的用户管理）
+ * - 深链：?view=home|requirements|dicts|graph|status|users|ai，未识别或缺失落 home；
  *   graph 另支持 workflowId；switchTo 保留其它查询参数
  */
 const activeView = ref<ViewName>('home')
@@ -115,6 +115,7 @@ onUnmounted(() => {
       :is-admin="isAdmin"
       :mobile-open="mobileOpen"
       :user-label="userLabel"
+      :show-ai="true"
       @select="switchTo"
       @close="mobileOpen = false"
     />
@@ -133,9 +134,9 @@ onUnmounted(() => {
         <GraphWorkflowView v-else-if="activeView === 'graph'" />
         <UsersView v-else-if="activeView === 'users'" />
         <StatusView v-else-if="activeView === 'status'" />
+        <AiView v-else-if="activeView === 'ai'" />
       </main>
     </div>
-    <AssistantDock />
   </div>
 </template>
 

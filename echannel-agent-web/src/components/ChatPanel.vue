@@ -21,6 +21,7 @@ import type {
  * 会话历史收进「历史」按钮，点开才浮出（不常驻占宽），组件本身仍复用 ConversationSidebar。
  */
 
+const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const emit = defineEmits<{ (e: 'close'): void }>()
 
 interface RetryContext {
@@ -68,8 +69,8 @@ const loading = ref(false)
 const authorizedTools = ref<string[]>([])
 const historyItems = ref<ConversationSummary[]>([])
 const historyAvailable = ref(true)
-/** 抽屉里历史默认收起，点「历史」才浮出 */
-const historyOpen = ref(false)
+/** 抽屉里历史默认收起；整页嵌入时宽屏常驻、窄屏收起由「历史」按钮浮出 */
+const historyOpen = ref(props.embedded && window.innerWidth >= 1024)
 /** 当前加载阶段的最新摘要，替换静态「正在理解并处理…」 */
 const loadingSummary = ref('')
 const activeStream = ref<StreamHandle | null>(null)
@@ -758,7 +759,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="chat">
+  <section class="chat" :class="{ 'chat--embedded': embedded }">
     <header class="chat__head">
       <div class="chat__head-left">
         <button class="ghost chat__toggle" type="button" @click="historyOpen = !historyOpen">历史</button>
@@ -769,7 +770,7 @@ onMounted(async () => {
       </div>
       <div class="chat__head-right">
         <button class="ghost" type="button" @click="newConversation">新建会话</button>
-        <button class="icon-btn" type="button" aria-label="关闭 AI 助手" @click="emit('close')">✕</button>
+        <button v-if="!embedded" class="icon-btn" type="button" aria-label="关闭 AI 助手" @click="emit('close')">✕</button>
       </div>
     </header>
 
@@ -1027,6 +1028,30 @@ onMounted(async () => {
   width: 248px;
   z-index: 6;
   box-shadow: 8px 0 24px rgba(23, 37, 63, 0.08);
+}
+
+/* 整页嵌入模式：会话列表常驻占宽，宽屏与对话主体、上下文栏并列 */
+.chat--embedded .chat__body :deep(.history) {
+  position: static;
+  width: 240px;
+  min-width: 240px;
+  z-index: auto;
+  box-shadow: none;
+  background: var(--c-paper);
+}
+
+@media (max-width: 1023px) {
+  .chat--embedded .chat__body :deep(.history) {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(280px, 86vw);
+    min-width: 0;
+    z-index: 6;
+    box-shadow: var(--shadow-float);
+    background: var(--c-surface);
+  }
 }
 
 .chat__main {

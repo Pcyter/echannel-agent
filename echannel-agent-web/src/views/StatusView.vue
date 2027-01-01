@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { api } from '../api/client'
 import { errText } from '../rdmp/errors'
+import PendingBlock from '../components/PendingBlock.vue'
 import type { HealthSummary, ToolInfo } from '../types'
 
 /**
@@ -75,6 +76,13 @@ function permTagType(permission: string): 'success' | 'warning' {
         </p>
       </div>
       <div class="status-view__actions">
+        <span
+          class="status-pill"
+          :class="{ 'status-pill--error': !!error, 'status-pill--ok': !!summary && !error }"
+        >
+          <span class="status-pill__dot" aria-hidden="true" />
+          {{ error ? '接口暂不可达' : summary ? '核心系统运行正常' : '检查中' }}
+        </span>
         <span v-if="loadedAt" class="muted status-view__time">最近刷新 {{ loadedAt }}</span>
         <el-button size="small" :loading="loading" :disabled="loading" @click="load">刷新</el-button>
       </div>
@@ -128,15 +136,80 @@ function permTagType(permission: string): 'success' | 'warning' {
         <el-table-column prop="description" label="用途与边界" min-width="320" show-overflow-tooltip />
       </el-table>
     </div>
+
+    <div class="status-view__pending">
+      <PendingBlock title="请求量 / 响应时间曲线" hint="时序指标待接口接入" />
+      <PendingBlock title="实时告警" hint="告警列表与规则待接口接入" />
+      <PendingBlock title="定时任务" hint="调度任务状态待接口接入" />
+      <PendingBlock title="服务健康度" hint="微服务可用率明细待接口接入" />
+      <PendingBlock title="值班日历" hint="值班排班待接口接入" />
+    </div>
   </div>
 </template>
 
 <style scoped>
 .status-view {
   padding: 18px 24px 24px;
-  max-width: 1080px;
+  max-width: 1280px;
   margin: 0 auto;
   width: 100%;
+  min-width: 0;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--c-line);
+  background: var(--c-surface);
+  color: var(--c-ink-2);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+
+.status-pill__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--c-ink-3);
+}
+
+.status-pill--ok .status-pill__dot {
+  background: var(--c-accent);
+}
+
+.status-pill--error .status-pill__dot {
+  background: var(--c-red);
+}
+
+.status-view__pending {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+
+@media (max-width: 1100px) {
+  .status-view__pending {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .status-view {
+    padding: 12px 14px 18px;
+  }
+
+  .status-view__pending {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .status-view__block-head {
+    flex-direction: column;
+    gap: 4px;
+  }
 }
 
 .status-view__head {
@@ -159,10 +232,10 @@ function permTagType(permission: string): 'success' | 'warning' {
 }
 
 .status-view__head code {
-  background: #f2f4f8;
-  border-radius: 4px;
+  background: var(--c-paper);
+  border-radius: var(--r-sm);
   padding: 1px 4px;
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 
 .status-view__actions {
@@ -209,27 +282,29 @@ function permTagType(permission: string): 'success' | 'warning' {
 }
 
 .status-card {
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 12px 14px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-lg);
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  box-shadow: var(--shadow-card);
 }
 
 .status-card__value {
-  font-size: 18px;
+  font-size: var(--fs-20);
   font-weight: 700;
+  color: var(--c-ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .status-card__label {
-  font-size: 12px;
-  color: #7a8699;
+  font-size: var(--fs-12);
+  color: var(--c-ink-3);
 }
 
 @media (max-width: 900px) {
