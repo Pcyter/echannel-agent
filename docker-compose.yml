@@ -111,6 +111,9 @@ services:
       RDMP_BASE_URL: ${RDMP_BASE_URL:-http://rdmp:8084}
       A2A_RUNTIME_URL: ${A2A_RUNTIME_URL:-http://runtime:8082}
       A2A_GRAPH_URL: ${A2A_GRAPH_URL:-http://graph:8085}
+      AGENT_HARNESS_SANDBOX_ENABLED: ${AGENT_HARNESS_SANDBOX_ENABLED:-false}
+      AGENT_HARNESS_DISTRIBUTED_ENABLED: ${AGENT_HARNESS_DISTRIBUTED_ENABLED:-false}
+      AGENTSCOPE_WORKSPACE: /app/data/workspace
       NEWLAND_BASE_URL: ${NEWLAND_BASE_URL:-}
       NEWLAND_AUTH_TOKEN: ${NEWLAND_AUTH_TOKEN:-}
       NEWLAND_MODEL: ${NEWLAND_MODEL:-newland-coding}
@@ -122,6 +125,7 @@ services:
       - "${APP_HOST_PORT:-8081}:8081"
     volumes:
       - app-logs:/app/logs
+      - app-workspace:/app/data/workspace
     depends_on:
       redis:
         condition: service_healthy
@@ -250,6 +254,7 @@ volumes:
   mysql-data:
   redis-data:
   app-logs:
+  app-workspace:
   runtime-a2a-tasks:
   runtime-workspace:
   runtime-logs:

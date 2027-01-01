@@ -38,6 +38,10 @@ assert_docker_ready() {
 compose_cmd() {
     env_file="$1"; shift
     root="$(docker_root)"
+    if [ "${DRY_RUN:-0}" = "1" ]; then
+        echo "[dry-run] docker compose --project-directory $root --env-file $env_file $*"
+        return 0
+    fi
     if [ "${SANDBOX:-0}" = "1" ]; then
         (cd "$root" && docker compose --project-directory "$root" \
             -f "$root/docker-compose.yml" \
@@ -52,6 +56,9 @@ compose_cmd() {
 wait_healthy() {
     env_file="$1"; timeout="${2:-240}"; shift 2 || true
     root="$(docker_root)"
+    if [ "$#" -eq 0 ]; then
+        set -- $(compose_cmd "$env_file" config --services)
+    fi
     deadline=$(( $(date +%s) + timeout ))
     echo "[docker] 等待容器健康检查..."
     while [ "$(date +%s)" -lt "$deadline" ]; do
@@ -62,9 +69,9 @@ wait_healthy() {
                 {
                     if (n > 0 && !($1 in want)) next
                     total++
-                    if ($2 == "starting" || $2 == "unhealthy") bad++
+                    if ($2 != "healthy" && $2 != "none" && $2 != "") bad++
                 }
-                END { exit (total > 0 && bad == 0) ? 0 : 1 }
+                END { exit (total > 0 && total >= n && bad == 0) ? 0 : 1 }
             '; then
             echo "[docker] 目标服务健康检查通过。"
             return 0

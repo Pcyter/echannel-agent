@@ -9,13 +9,19 @@ try {
 
 function Resolve-DockerServiceList {
     param([object[]]$Services)
-    if (-not $Services -or $Services.Count -eq 0) { return @() }
+    if (-not $Services -or (Get-DockerArrayCount $Services) -eq 0) { return @() }
     return @(
         $Services |
             ForEach-Object { "$_".Split(',') } |
             ForEach-Object { $_.Trim() } |
             Where-Object { $_ }
     )
+}
+
+function Get-DockerArrayCount {
+    param($InputObject)
+    if ($null -eq $InputObject) { return 0 }
+    return @($InputObject).Count
 }
 
 function Get-DockerRoot {
@@ -76,8 +82,17 @@ function Invoke-Compose {
 
 function Wait-ComposeHealthy {
     param([string]$EnvFile, [string[]]$Services, [int]$TimeoutSeconds = 240)
+    if (-not $Services -or (Get-DockerArrayCount $Services) -eq 0) {
+        $base = Get-ComposeBaseArgs -EnvFile $EnvFile
+        $Services = @(& docker @base config --services | Where-Object { $_ })
+        if ($LASTEXITCODE -ne 0 -or (Get-DockerArrayCount $Services) -eq 0) {
+            throw '无法从 compose 解析待等待服务列表。'
+        }
+    }
+    $wanted = @($Services | Where-Object { $_ })
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-    Write-Host '[docker] 等待容器健康检查...' -ForegroundColor Cyan
+    $wantedCount = Get-DockerArrayCount $wanted
+    Write-Host "[docker] 等待 $wantedCount 个目标服务健康检查..." -ForegroundColor Cyan
     while ((Get-Date) -lt $deadline) {
         $raw = docker compose --project-directory (Get-DockerRoot) -f (Join-Path (Get-DockerRoot) 'docker-compose.yml') --env-file $EnvFile ps --format json 2>$null
         if ($LASTEXITCODE -ne 0) { Start-Sleep -Seconds 3; continue }
@@ -87,14 +102,14 @@ function Wait-ComposeHealthy {
             if (-not $trim) { continue }
             try { $rows += ($trim | ConvertFrom-Json) } catch { }
         }
-        if (-not $Services -or $Services.Count -eq 0) { $Services = @($rows | ForEach-Object { $_.Service }) }
-        $wanted = @($Services | Where-Object { $_ })
         $matched = @($rows | Where-Object { $wanted -contains $_.Service })
-        if ($matched.Count -gt 0 -and $matched.Count -eq $wanted.Count) {
-            $bad = @($matched | Where-Object { $_.Health -and $_.Health -notin @('healthy', '') -and $_.Health -ne 'None' })
-            $starting = @($matched | Where-Object { $_.Health -eq 'starting' })
-            if ($bad.Count -eq 0 -and $starting.Count -eq 0) {
-                Write-Host '[docker] 目标服务健康检查通过。' -ForegroundColor Green
+        $matchedCount = Get-DockerArrayCount $matched
+        if ($matchedCount -gt 0 -and $matchedCount -eq $wantedCount) {
+            $notReady = @($matched | Where-Object {
+                $_.Health -and $_.Health -notin @('healthy', 'None', '')
+            })
+            if ((Get-DockerArrayCount $notReady) -eq 0) {
+                Write-Host "[docker] 目标服务健康检查通过（$matchedCount 个服务）。" -ForegroundColor Green
                 return
             }
         }

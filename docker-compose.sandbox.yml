@@ -1,11 +1,16 @@
-# Runtime Docker 沙箱显式覆盖文件。
+# Docker 沙箱显式覆盖文件。
 # 仅在需要 Harness Docker 沙箱时与默认 compose 合并使用：
-#   docker compose -f docker-compose.yml -f docker-compose.sandbox.yml up -d runtime
+#   docker compose -f docker-compose.yml -f docker-compose.sandbox.yml up -d app runtime
 #
 # 安全警告：挂载宿主机 Docker socket 等价于向容器授予宿主机 root 级权限，
 # 仅限隔离测试机使用；生产优先采用远程隔离沙箱。
 
 services:
+  app:
+    environment:
+      AGENT_HARNESS_SANDBOX_ENABLED: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
   runtime:
     environment:
       AGENT_HARNESS_SANDBOX_ENABLED: "true"

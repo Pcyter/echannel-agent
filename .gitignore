@@ -35,7 +35,9 @@ Thumbs.db
 !.claude/skills/dev-standards/**
 .playwright-mcp/
 /data/
-/docs
+/docs/*
+# 部署文档为交付物，需入库；其余 /docs 本地草稿继续忽略
+!/docs/docker-deployment.md
 # 智能体评测运行产物留本地（轨迹/中间结果）；reports/ 下的评测报告作为文档入库
 agent-eval-runs/
 # Harness 本地工作区运行产物（含会话隔离目录与大工具结果落盘），不入库；

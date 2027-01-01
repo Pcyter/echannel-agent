@@ -17,6 +17,6 @@ $Service = Resolve-DockerServiceList -Services $Service
 
 $args = @('logs', '--tail', "$Tail")
 if (-not $NoFollow) { $args += '-f' }
-if ($Service.Count -gt 0) { $args += $Service }
+if ((Get-DockerArrayCount $Service) -gt 0) { $args += $Service }
 
 Invoke-Compose -EnvFile $envPath @args

@@ -71,7 +71,7 @@ Dockerfile 先复制根 `pom.xml` 和全部模块 `pom.xml` 以利用 Maven 依�
 - `A2A_RUNTIME_URL=http://runtime:8082`、`A2A_GRAPH_URL=http://graph:8085`
 - `RDMP_DB_URL=jdbc:mysql://mysql:3306/rdmpdb?...`
 - `REDIS_HOST=redis`、`REDIS_PORT=6379`
-- Nginx `proxy_pass http://gateway:8080`
+- Nginx 使用 Docker DNS `127.0.0.11` 与变量上游 `gateway:8080`，以 `$request_uri` 原样转发 `/api/...`，避免 gateway 未启动时 Nginx 因静态解析失败退出。
 
 后端容器内端口保持 8080/8081/8082/8084/8085 不变；宿主映射可用 `GATEWAY_HOST_PORT`、`APP_HOST_PORT`、`RUNTIME_HOST_PORT`、`RDMP_HOST_PORT`、`GRAPH_HOST_PORT` 覆盖。若宿主端口改变，仅影响宿主机直连，不影响容器间 URL。
 
@@ -114,7 +114,7 @@ command: ["sh", "-c", "redis-server --appendonly yes --requirepass \"$$REDIS_PAS
 1. `node:22-alpine`（或与本机一致的 Node 20/22 LTS）执行 `npm ci`，复制源码后 `npm run build`。
 2. `nginx:1.27-alpine` 复制 `dist/` 与 `deploy/nginx/default.conf`。
 3. Nginx 监听 80，配置 SPA history fallback：`try_files $uri $uri/ /index.html`。
-4. `location /api/ { proxy_pass http://gateway:8080; ... }`。注意 `proxy_pass` 是否保留 `/api` 前缀：网关要求 `/api/agent/**`、`/api/runtime/**` 等完整路径，因此使用**不带 URI 尾缀**的 `proxy_pass http://gateway:8080;`，将原始 URI 原样传给网关，不能加尾部 `/` 导致 `/api` 被剥离。
+4. `location /api/ { set $gateway_upstream gateway:8080; proxy_pass http://$gateway_upstream$request_uri; ... }`。变量上游配合 `resolver 127.0.0.11` 延迟解析；`$request_uri` 保留完整 `/api/...` 与查询字符串，不能加尾部 `/` 导致 `/api` 被剥离，也不能让变量 `proxy_pass` 附带改写后的 URI。
 5. SSE/AG-UI/长连接需要 `proxy_http_version 1.1`、`proxy_set_header Connection ""`、关闭 `proxy_buffering`、放宽 `proxy_read_timeout`（至少 210s，对话场景建议 300s），并传递 `X-User-Id`、`traceId` 等现有头。
 6. 构建参数 `VITE_API_BASE`、`VITE_GATEWAY_URL`、`VITE_WORKFLOW_WRITE_PATH` 以 `ARG` 传入并在 `npm run build` 前转为环境变量；默认保持空网关 URL 和 `/api/agent/api/v1`。
 
@@ -179,7 +179,7 @@ graph checkpoint folder 需通过 `GRAPH_CHECKPOINT_FOLDER=/app/data/graph-check
 
 ### D10：沙箱独立 override
 
-新增 `docker-compose.sandbox.yml`，仅显式合并时挂载 `/var/run/docker.sock`、开启 `AGENT_HARNESS_SANDBOX_ENABLED=true`、安装 Docker CLI。默认 `false` 且不 privileged、不挂 socket。文档说明：开启后 daemon 不可达会拒绝工具执行且不回退宿主 shell；socket 等同于高权限，仅限隔离环境。
+新增 `docker-compose.sandbox.yml`，仅显式合并时为 `app`（内嵌 runtime）与 `runtime`（独立 A2A 运行时）挂载 `/var/run/docker.sock` 并设置 `AGENT_HARNESS_SANDBOX_ENABLED=true`。默认 compose 对两个服务均显式注入 `false` 且不 privileged、不挂 socket；`app` 使用独立 `app-workspace` 命名卷承载 `/app/data/workspace`，镜像预创建并 chown 该目录。文档说明：开启后 daemon 不可达会拒绝工具执行且不回退宿主 shell；socket 等同于高权限，仅限隔离环境。
 
 ### D11：脚本薄封装
 

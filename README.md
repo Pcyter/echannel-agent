@@ -142,7 +142,7 @@ powershell -ExecutionPolicy Bypass -File scripts/docker-up.ps1
 
 默认访问前端 <http://localhost:8088>、网关 <http://localhost:8080/actuator/health>；MySQL/Redis 宿主端口分别为 **13306/16379**，不会与本机已有的 3306/6379 冲突。MySQL 空数据卷首启自动执行 `scripts/mysql/` 初始化脚本。停止用 `scripts/docker-down.ps1`（保留数据卷），`-Volumes` 才会删除数据库等全部卷。
 
-完整说明见 [Docker 全量部署](docs/docker-deployment.md)，包括仅启动后端、复用外部 MySQL/Redis、Maven 私服构建、SSE 反代、沙箱 override 与故障排查。
+完整说明见 [Docker 全量部署与运维手册](docs/docker-deployment.md)，包括仅启动后端、复用外部 MySQL/Redis、Maven 私服构建、SSE 反代、沙箱 override、上线巡检、MySQL/运行卷备份恢复、升级回滚、日志清理与故障应急处置。
 
 ## 内网演示（推荐入口）
 

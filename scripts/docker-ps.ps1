@@ -13,5 +13,5 @@ Assert-DockerReady
 $Service = Resolve-DockerServiceList -Services $Service
 
 $args = @('ps')
-if ($Service.Count -gt 0) { $args += $Service }
+if ((Get-DockerArrayCount $Service) -gt 0) { $args += $Service }
 Invoke-Compose -EnvFile $envPath @args

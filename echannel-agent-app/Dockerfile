@@ -34,7 +34,7 @@ RUN apt-get update \
     && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
     && groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --home-dir /app app \
-    && mkdir -p /app/logs \
+    && mkdir -p /app/logs /app/data/workspace \
     && chown -R app:app /app \
     && rm -rf /var/lib/apt/lists/*
 

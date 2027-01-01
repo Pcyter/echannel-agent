@@ -19,12 +19,12 @@ $Service = Resolve-DockerServiceList -Services $Service
 
 $upArgs = @('up', '-d')
 if (-not $NoBuild) { $upArgs += '--build' }
-if ($Service.Count -gt 0) { $upArgs += $Service }
+if ((Get-DockerArrayCount $Service) -gt 0) { $upArgs += $Service }
 
 Write-Host "[docker] 启动：docker compose $($upArgs -join ' ')" -ForegroundColor Cyan
 Invoke-Compose -EnvFile $envPath -Sandbox:$Sandbox @upArgs
 
 $waitServices = @()
-if ($Service.Count -gt 0) { $waitServices = $Service }
+if ((Get-DockerArrayCount $Service) -gt 0) { $waitServices = $Service }
 Wait-ComposeHealthy -EnvFile $envPath -Services $waitServices -TimeoutSeconds $TimeoutSeconds
 Show-AccessUrls -EnvFile $envPath

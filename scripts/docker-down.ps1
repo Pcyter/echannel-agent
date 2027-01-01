@@ -8,12 +8,40 @@ param(
     [switch]$Volumes,
     [switch]$RemoveImages,
     [switch]$Sandbox,
-    [switch]$Yes
+    [switch]$Yes,
+    [switch]$DryRun,
+    [switch]$Help
 )
 . (Join-Path $PSScriptRoot 'docker-common.ps1')
 
+if ($Help) {
+    @'
+用法：
+  scripts/docker-down.ps1 [-EnvFile .env.docker] [-Sandbox] [-DryRun]
+  scripts/docker-down.ps1 -Volumes [-Yes] [-RemoveImages]
+
+选项：
+  -Volumes      停止并删除命名卷（含 MySQL/Redis 数据，不可逆）
+  -Yes          跳过删卷确认
+  -RemoveImages 同时删除 compose 服务镜像
+  -Sandbox      合并 docker-compose.sandbox.yml
+  -DryRun       只打印将执行的 docker compose 命令，不实际停止
+  -Help         显示本帮助
+'@ | Write-Host
+    exit 0
+}
+
 $envPath = Ensure-DockerEnvFile -EnvFile $EnvFile
 Assert-DockerReady
+
+if ($DryRun) {
+    $dryArgs = @('down')
+    if ($Volumes) { $dryArgs += '-v' }
+    if ($RemoveImages) { $dryArgs += @('--rmi', 'local') }
+    $base = Get-ComposeBaseArgs -EnvFile $envPath -Sandbox:$Sandbox
+    Write-Host "[dry-run] docker $($base -join ' ') $($dryArgs -join ' ')"
+    exit 0
+}
 
 $args = @('down')
 if ($Volumes) {
@@ -26,7 +54,7 @@ if ($Volumes) {
     }
     $args += '-v'
 }
-if ($RemoveImages) { $args += '--rmi' }
+if ($RemoveImages) { $args += @('--rmi', 'local') }
 
 Write-Host "[docker] 停止：docker compose $($args -join ' ')" -ForegroundColor Cyan
 Invoke-Compose -EnvFile $envPath -Sandbox:$Sandbox @args

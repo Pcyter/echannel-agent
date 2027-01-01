@@ -19,7 +19,7 @@ $Service = Resolve-DockerServiceList -Services $Service
 $args = @('build')
 if ($Tag) { $env:IMAGE_TAG = $Tag }
 if ($NoCache) { $args += '--no-cache' }
-if ($Service.Count -gt 0) { $args += $Service }
+if ((Get-DockerArrayCount $Service) -gt 0) { $args += $Service }
 
 Write-Host "[docker] 构建：docker compose $($args -join ' ')" -ForegroundColor Cyan
 Invoke-Compose -EnvFile $envPath -Sandbox:$Sandbox @args
