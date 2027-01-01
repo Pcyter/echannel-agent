@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>对话输入区改版原型 · chat-input-streamline</title>
+<style>
+  :root {
+    --line: #e3e7ee;
+    --muted: #6b7280;
+    --primary: #1a56db;
+    --primary-soft: #e8effc;
+    --danger: #b42318;
+    --danger-soft: #fdecea;
+    --ok: #067647;
+    --ok-soft: #e7f6ee;
+    --warn: #b54708;
+    --warn-soft: #fef4e6;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    color: #17233f;
+    background: #f5f7fb;
+  }
+  .page {
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 24px 20px 60px;
+  }
+  .page > h1 { font-size: 18px; margin: 0 0 4px; }
+  .page > p.note { margin: 0 0 18px; font-size: 13px; color: var(--muted); }
+
+  /* ---------- 面板外壳 ---------- */
+  .chat {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    box-shadow: 0 10px 30px rgba(23,37,63,.08);
+    display: flex;
+    flex-direction: column;
+    height: 640px;
+    overflow: hidden;
+  }
+  .chat__head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 20px; border-bottom: 1px solid var(--line);
+  }
+  .chat__head h2 { margin: 0; font-size: 15px; }
+  .chat__head p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+
+  .chat__list {
+    flex: 1; overflow-y: auto; padding: 18px 20px 8px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .empty { color: var(--muted); font-size: 13px; text-align: center; margin-top: 120px; line-height: 1.8; }
+
+  /* ---------- 消息气泡 ---------- */
+  .msg { display: flex; flex-direction: column; }
+  .msg--user { align-items: flex-end; }
+  .msg--assistant { align-items: flex-start; }
+  .msg__body {
+    max-width: 78%;
+    padding: 10px 14px;
+    border-radius: 12px;
+    font-size: 14px;
+    line-height: 1.65;
+    white-space: pre-wrap;
+    word-break: break-word;
+    position: relative;
+  }
+  .msg--user .msg__body { background: var(--primary-soft); color: #14336f; border-bottom-right-radius: 4px; }
+  .msg--assistant .msg__body { background: #f7f9fc; border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .msg--assistant .msg__body b { color: #14336f; }
+
+  .msg__meta { display: flex; gap: 8px; align-items: center; margin-top: 5px; font-size: 11px; }
+  .msg--user .msg__meta { flex-direction: row-reverse; }
+  .muted { color: var(--muted); }
+  .tag {
+    display: inline-block; padding: 2px 8px; border-radius: 20px;
+    font-size: 11px; background: #eef1f6; color: var(--muted);
+  }
+  .tag--ok { background: var(--ok-soft); color: var(--ok); }
+  .tag--warn { background: var(--warn-soft); color: var(--warn); }
+  .tag--danger { background: var(--danger-soft); color: var(--danger); }
+  .tag--primary { background: var(--primary-soft); color: var(--primary); }
+
+  /* ---------- 排队气泡悬停操作条（本原型核心） ---------- */
+  .msg__ops {
+    display: flex; gap: 4px; margin-top: 6px;
+    opacity: 0; transform: translateY(-2px);
+    transition: opacity .12s ease, transform .12s ease;
+    pointer-events: none;
+  }
+  .msg:hover .msg__ops, .msg--ops-sticky .msg__ops {
+    opacity: 1; transform: none; pointer-events: auto;
+  }
+  @media (hover: none) {
+    .msg__ops { opacity: 1; transform: none; pointer-events: auto; }
+  }
+  .op {
+    display: inline-flex; align-items: center; gap: 4px;
+    border: 1px solid var(--line); background: #fff;
+    border-radius: 8px; padding: 3px 9px;
+    font-size: 12px; color: var(--muted); cursor: pointer;
+    transition: color .12s, border-color .12s, background .12s;
+  }
+  .op svg { width: 13px; height: 13px; }
+  .op:hover { color: var(--primary); border-color: var(--primary); background: var(--primary-soft); }
+  .op--danger:hover { color: var(--danger); border-color: var(--danger); background: var(--danger-soft); }
+  .op--primary { color: var(--primary); border-color: var(--primary); }
+  .op[disabled] { opacity: .45; cursor: not-allowed; }
+
+  /* ---------- 思考过程 ---------- */
+  .thinking { font-size: 12px; color: var(--muted); margin-top: 5px; }
+  .thinking summary { cursor: pointer; user-select: none; }
+  .thinking li { margin: 3px 0 3px 16px; }
+
+  .warnbox {
+    max-width: 78%;
+    margin-top: 6px; padding: 8px 12px; border-radius: 10px;
+    background: var(--warn-soft); color: var(--warn); font-size: 12px;
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  }
+  .warnbox button {
+    border: 1px solid currentColor; background: transparent; color: inherit;
+    border-radius: 7px; padding: 2px 10px; font-size: 12px; cursor: pointer;
+  }
+
+  /* ---------- 输入区（改版后） ---------- */
+  .chat__input { border-top: 1px solid var(--line); padding: 10px 20px 14px; background: #fff; }
+  .chat__input textarea {
+    width: 100%; resize: none; border: 1px solid var(--line); border-radius: 12px;
+    padding: 10px 12px; font: inherit; font-size: 14px; outline: none;
+    transition: border-color .12s, box-shadow .12s;
+  }
+  .chat__input textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(26,86,219,.12); }
+  .chat__tools {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-top: 8px; gap: 12px;
+  }
+  .chat__auth { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+  .chat__auth label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+  .send-btn {
+    width: 40px; height: 40px; border-radius: 12px; border: none; cursor: pointer;
+    display: grid; place-items: center; flex: 0 0 auto;
+    background: var(--primary); color: #fff;
+    box-shadow: 0 6px 16px rgba(26,86,219,.32);
+    transition: background .15s, box-shadow .15s, transform .1s;
+  }
+  .send-btn:hover { transform: translateY(-1px); }
+  .send-btn:active { transform: none; }
+  .send-btn--stop { background: #fff; color: var(--danger); border: 1px solid var(--danger); box-shadow: none; }
+  .send-btn svg { width: 18px; height: 18px; }
+  .hint { font-size: 11px; color: var(--muted); margin-top: 6px; }
+
+  /* ---------- 顶部说明卡 ---------- */
+  .legend {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 10px; margin-bottom: 16px;
+  }
+  .legend div {
+    background: #fff; border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 12px; font-size: 12px; color: var(--muted); line-height: 1.6;
+  }
+  .legend b { color: #17233f; font-size: 13px; display: block; margin-bottom: 2px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>对话输入区改版原型 · 提交即排队 + 气泡操作</h1>
+  <p class="note">可交互演示：发送一条消息后自动模拟生成，此时再提交消息即为排队气泡（悬停出操作条）。样式取自现有风格变量，仅作效果预览，非最终实现。</p>
+
+  <div class="legend">
+    <div><b>提交即排队</b>生成中回车或点击发送，消息直接进队列气泡，无独立队列面板</div>
+    <div><b>气泡三操作</b>悬停排队气泡：插话（立即并入当前轮）/ 修改 / 删除</div>
+    <div><b>主按钮二态</b>空闲「发送」，生成中变「停止」，一个位置不换行</div>
+    <div><b>停止后</b>已停止气泡保留内容，可编辑后重发，替代旧「停止并重发」</div>
+  </div>
+
+  <div class="chat">
+    <div class="chat__head">
+      <div>
+        <h2>AI 助手</h2>
+        <p>会话 sess-demo01</p>
+      </div>
+      <span class="tag tag--primary">原型演示</span>
+    </div>
+
+    <div class="chat__list" id="list">
+      <div class="empty">输入消息，Enter 发送，Shift+Enter 换行<br>试试：发送后立刻再发一条，观察排队气泡操作</div>
+    </div>
+
+    <div class="chat__input">
+      <textarea id="input" rows="2" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
+      <div class="chat__tools">
+        <div class="chat__auth">
+          写授权：
+          <label><input type="checkbox"> 新增需求</label>
+          <label><input type="checkbox"> 审批需求</label>
+          <label><input type="checkbox"> 驳回需求</label>
+        </div>
+        <button id="mainBtn" class="send-btn" title="发送"></button>
+      </div>
+      <div class="hint" id="hint">Enter 发送 · Shift+Enter 换行</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const list = document.getElementById('list');
+const input = document.getElementById('input');
+const mainBtn = document.getElementById('mainBtn');
+const hint = document.getElementById('hint');
+
+const ICON = {
+  send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+  interject: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h12"/><path d="m9 6 6 6-6 6"/><path d="M19 5v14"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>'
+};
+
+let loading = false;          // 是否有轮次在生成
+let turnSeq = 0;
+let interjectSeq = 0;
+let queue = [];               // [{id, text}]
+let editingId = null;         // 正在编辑的排队气泡
+const replies = [
+  '已为你查询最近的 5 条需求：3 条待评审、1 条开发中、1 条已驳回。\n\n需要我按状态或优先级再过滤一遍吗？',
+  '好的，已理解你的补充：优先关注「部门内个使用」相关范围。结合当前队列里的需求，建议先处理审批流卡点，再排开发计划。',
+  '本次分析完成：需求拆分为 2 个子任务，预计工作量 3 人日。\n- 子任务 A：接口联调（1 人日）\n- 子任务 B：页面改造（2 人日）'
+];
+
+function svg(name) { return ICON[name]; }
+function el(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
+function scrollBottom() { list.scrollTop = list.scrollHeight; }
+function clearEmpty() { const e = list.querySelector('.empty'); if (e) e.remove(); }
+
+function renderMainBtn() {
+  mainBtn.innerHTML = loading ? svg('stop') : svg('send');
+  mainBtn.classList.toggle('send-btn--stop', loading);
+  mainBtn.title = loading ? '停止当前生成' : '发送';
+  hint.textContent = loading
+    ? '生成中 · 直接发送将加入队列，排队气泡上可插话 / 修改 / 删除'
+    : 'Enter 发送 · Shift+Enter 换行';
+}
+
+/** 普通用户气泡 */
+function addUserMsg(text) {
+  const node = el(`<div class="msg msg--user">
+    <div class="msg__body"></div>
+  </div>`);
+  node.querySelector('.msg__body').textContent = text;
+  list.appendChild(node);
+  scrollBottom();
+  return node;
+}
+
+/** 排队气泡：带悬停操作条（插话/修改/删除） */
+function addQueuedMsg(text) {
+  const node = el(`<div class="msg msg--user">
+    <div class="msg__body"></div>
+    <div class="msg__meta"><span class="tag tag--warn">追加任务 · 本轮结束后自动发送</span></div>
+    <div class="msg__ops">
+      <button class="op op--primary" data-act="interject" title="插话：立即并入当前回答">${svg('interject')}插话</button>
+      <button class="op" data-act="edit" title="修改后继续排队">${svg('edit')}修改</button>
+      <button class="op op--danger" data-act="remove" title="从队列删除，不再发送">${svg('trash')}删除</button>
+    </div>
+  </div>`);
+  node.querySelector('.msg__body').textContent = text;
+  const id = ++turnSeq;
+  const entry = { id, text, node };
+
+  node.querySelector('[data-act=remove]').onclick = () => {
+    queue = queue.filter(q => q !== entry);
+    node.remove();
+  };
+  node.querySelector('[data-act=edit]').onclick = () => {
+    if (editingId != null) return;
+    editingId = id;
+    input.value = entry.text;
+    input.focus();
+    node.classList.add('msg--ops-sticky');
+    node.querySelector('.msg__body').style.opacity = .5;
+    entry.editing = true;
+    hint.textContent = '修改排队消息：确认后按新文本排队，Esc 取消';
+  };
+  node.querySelector('[data-act=interject]').onclick = () => {
+    if (editingId != null) return;
+    queue = queue.filter(q => q !== entry);
+    // 转为插话气泡
+    node.querySelector('.msg__meta').innerHTML =
+      `<span class="tag" data-state>插话 · 待并入</span>`;
+    node.querySelector('.msg__ops').remove();
+    const seq = ++interjectSeq;
+    setTimeout(() => {
+      const t = node.querySelector('[data-state]');
+      if (t) { t.className = 'tag tag--ok'; t.textContent = '插话 · 已并入'; }
+    }, 1400 + (seq % 3) * 400);
+  };
+
+  queue.push(entry);
+  list.appendChild(node);
+  scrollBottom();
+  return node;
+}
+
+function commitEdit() {
+  const entry = queue.find(q => q.id === editingId);
+  if (entry && entry.editing) {
+    const text = input.value.trim();
+    if (text) { entry.text = text; entry.node.querySelector('.msg__body').textContent = text; }
+    entry.editing = false;
+    entry.node.classList.remove('msg--ops-sticky');
+    entry.node.querySelector('.msg__body').style.opacity = '';
+  }
+  editingId = null;
+  renderMainBtn();
+}
+
+function cancelEdit() {
+  const entry = queue.find(q => q.id === editingId);
+  if (entry && entry.editing) {
+    entry.editing = false;
+    entry.node.classList.remove('msg--ops-sticky');
+    entry.node.querySelector('.msg__body').style.opacity = '';
+  }
+  input.value = '';
+  editingId = null;
+  renderMainBtn();
+}
+
+/** 助手轮：模拟思考 + 流式正文 */
+function runAssistantTurn(text, userNode, onDone) {
+  const node = el(`<div class="msg msg--assistant">
+    <details class="thinking" open><summary>思考过程</summary><ol></ol></details>
+    <div class="msg__body"></div>
+    <div class="msg__meta"><span class="tag tag--ok">置信度 高</span><span class="muted">demo-model · 流式</span></div>
+  </div>`);
+  const ol = node.querySelector('ol');
+  const body = node.querySelector('.msg__body');
+  list.appendChild(node);
+  scrollBottom();
+
+  const steps = ['正在理解你的需求', '正在查询需求数据', '正在整理答复'];
+  let si = 0;
+  const stepTimer = setInterval(() => {
+    if (si < steps.length) {
+      ol.appendChild(el(`<li>${steps[si++]}</li>`));
+      scrollBottom();
+    } else {
+      clearInterval(stepTimer);
+      node.querySelector('details').removeAttribute('open'); // 完成自动收起
+      // 模拟流式
+      const reply = replies[(turnSeq - 1) % replies.length];
+      let i = 0;
+      const streamTimer = setInterval(() => {
+        if (cancelled) {
+          clearInterval(streamTimer);
+          node.querySelector('.msg__meta').insertAdjacentHTML('afterbegin', '<span class="tag tag--danger">已停止</span>');
+          const wb = el(`<div class="warnbox">已停止（未执行写操作）
+            <button data-a="resend">重新发送</button>
+            <button data-a="edit">编辑后重发</button></div>`);
+          wb.querySelector('[data-a=resend]').onclick = () => wb.remove() || startTurn(text);
+          wb.querySelector('[data-a=edit]').onclick = () => { input.value = text; input.focus(); wb.remove(); };
+          node.after(wb);
+          onDone();
+          return;
+        }
+        body.textContent = reply.slice(0, i += 3);
+        scrollBottom();
+        if (i >= reply.length) {
+          clearInterval(streamTimer);
+          onDone();
+        }
+      }, 24);
+    }
+  }, 700);
+
+  let cancelled = false;
+  node._cancel = () => { cancelled = true; };
+  return node;
+}
+
+function startTurn(text, userNode) {
+  loading = true;
+  renderMainBtn();
+  if (!userNode) addUserMsg(text);
+  runAssistantTurn(text, userNode, () => {
+    loading = false;
+    renderMainBtn();
+    if (queue.length) {
+      const next = queue.shift();
+      next.node.querySelector('.msg__meta').remove();
+      next.node.querySelector('.msg__ops').remove();
+      startTurn(next.text, next.node);
+    }
+  });
+}
+
+function send() {
+  const text = input.value.trim();
+  if (!text) return;
+  if (editingId != null) { commitEdit(); return; }   // 编辑中确认 = 更新排队项
+  input.value = '';
+  if (loading) addQueuedMsg(text);
+  else startTurn(text);
+}
+
+function stop() {
+  if (editingId != null) { cancelEdit(); return; }
+  queue.forEach(q => q.node.remove());
+  queue = [];
+  // 找到当前助手轮并取消
+  const nodes = [...list.querySelectorAll('.msg--assistant')];
+  const cur = nodes[nodes.length - 1];
+  if (cur && cur._cancel) cur._cancel();
+}
+
+mainBtn.onclick = () => loading ? stop() : send();
+input.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+  if (e.key === 'Escape' && editingId != null) cancelEdit();
+});
+
+renderMainBtn();
+</script>
+</body>
+</html>

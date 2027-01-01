@@ -78,7 +78,12 @@ const activeTaskId = ref<string | null>(null)
 let activeTurnPromise: Promise<void> | null = null
 /** 生成期间提交的「追加任务」消息：本轮收口后自动依次作为新对话轮发送。 */
 const queuedFollowUps: Array<{ text: string; item: Item }> = []
-const queuedItems = computed(() => items.value.filter(item => item.kind === 'queued'))
+/** 任务队列区条目：排队中的消息，在消息窗口上部集中呈现与操作 */
+const taskItems = computed(() => items.value.filter(item => item.kind === 'queued'))
+/** 消息流条目：排队中的消息不混入气泡流，自动发送（kind 置空）后回归 */
+const flowItems = computed(() => items.value.filter(item => item.kind !== 'queued'))
+/** 正在通过输入框修改的排队消息 id：Enter 确认原位更新，Esc 取消还原。 */
+const editingQueuedId = ref<number | null>(null)
 const writeTools = [
   { value: 'rdmp_requirement_create', label: '新增需求' },
   { value: 'rdmp_requirement_approve', label: '审批需求' },
@@ -316,18 +321,18 @@ function markPendingInterjectionsUnmerged() {
   }
 }
 
-/** 生成中提交「插话」：并入当前运行中的模型上下文，不新建助手轮次。 */
-async function interjectTurn(text: string) {
+/** 生成中提交「插话」：把排队消息立即并入当前运行中的模型上下文，不新建助手轮次。 */
+async function interjectQueued(item: Item) {
   const taskId = activeTaskId.value
-  if (!taskId) {
+  if (!taskId || aguiEnabled) {
+    // 不支持插话的通道按钮已置灰；通道或任务缺失时静默返回
     return
   }
-  if (aguiEnabled) {
-    window.alert('当前通道不支持服务端停止/插话，请关闭 AG-UI 开关或等待本次完成。')
-    return
-  }
-  input.value = ''
-  const item: Item = {
+  const text = item.text
+  const itemsIndex = items.value.findIndex(it => it.id === item.id)
+  const queueIndex = queuedFollowUps.findIndex(q => q.item.id === item.id)
+  removeQueued(item.id)
+  const interjection: Item = {
     id: ++seq,
     role: 'user',
     text,
@@ -336,29 +341,37 @@ async function interjectTurn(text: string) {
     kind: 'interjection',
     mergeState: 'PENDING'
   }
-  items.value.push(item)
+  if (itemsIndex >= 0) {
+    items.value.splice(Math.min(itemsIndex, items.value.length), 0, interjection)
+  } else {
+    items.value.push(interjection)
+  }
   await scrollToBottom()
   try {
     const res = await api.interject(sessionId.value, taskId, text)
-    if (item.interjectionSeq == null) {
-      item.interjectionSeq = res.seq
+    if (interjection.interjectionSeq == null) {
+      interjection.interjectionSeq = res.seq
     }
     if (!res.accepted) {
-      item.mergeState = 'UNMERGED'
-      item.interjectionNote = res.message ?? '补充未被接收'
+      interjection.mergeState = 'UNMERGED'
+      interjection.interjectionNote = res.message ?? '补充未被接收'
     }
-  } catch (e) {
-    item.mergeState = 'UNMERGED'
-    item.interjectionNote = e instanceof Error ? e.message : '补充提交失败'
+  } catch {
+    // 提交失败：撤下插话气泡，按原文放回队列原位置，本轮收口后仍自动发送
+    const idx = items.value.findIndex(it => it.id === interjection.id)
+    if (idx >= 0) {
+      items.value.splice(idx, 1)
+    }
+    queuedFollowUps.splice(
+      queueIndex >= 0 ? Math.min(queueIndex, queuedFollowUps.length) : queuedFollowUps.length,
+      0, { text, item }
+    )
+    if (itemsIndex >= 0) {
+      items.value.splice(Math.min(itemsIndex, items.value.length), 0, item)
+    } else {
+      items.value.push(item)
+    }
   }
-}
-
-function interjectFromInput() {
-  const text = input.value.trim()
-  if (!text || !loading.value) {
-    return
-  }
-  void interjectTurn(text)
 }
 
 /** 生成中提交「追加任务」：不打断当前轮，等本轮收口后自动以新对话轮继续执行。 */
@@ -379,6 +392,10 @@ function enqueueFollowUp(text: string) {
 }
 
 function clearQueuedFollowUps() {
+  if (queuedFollowUps.length === 0 && editingQueuedId.value == null) {
+    return
+  }
+  editingQueuedId.value = null
   if (queuedFollowUps.length === 0) {
     return
   }
@@ -393,18 +410,46 @@ function removeQueued(id: number) {
     queuedFollowUps.splice(index, 1)
   }
   items.value = items.value.filter(item => item.id !== id)
+  if (editingQueuedId.value === id) {
+    editingQueuedId.value = null
+    input.value = ''
+  }
 }
 
-function enqueueFromInput() {
-  const text = input.value.trim()
-  if (!text || !loading.value) {
+/** 修改排队消息：文本回填输入框，Enter 确认原位更新，Esc 取消还原。 */
+function startEditQueued(item: Item) {
+  if (editingQueuedId.value != null) {
     return
   }
-  enqueueFollowUp(text)
+  editingQueuedId.value = item.id
+  input.value = item.text
+}
+
+function commitEditQueued() {
+  const id = editingQueuedId.value
+  if (id == null) {
+    return
+  }
+  const text = input.value.trim()
+  const target = queuedFollowUps.find(q => q.item.id === id)
+  if (target && text) {
+    target.text = text
+    target.item.text = text
+  }
+  editingQueuedId.value = null
+  input.value = ''
+  void runNextQueuedFollowUp()
+}
+
+function cancelEditQueued() {
+  editingQueuedId.value = null
+  input.value = ''
+  void runNextQueuedFollowUp()
 }
 
 async function runNextQueuedFollowUp() {
-  if (loading.value) {
+  // 用户正在修改队首消息时不自动发送，确认或取消后恢复
+  if (loading.value || editingQueuedId.value != null) {
     return
   }
   const next = queuedFollowUps.shift()
@@ -422,7 +467,7 @@ async function stopTurn() {
   }
   clearQueuedFollowUps()
   if (aguiEnabled) {
-    window.alert('当前通道不支持服务端停止/插话，请等待本次完成或关闭 AG-UI 开关。')
+    // 不支持服务端停止的通道按钮已置灰
     return
   }
   const taskId = activeTaskId.value
@@ -434,43 +479,6 @@ async function stopTurn() {
   } catch (e) {
     window.alert(e instanceof Error ? e.message : '停止失败，请稍后重试')
   }
-}
-
-async function stopAndRestart() {
-  const text = input.value.trim()
-  if (!text) {
-    await stopTurn()
-    return
-  }
-  if (!loading.value) {
-    await runTurn(text, authorizedTools.value)
-    return
-  }
-  if (aguiEnabled) {
-    window.alert('当前通道不支持服务端停止/插话，请关闭 AG-UI 开关后再使用停止并重发。')
-    return
-  }
-  clearQueuedFollowUps()
-  const taskId = activeTaskId.value
-  const pending = activeTurnPromise
-  if (!taskId) {
-    return
-  }
-  try {
-    await api.cancelTurn(sessionId.value, taskId)
-  } catch (e) {
-    window.alert(e instanceof Error ? e.message : '停止失败，请稍后重试')
-    return
-  }
-  if (pending) {
-    await Promise.race([pending, new Promise(resolve => setTimeout(resolve, 5000))])
-    if (loading.value) {
-      activeStream.value?.abort()
-      await Promise.race([pending, new Promise(resolve => setTimeout(resolve, 1000))])
-    }
-  }
-  input.value = text
-  await runTurn(text, authorizedTools.value)
 }
 
 async function resendCancelled(item: Item) {
@@ -688,6 +696,11 @@ async function send() {
   if (!text) {
     return
   }
+  // 输入框正承载排队消息修改：Enter 视为确认，不发送新消息
+  if (editingQueuedId.value != null) {
+    commitEditQueued()
+    return
+  }
   if (loading.value) {
     enqueueFollowUp(text)
     return
@@ -713,6 +726,13 @@ onBeforeUnmount(() => {
 })
 
 function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && editingQueuedId.value != null) {
+    // 只取消编辑：阻止冒泡，避免外层抽屉把 Esc 当作关闭指令
+    event.preventDefault()
+    event.stopPropagation()
+    cancelEditQueued()
+    return
+  }
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) {
     return
   }
@@ -780,7 +800,7 @@ onMounted(async () => {
           </div>
 
           <div
-            v-for="item in items"
+            v-for="item in flowItems"
             :key="item.id"
             class="msg"
             :class="[`msg--${item.role}`, item.error ? 'msg--error' : '']"
@@ -791,10 +811,6 @@ onMounted(async () => {
               v-html="renderMarkdown(item.text)"
             ></div>
             <div v-else class="msg__body pre">{{ item.text }}</div>
-
-            <div v-if="item.kind === 'queued'" class="msg__meta">
-              <span class="tag tag--warn">追加任务 · 本轮结束后自动发送</span>
-            </div>
 
             <div v-if="item.kind === 'interjection'" class="msg__meta">
               <span class="tag" :class="item.mergeState === 'APPLIED' ? 'tag--ok' : 'tag--warn'">
@@ -876,38 +892,71 @@ onMounted(async () => {
         </div>
 
         <footer class="chat__input">
-          <div v-if="queuedItems.length" class="chat__queue">
-            <div class="chat__queue-head">
-              <span class="tag tag--warn">队列 {{ queuedItems.length }}</span>
+          <div v-if="taskItems.length" class="chat__tasks">
+            <div class="chat__tasks-head">
+              <span class="tag tag--warn">任务队列 {{ taskItems.length }}</span>
               <span class="muted">本轮结束后按顺序自动发送</span>
-              <button type="button" class="ghost" @click="clearQueuedFollowUps">清空队列</button>
             </div>
-            <ul class="chat__queue-list">
-              <li v-for="q in queuedItems" :key="q.id">
-                <span class="pre">{{ q.text }}</span>
-                <button type="button" class="ghost" @click="removeQueued(q.id)">移除</button>
+            <ul class="chat__tasks-list">
+              <li
+                v-for="task in taskItems"
+                :key="task.id"
+                class="chat__tasks-item"
+                :class="{ 'chat__tasks-item--editing': task.id === editingQueuedId }"
+              >
+                <span class="chat__tasks-text" :title="task.text">{{ task.text }}</span>
+                <span v-if="task.id === editingQueuedId" class="muted chat__tasks-note">修改中…</span>
+                <div class="chat__tasks-ops">
+                  <button
+                    type="button"
+                    class="op op--primary"
+                    :disabled="aguiEnabled || editingQueuedId != null"
+                    title="插话：立即并入当前回答，不新建轮次"
+                    @click="interjectQueued(task)"
+                  >插话</button>
+                  <button
+                    type="button"
+                    class="op"
+                    :disabled="editingQueuedId != null"
+                    title="修改后继续排队"
+                    @click="startEditQueued(task)"
+                  >修改</button>
+                  <button
+                    type="button"
+                    class="op op--danger"
+                    title="从队列删除，不再发送"
+                    @click="removeQueued(task.id)"
+                  >删除</button>
+                </div>
               </li>
             </ul>
           </div>
           <textarea
             v-model="input"
             rows="2"
-            :placeholder="loading ? '生成中可在输入框输入后选择「插话」（并入当前回答）或「追加任务」（本轮结束后自动发起下一轮）；也可点击「停止」或「停止并重发」，Enter 追加任务，Shift+Enter 换行' : '用一句话说明你想办的事，例如「帮我查一下最近的需求」，Enter 发送，Shift+Enter 换行'"
+            :placeholder="editingQueuedId != null
+              ? '正在修改排队消息：Enter 确认，Esc 取消'
+              : loading
+                ? '生成中，直接发送将加入队列'
+                : '输入消息，Enter 发送，Shift+Enter 换行'"
             @keydown="onKeydown"
           ></textarea>
           <div class="chat__tools">
-            <span>允许助手执行以下修改（默认不勾选）：</span>
+            <span>写授权：</span>
             <label v-for="tool in writeTools" :key="tool.value">
               <input v-model="authorizedTools" type="checkbox" :value="tool.value" /> {{ tool.label }}
             </label>
           </div>
           <div class="chat__actions">
-            <span class="muted">Enter {{ loading ? '追加任务' : '发送' }}，Shift + Enter 换行</span>
             <div class="chat__buttons">
-              <button v-if="loading" type="button" class="ghost" title="停止当前生成" @click="stopTurn">停止</button>
-              <button v-if="loading" type="button" class="ghost" title="停止当前生成，并用输入框内容重新发送" :disabled="!input.trim()" @click="stopAndRestart">停止并重发</button>
-              <button v-if="loading" type="button" class="ghost" title="插话：将输入内容并入当前回答，不新建轮次" :disabled="!input.trim()" @click="interjectFromInput">插话</button>
-              <button v-if="loading" type="button" title="追加此消息，不中断模型输出；本轮结束后自动发送" :disabled="!input.trim()" @click="enqueueFromInput">追加任务</button>
+              <button
+                v-if="loading"
+                type="button"
+                class="stop-btn"
+                title="停止当前生成"
+                :disabled="aguiEnabled"
+                @click="stopTurn"
+              >停止</button>
               <button v-else type="button" :disabled="!input.trim()" @click="send">发送</button>
             </div>
           </div>
@@ -1184,46 +1233,112 @@ onMounted(async () => {
   cursor: pointer;
 }
 
-.chat__queue {
+/* 任务队列区：固定在输入框上方，不占用消息流空间 */
+.chat__tasks {
   margin-bottom: 8px;
   padding: 8px 10px;
   border: 1px solid rgba(245, 158, 11, 0.35);
-  border-radius: 8px;
-  background: rgba(245, 158, 11, 0.08);
+  border-radius: 10px;
+  background: #fffdf6;
 }
 
-.chat__queue-head {
+.chat__tasks-head {
   display: flex;
   align-items: center;
   gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
 }
 
-.chat__queue-head button {
-  margin-left: auto;
-}
-
-.chat__queue-list {
+.chat__tasks-list {
   margin: 6px 0 0;
-  padding-left: 16px;
+  padding: 0;
+  list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
-.chat__queue-list li {
+.chat__tasks-item {
   display: flex;
   align-items: center;
   gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid var(--line);
 }
 
-.chat__queue-list li button {
-  margin-left: auto;
+.chat__tasks-item--editing {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.chat__tasks-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat__tasks-note {
+  flex-shrink: 0;
+  font-size: 11px;
+}
+
+.chat__tasks-ops {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.op {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 8px;
+  padding: 3px 9px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.12s, border-color 0.12s, background 0.12s;
+}
+
+.op svg {
+  width: 13px;
+  height: 13px;
+}
+
+.op:hover {
+  color: var(--primary);
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.op--primary {
+  color: var(--primary);
+  border-color: var(--primary);
+}
+
+.op--danger:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.op:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .chat__actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   margin-top: 8px;
   font-size: 12px;
 }
@@ -1240,6 +1355,13 @@ onMounted(async () => {
   border: none;
   border-radius: 8px;
   padding: 7px 20px;
+}
+
+/* 停止态主按钮：白底红字描边，与发送共用同一位置 */
+.stop-btn {
+  background: #fff !important;
+  color: var(--danger) !important;
+  border: 1px solid var(--danger) !important;
 }
 
 .chat__actions button:disabled {
