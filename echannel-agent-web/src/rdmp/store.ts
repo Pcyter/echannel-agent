@@ -1,13 +1,12 @@
 import { reactive } from 'vue'
 import { listDictItems, type DictItemView } from '../api/rdmp'
+import { getUser } from '../auth/session'
 
 /**
  * RDMP 简单 reactive store（不引 pinia，ADR-20261213-12）：
- * - 当前用户（localStorage 'rdmp.userId'，缺省 anonymous；approve/reject 显隐与评论作者依赖）
+ * - 当前用户派生自认证会话（sessionStorage 中的登录用户名，缺省 anonymous）
  * - 字典缓存（按类型，页面加载时拉取；字典缺失回退 code，BR-14）
  */
-
-const USER_KEY = 'rdmp.userId'
 
 export const DICT_TYPE = 'REQ_TYPE'
 export const DICT_PRIORITY = 'REQ_PRIORITY'
@@ -49,13 +48,7 @@ export const ACTION_LABELS: Record<string, string> = {
   rework: '返工'
 }
 
-function loadUser(): string {
-  const v = localStorage.getItem(USER_KEY)
-  return v && v.trim() !== '' ? v.trim() : 'anonymous'
-}
-
 interface RdmpState {
-  userId: string
   /** 字典缓存：type → items */
   dicts: Record<string, DictItemView[]>
   /** 加载失败记录（避免页面崩溃，UI 提示后端离线即可） */
@@ -63,28 +56,18 @@ interface RdmpState {
 }
 
 const state = reactive<RdmpState>({
-  userId: loadUser(),
   dicts: {},
   dictErrors: {}
 })
 
+/** 当前操作人取自认证会话，禁止前端手工切换 */
 export function currentUser(): string {
-  return state.userId
+  return getUser()?.username ?? 'anonymous'
 }
 
-export function setUser(userId: string): void {
-  const v = userId.trim()
-  state.userId = v === '' ? 'anonymous' : v
-  if (v === '') {
-    localStorage.removeItem(USER_KEY)
-  } else {
-    localStorage.setItem(USER_KEY, state.userId)
-  }
-}
-
-/** http 层 options：透传当前用户（评论作者 / 审批人校验依据） */
-export function userOptions(): { userId: string } {
-  return { userId: state.userId }
+/** 兼容既有调用的空 options：身份由 http.ts 注入 Bearer Token，不再发 X-User-Id */
+export function userOptions(): Record<string, never> {
+  return {}
 }
 
 /** 拉取并缓存一个字典类型；失败记录错误但不抛出（页面保持可用） */
@@ -130,7 +113,15 @@ export function errorText(code: number, fallback: string): string {
     1007: '终态需求不可修改',
     1008: '仅审批人可执行该操作',
     1009: '字典项被引用，不可删除',
-    1010: '字典编码已存在'
+    1010: '字典编码已存在',
+    1011: '登录名或密码错误',
+    1012: '账号已停用',
+    1013: '请先登录',
+    1014: '原密码错误',
+    1015: '请先修改初始密码',
+    1016: '无权限访问该资源',
+    1017: '登录名已存在',
+    1018: '系统必须保留至少一个启用管理员'
   }
   return map[code] ?? fallback
 }

@@ -8,6 +8,7 @@ import {
   type GraphTraceStep
 } from '../api/graph'
 import { errText } from '../rdmp/errors'
+import PendingBlock from '../components/PendingBlock.vue'
 import { userOptions } from '../rdmp/store'
 
 /**
@@ -161,7 +162,22 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="viewer">
+  <div class="graph-view">
+    <header class="graph-view__head">
+      <div>
+        <h2>流程视图</h2>
+        <p class="muted">需求全生命周期结构图与实例执行轨迹（只读）；节点配置与统计待接口接入。</p>
+      </div>
+    </header>
+
+    <div class="graph-view__pending">
+      <PendingBlock title="节点配置" hint="节点负责人、时限与通过条件待接口接入" />
+      <PendingBlock title="版本历史" hint="流程定义版本记录待接口接入" />
+      <PendingBlock title="瓶颈统计" hint="节点停留时长统计待接口接入" />
+      <PendingBlock title="在途 / 阻塞计数" hint="在途与阻塞聚合待接口接入" />
+    </div>
+
+    <div class="viewer">
     <section class="panel panel--diagram">
       <header class="panel__head">
         <h2>流程结构</h2>
@@ -244,23 +260,53 @@ onMounted(async () => {
         </div>
       </template>
     </section>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.graph-view {
+  padding: 18px 24px 24px;
+  max-width: 1280px;
+  margin: 0 auto;
+  min-width: 0;
+}
+
+.graph-view__head {
+  margin-bottom: var(--sp-4);
+}
+
+.graph-view__head h2 {
+  margin: 0 0 4px;
+  font-size: var(--fs-20);
+}
+
+.graph-view__head p {
+  margin: 0;
+  font-size: var(--fs-12);
+}
+
+.graph-view__pending {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
+}
+
 .viewer {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-  gap: 16px;
-  padding: 16px 24px 24px;
+  gap: var(--sp-4);
   align-items: start;
+  min-width: 0;
 }
 
 .panel {
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 14px 16px 18px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-lg);
+  padding: var(--sp-4) var(--sp-5);
+  box-shadow: var(--shadow-card);
   min-width: 0;
 }
 
@@ -290,14 +336,14 @@ onMounted(async () => {
 }
 
 .panel__hint {
-  font-size: 12px;
-  color: #888;
+  font-size: var(--fs-12);
+  color: var(--c-ink-3);
   margin: 0;
 }
 
 .panel__error {
-  font-size: 12px;
-  color: #d03050;
+  font-size: var(--fs-12);
+  color: var(--c-red-text);
 }
 
 .panel__svg {
@@ -312,11 +358,11 @@ onMounted(async () => {
 
 .code {
   margin: 0;
-  padding: 10px;
-  background: #fafafa;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  font-size: 12px;
+  padding: var(--sp-3);
+  background: var(--c-paper);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md);
+  font-size: var(--fs-12);
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-all;
@@ -325,87 +371,87 @@ onMounted(async () => {
 }
 
 .panel__fallback .code {
-  margin-top: 8px;
+  margin-top: var(--sp-2);
 }
 
 .timeline {
   list-style: none;
-  margin: 0 0 14px;
+  margin: 0 0 var(--sp-4);
   padding: 0;
 }
 
 .timeline__item {
   display: flex;
-  gap: 10px;
-  padding: 8px 10px;
-  border-left: 3px solid #dfe3ea;
-  border-radius: 0 8px 8px 0;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border-left: 3px solid var(--c-line);
+  border-radius: 0 var(--r-md) var(--r-md) 0;
   cursor: pointer;
 }
 
 .timeline__item:hover {
-  background: #f5f8ff;
+  background: var(--c-accent-tint);
 }
 
 .timeline__item--active {
-  border-left-color: var(--primary);
-  background: #f0f5ff;
+  border-left-color: var(--c-accent);
+  background: var(--c-accent-soft);
 }
 
 .timeline__index {
   flex: 0 0 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--primary);
-  color: #fff;
-  font-size: 11px;
+  background: var(--c-accent);
+  color: var(--c-surface);
+  font-size: var(--fs-11);
   display: grid;
   place-items: center;
 }
 
 .timeline__node {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 600;
 }
 
 .timeline__next {
   margin: 2px 0 0;
-  font-size: 12px;
-  color: #7a7f87;
+  font-size: var(--fs-12);
+  color: var(--c-ink-3);
 }
 
 .delegation {
-  margin-bottom: 12px;
-  padding: 10px 12px;
-  background: #f0f7ff;
-  border: 1px solid #cfe2ff;
-  border-radius: 8px;
+  margin-bottom: var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--c-blue-soft);
+  border: 1px solid var(--c-blue);
+  border-radius: var(--r-md);
 }
 
 .delegation--failed {
-  background: #fff5f5;
-  border-color: #f5c2c2;
+  background: var(--c-red-soft);
+  border-color: var(--c-red);
 }
 
 .delegation__label {
   margin: 0 0 4px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
-  color: #4b5563;
+  color: var(--c-ink-2);
 }
 
 .delegation__summary {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-13);
   line-height: 1.6;
   word-break: break-word;
 }
 
 .delegation__task {
   margin: 6px 0 0;
-  font-size: 11px;
-  color: #7a7f87;
+  font-size: var(--fs-11);
+  color: var(--c-ink-3);
 }
 
 .state__head {
@@ -416,12 +462,32 @@ onMounted(async () => {
 
 .state__head h3 {
   margin: 0 0 6px;
-  font-size: 13px;
+  font-size: var(--fs-13);
+}
+
+@media (max-width: 1100px) {
+  .graph-view__pending {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 900px) {
   .viewer {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 767px) {
+  .graph-view {
+    padding: 12px 14px 18px;
+  }
+
+  .graph-view__pending {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .panel__input {
+    width: 100%;
   }
 }
 </style>

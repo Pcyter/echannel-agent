@@ -1,19 +1,20 @@
+/* 既有变量名重映射到统一设计 token（见 src/styles/tokens.css），保证视图平滑换肤 */
 :root {
-  --bg: #f4f6f9;
-  --card: #ffffff;
-  --line: #e3e7ee;
-  --text: #1f2937;
-  --muted: #6b7280;
-  --primary: #1a56db;
-  --primary-soft: #e8effc;
-  --danger: #b42318;
-  --danger-soft: #fdecea;
-  --ok: #067647;
-  --ok-soft: #e7f6ee;
-  --warn: #b54708;
-  --warn-soft: #fef4e6;
-  --radius: 10px;
-  font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --bg: var(--c-paper);
+  --card: var(--c-surface);
+  --line: var(--c-line);
+  --text: var(--c-ink);
+  --muted: var(--c-ink-3);
+  --primary: var(--c-accent);
+  --primary-soft: var(--c-accent-soft);
+  --danger: var(--c-red);
+  --danger-soft: var(--c-red-soft);
+  --ok: var(--c-accent);
+  --ok-soft: var(--c-accent-soft);
+  --warn: var(--c-amber);
+  --warn-soft: var(--c-amber-soft);
+  --radius: var(--r-md);
+  font-family: var(--font-sans);
 }
 
 * {

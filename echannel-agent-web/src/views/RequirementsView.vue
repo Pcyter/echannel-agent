@@ -1,23 +1,21 @@
 ﻿<script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
 import { pageRequirements, requirementStats, type RequirementView } from '../api/rdmp'
 import {
   DICT_PRIORITY,
   DICT_STATUS,
   DICT_TYPE,
   STATUS_CODES,
-  currentUser,
   dictItems,
   dictLabel,
   loadCoreDicts,
-  setUser,
   userOptions
 } from '../rdmp/store'
 import { errText } from '../rdmp/errors'
 import { WORKFLOW_WRITE_ENABLED } from '../api/graphWorkflow'
 import { useRequirementCreate } from '../rdmp/useRequirementCreate'
 import RequirementDrawer from './RequirementDrawer.vue'
+import PendingBlock from '../components/PendingBlock.vue'
 import WorkflowApprovalCard from '../components/WorkflowApprovalCard.vue'
 
 // ---------- 统计卡片（8 状态，全局口径） ----------
@@ -76,6 +74,11 @@ function search(): void {
   void loadStats()
 }
 
+function quickStatus(code: string): void {
+  filters.status = code
+  search()
+}
+
 function resetFilters(): void {
   filters.status = ''
   filters.priority = ''
@@ -128,15 +131,6 @@ function onDrawerChanged(): void {
   void loadStats()
 }
 
-// ---------- 当前用户（审批/评论身份） ----------
-
-const userEdit = ref(currentUser())
-function applyUser(): void {
-  setUser(userEdit.value)
-  userEdit.value = currentUser()
-  ElMessage.success(`当前用户：${currentUser()}`)
-}
-
 // ---------- 页面可用性 ----------
 
 const offline = computed(() => statsError.value !== '' || listError.value !== '')
@@ -156,9 +150,6 @@ onMounted(() => {
         <p class="muted">统计 8 状态（全局口径）；列表支持状态/优先级/类型/关键词过滤与分页。</p>
       </div>
       <div class="rdmp-view__actions">
-        <span class="muted rdmp-view__user">当前用户</span>
-        <el-input v-model="userEdit" size="small" class="rdmp-view__user-input" placeholder="anonymous" />
-        <el-button size="small" @click="applyUser">切换</el-button>
         <el-button type="primary" @click="openCreate">新建需求</el-button>
       </div>
     </div>
@@ -179,6 +170,33 @@ onMounted(() => {
         <span class="stat-card__count">{{ stats[code] ?? 0 }}</span>
         <span class="stat-card__label">{{ dictLabel(DICT_STATUS, code) }}</span>
       </div>
+    </div>
+
+    <div class="status-tabs" role="tablist" aria-label="按状态快速筛选">
+      <button
+        type="button"
+        class="status-tabs__item"
+        :class="{ 'status-tabs__item--active': !filters.status }"
+        @click="quickStatus('')"
+      >
+        全部
+      </button>
+      <button
+        v-for="code in STATUS_CODES"
+        :key="code"
+        type="button"
+        class="status-tabs__item"
+        :class="{ 'status-tabs__item--active': filters.status === code }"
+        @click="quickStatus(code)"
+      >
+        {{ dictLabel(DICT_STATUS, code) }}
+      </button>
+    </div>
+
+    <div class="pending-row">
+      <PendingBlock title="待我处理" hint="智能页签计数待接口接入" />
+      <PendingBlock title="验收标准清单" hint="结构化验收标准待接口接入" />
+      <PendingBlock title="AI 评审预检" hint="评审冲突预检待接口接入" />
     </div>
 
     <!-- 过滤栏 -->
@@ -206,29 +224,33 @@ onMounted(() => {
     <el-table
       v-loading="listLoading"
       :data="rows"
-      border
-      stripe
       class="rdmp-table"
       @row-click="openDetail"
       row-class-name="rdmp-table__row"
     >
-      <el-table-column prop="reqCode" label="编码" width="130" />
-      <el-table-column prop="title" label="标题" min-width="200" show-overflow-tooltip />
-      <el-table-column label="状态" width="110">
+      <el-table-column label="需求" min-width="560">
         <template #default="{ row }">
-          <el-tag>{{ dictLabel(DICT_STATUS, row.status) }}</el-tag>
+          <div class="req-row">
+            <div class="req-row__top">
+              <div class="req-row__identity">
+                <span class="req-row__title">{{ row.title }}</span>
+                <span class="req-row__code">{{ row.reqCode }}</span>
+              </div>
+              <div class="req-row__tags">
+                <el-tag size="small">{{ dictLabel(DICT_STATUS, row.status) }}</el-tag>
+                <span class="req-row__priority">{{ dictLabel(DICT_PRIORITY, row.priority) }}</span>
+              </div>
+            </div>
+            <div class="req-row__meta muted">
+              <span>{{ dictLabel(DICT_TYPE, row.type) }}</span>
+              <span>负责人 {{ row.owner ?? '-' }}</span>
+              <span>审批人 {{ row.reviewer ?? '-' }}</span>
+              <span>期望 {{ row.expectDate ?? '-' }}</span>
+              <span>更新 {{ row.updatedAt }}</span>
+            </div>
+          </div>
         </template>
       </el-table-column>
-      <el-table-column label="优先级" width="90">
-        <template #default="{ row }">{{ dictLabel(DICT_PRIORITY, row.priority) }}</template>
-      </el-table-column>
-      <el-table-column label="类型" width="100">
-        <template #default="{ row }">{{ dictLabel(DICT_TYPE, row.type) }}</template>
-      </el-table-column>
-      <el-table-column prop="owner" label="负责人" width="90" />
-      <el-table-column prop="reviewer" label="审批人" width="90" />
-      <el-table-column prop="expectDate" label="期望日期" width="110" />
-      <el-table-column prop="updatedAt" label="更新时间" width="170" />
     </el-table>
 
     <div class="pager">
@@ -328,14 +350,6 @@ onMounted(() => {
   gap: 8px;
 }
 
-.rdmp-view__user {
-  font-size: 12px;
-}
-
-.rdmp-view__user-input {
-  width: 140px;
-}
-
 .rdmp-view__alert {
   margin-bottom: 12px;
 }
@@ -348,27 +362,120 @@ onMounted(() => {
 }
 
 .stat-card {
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-md);
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  box-shadow: var(--shadow-card);
 }
 
 .stat-card__count {
-  font-size: 20px;
+  font-size: var(--fs-20);
   font-weight: 700;
+  color: var(--c-ink);
 }
 
 .stat-card__label {
-  font-size: 12px;
-  color: #7a8699;
+  font-size: var(--fs-12);
+  color: var(--c-ink-3);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.status-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+}
+
+.status-tabs__item {
+  border: 1px solid var(--c-line);
+  background: var(--c-surface);
+  color: var(--c-ink-2);
+  border-radius: var(--r-pill);
+  height: 32px;
+  padding: 0 var(--sp-3);
+  font-size: var(--fs-12);
+}
+
+.status-tabs__item--active {
+  background: var(--c-ink);
+  border-color: var(--c-ink);
+  color: var(--c-surface);
+}
+
+.pending-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+
+.req-row {
+  padding: var(--sp-2) 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.req-row__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.req-row__identity {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.req-row__title {
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--c-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.req-row__code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--c-ink-3);
+  flex: none;
+}
+
+.req-row__tags {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: none;
+}
+
+.req-row__priority {
+  font-size: var(--fs-11);
+  color: var(--c-amber-text);
+  background: var(--c-amber-soft);
+  border-radius: var(--r-pill);
+  padding: 1px 8px;
+}
+
+.req-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+  font-size: var(--fs-11);
 }
 
 .filter-bar {
@@ -400,6 +507,25 @@ onMounted(() => {
 @media (max-width: 1100px) {
   .stat-cards {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .pending-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 767px) {
+  .rdmp-view {
+    padding: 12px 14px 18px;
+  }
+
+  .stat-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .req-row__top {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }
 </style>

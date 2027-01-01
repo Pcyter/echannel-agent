@@ -1,4 +1,5 @@
 import { gatewayUrl } from '../gateway/config'
+import { getToken, notifyUnauthorized } from '../auth/session'
 
 export class ApiError extends Error {
   code: number
@@ -53,13 +54,23 @@ export function newTraceId(): string {
   return `web-${Date.now()}-${Math.random().toString(16).slice(2)}`
 }
 
-function commonHeaders(options: HttpOptions): Record<string, string> {
+function commonHeaders(options: HttpOptions, path: string): Record<string, string> {
+  const token = path.startsWith('/api/rdmp/') ? getToken() : null
   return {
     Accept: 'application/json, text/event-stream',
     'X-Trace-Id': options.traceId ?? newTraceId(),
-    'X-User-Id': options.userId ?? 'anonymous',
+    ...(options.userId ? { 'X-User-Id': options.userId } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(options.taskId ? { 'X-Task-Id': options.taskId } : {}),
     ...(options.headers ?? {})
+  }
+}
+
+/** 会话失效统一清理；登录接口的 401（凭证错）不清理本地会话。 */
+function handleUnauthorized(path: string, status: number, code?: number): void {
+  if (path.includes('/auth/login')) return
+  if (status === 401 || code === 1013) {
+    notifyUnauthorized()
   }
 }
 
@@ -76,7 +87,7 @@ export async function http<T>(path: string, options: HttpOptions = {}): Promise<
 
   const traceId = options.traceId ?? newTraceId()
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
-  const headers = commonHeaders({ ...options, traceId })
+  const headers = commonHeaders({ ...options, traceId }, path)
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json'
   }
@@ -122,6 +133,7 @@ export async function http<T>(path: string, options: HttpOptions = {}): Promise<
   }
 
   if (!response.ok || body.code !== 0) {
+    handleUnauthorized(path, response.status, body.code)
     throw new ApiError(body.code ?? -1, body.message || `请求失败（HTTP ${response.status}）`, body.traceId ?? traceId)
   }
   return body.data
@@ -135,7 +147,7 @@ export function httpStream(path: string, options: StreamOptions): StreamHandle {
   const url = gatewayUrl(path)
   const traceId = options.traceId ?? newTraceId()
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
-  const headers = commonHeaders({ ...options, traceId })
+  const headers = commonHeaders({ ...options, traceId }, path)
   headers['Content-Type'] = 'application/json'
   headers.Accept = 'text/event-stream'
 
@@ -178,6 +190,7 @@ export function httpStream(path: string, options: StreamOptions): StreamHandle {
       } catch {
         // 非 JSON 错误体：保留 HTTP 状态文案
       }
+      handleUnauthorized(path, response.status, code)
       throw new ApiError(code, message, responseTraceId)
     }
 
@@ -258,7 +271,7 @@ export async function httpRaw<T>(path: string, options: HttpOptions = {}): Promi
   const url = gatewayUrl(path)
   const traceId = options.traceId ?? newTraceId()
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
-  const headers = commonHeaders({ ...options, traceId })
+  const headers = commonHeaders({ ...options, traceId }, path)
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json'
   }
@@ -306,6 +319,7 @@ export async function httpRaw<T>(path: string, options: HttpOptions = {}): Promi
       body != null && typeof body === 'object' && 'message' in body
         ? String((body as { message: unknown }).message)
         : `请求失败（HTTP ${response.status}）`
+    handleUnauthorized(path, response.status)
     throw new ApiError(-1, message, traceId)
   }
   return body as T

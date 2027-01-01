@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch, type Component } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ChatDotRound, Edit, More, Plus, Right } from '@element-plus/icons-vue'
 import { ApiError } from '../api/http'
+import PendingBlock from '../components/PendingBlock.vue'
 import {
   createComment,
   getRequirement,
@@ -452,6 +453,11 @@ const priorityItems = computed(() => dictItems(DICT_PRIORITY))
           </p>
         </div>
 
+        <div class="drawer__pending">
+          <PendingBlock title="验收标准清单" hint="结构化验收标准待接口接入" />
+          <PendingBlock title="AI 评审预检" hint="评审冲突预检待接口接入" />
+        </div>
+
         <el-tabs v-model="activeTab">
           <!-- 详情 + 编辑（S2） -->
           <el-tab-pane label="详情 / 编辑" name="detail">
@@ -619,7 +625,24 @@ const priorityItems = computed(() => dictItems(DICT_PRIORITY))
 }
 
 .drawer__summary {
-  margin-bottom: 10px;
+  margin-bottom: 12px;
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--c-paper);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-lg);
+}
+
+.drawer__pending {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
+}
+
+@media (max-width: 767px) {
+  .drawer__pending {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .drawer__summary-line {

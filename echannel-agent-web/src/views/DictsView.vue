@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ApiError } from '../api/http'
+import PendingBlock from '../components/PendingBlock.vue'
 import {
   createDictItem,
   deleteDictItem,
@@ -228,51 +229,72 @@ onMounted(() => {
       class="dicts-view__alert"
     />
 
-    <el-tabs v-if="types.length > 0" v-model="activeType" class="dicts-view__tabs">
-      <el-tab-pane v-for="t in types" :key="t.dictType" :name="t.dictType" :label="t.name ?? t.dictType" />
-    </el-tabs>
+    <div class="dicts-layout">
+      <aside class="dicts-layout__nav" aria-label="字典类型">
+        <button
+          v-for="t in types"
+          :key="t.dictType"
+          type="button"
+          class="dicts-layout__type"
+          :class="{ 'dicts-layout__type--active': activeType === t.dictType }"
+          @click="activeType = t.dictType"
+        >
+          <span>{{ t.name ?? t.dictType }}</span>
+          <code>{{ t.dictType }}</code>
+        </button>
+      </aside>
 
-    <p v-if="activeType" class="muted dicts-view__active">
-      当前类型：<code>{{ activeType }}</code>（{{ activeTypeName }}） · 共 {{ items.length }} 项
-    </p>
+      <section class="dicts-layout__panel">
+        <p v-if="activeType" class="muted dicts-view__active">
+          当前类型：<code>{{ activeType }}</code>（{{ activeTypeName }}） · 共 {{ items.length }} 项
+        </p>
 
-    <el-alert
-      v-if="itemsError"
-      type="warning"
-      :closable="false"
-      show-icon
-      :title="itemsError"
-      class="dicts-view__alert"
-    />
+        <el-alert
+          v-if="itemsError"
+          type="warning"
+          :closable="false"
+          show-icon
+          :title="itemsError"
+          class="dicts-view__alert"
+        />
 
-    <el-table v-loading="itemsLoading" :data="items" border stripe>
-      <el-table-column prop="itemCode" label="编码（只读）" width="150" />
-      <el-table-column prop="itemLabel" label="标签" min-width="140" />
-      <el-table-column prop="sort" label="排序" width="80" />
-      <el-table-column label="颜色" width="120">
-        <template #default="{ row }">
-          <span v-if="row.color" class="dicts-view__color">
-            <span class="dicts-view__color-dot" :style="{ background: row.color }" />
-            {{ row.color }}
-          </span>
-          <span v-else class="muted">-</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" width="90">
-        <template #default="{ row }">
-          <el-tag v-if="(row.status ?? 1) === 1" type="success" size="small">启用</el-tag>
-          <el-tag v-else type="info" size="small">停用</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="remark" label="备注" min-width="140" show-overflow-tooltip />
-      <el-table-column prop="version" label="版本" width="70" />
-      <el-table-column label="操作" width="160" fixed="right">
-        <template #default="{ row }">
-          <el-button size="small" @click="openEdit(row)">编辑</el-button>
-          <el-button size="small" type="danger" @click="confirmRemove(row)">删除</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+        <div class="dicts-layout__pending">
+          <PendingBlock title="层级" hint="字典层级关系待接口接入" />
+          <PendingBlock title="引用计数" hint="字典项引用计数待接口接入" />
+          <PendingBlock title="被引用统计" hint="被引用汇总待接口接入" />
+          <PendingBlock title="变更日志" hint="口径变更日志待接口接入" />
+        </div>
+
+        <el-table v-loading="itemsLoading" :data="items" border stripe>
+          <el-table-column prop="itemCode" label="编码（只读）" min-width="120" />
+          <el-table-column prop="itemLabel" label="标签" min-width="120" />
+          <el-table-column prop="sort" label="排序" width="72" />
+          <el-table-column label="颜色" min-width="100">
+            <template #default="{ row }">
+              <span v-if="row.color" class="dicts-view__color">
+                <span class="dicts-view__color-dot" :style="{ background: row.color }" />
+                {{ row.color }}
+              </span>
+              <span v-else class="muted">-</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="78">
+            <template #default="{ row }">
+              <el-tag v-if="(row.status ?? 1) === 1" type="success" size="small">启用</el-tag>
+              <el-tag v-else type="info" size="small">停用</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="remark" label="备注" min-width="120" show-overflow-tooltip />
+          <el-table-column prop="version" label="版本" width="62" />
+          <el-table-column label="操作" min-width="130">
+            <template #default="{ row }">
+              <el-button size="small" @click="openEdit(row)">编辑</el-button>
+              <el-button size="small" type="danger" @click="confirmRemove(row)">删除</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </section>
+    </div>
 
     <el-dialog v-model="dialogVisible" :title="form.id == null ? '新增字典项' : '编辑字典项'" width="520px" :close-on-click-modal="false">
       <el-form ref="formRef" :model="form" :rules="formRules" label-width="90px">
@@ -314,9 +336,10 @@ onMounted(() => {
 <style scoped>
 .dicts-view {
   padding: 18px 24px 24px;
-  max-width: 1080px;
+  max-width: 1280px;
   margin: 0 auto;
   width: 100%;
+  min-width: 0;
 }
 
 .dicts-view__head {
@@ -341,8 +364,98 @@ onMounted(() => {
   margin-bottom: 12px;
 }
 
-.dicts-view__tabs {
-  margin-bottom: 4px;
+.dicts-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: var(--sp-4);
+  align-items: start;
+  min-width: 0;
+}
+
+.dicts-layout__nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  background: var(--c-surface);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-lg);
+  padding: var(--sp-2);
+  box-shadow: var(--shadow-card);
+  min-width: 0;
+}
+
+.dicts-layout__type {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 9px var(--sp-3);
+  border: none;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--c-ink-2);
+  font-size: var(--fs-13);
+  text-align: left;
+}
+
+.dicts-layout__type:hover {
+  background: var(--c-accent-tint);
+}
+
+.dicts-layout__type--active {
+  background: var(--c-accent-soft);
+  color: var(--c-accent-dark);
+  font-weight: 600;
+}
+
+.dicts-layout__type code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--c-ink-3);
+}
+
+.dicts-layout__panel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.dicts-layout__pending {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+
+@media (max-width: 1100px) {
+  .dicts-layout__pending {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .dicts-view {
+    padding: 12px 14px 18px;
+  }
+
+  .dicts-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dicts-layout__nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .dicts-layout__type {
+    width: auto;
+    flex: 1 1 120px;
+  }
+
+  .dicts-layout__pending {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .dicts-view__active {

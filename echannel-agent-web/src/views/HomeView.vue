@@ -7,6 +7,7 @@ import { errText } from '../rdmp/errors'
 import type { HealthSummary, ToolInfo } from '../types'
 import StatsBoard from '../components/home/StatsBoard.vue'
 import OpsBoard from '../components/home/OpsBoard.vue'
+import PendingBlock from '../components/PendingBlock.vue'
 
 /**
  * 工作台首页（缺省落地视图）：仅保留数据看板（需求状态统计 + 运行概况）。
@@ -92,18 +93,25 @@ onMounted(() => {
       </div>
     </div>
 
-    <section class="home-section">
-      <h3>数据看板</h3>
+    <section class="home-section" aria-label="工作台看板">
       <div class="home-grid">
-        <StatsBoard :stats="stats" :loading="statsLoading" :error="statsError" @retry="loadStats" />
-        <OpsBoard
-          :summary="summary"
-          :tools="tools"
-          :loading="opsLoading"
-          :error="opsError"
-          :loaded="opsLoaded"
-          @retry="loadOps"
-        />
+        <div class="home-grid__col">
+          <StatsBoard :stats="stats" :loading="statsLoading" :error="statsError" @retry="loadStats" />
+          <PendingBlock title="待你决策" hint="待办决策队列与剩余时限待接口接入" />
+          <PendingBlock title="需求流转趋势" hint="近 7 天新增与关闭趋势待接口接入" />
+        </div>
+        <div class="home-grid__col">
+          <OpsBoard
+            :summary="summary"
+            :tools="tools"
+            :loading="opsLoading"
+            :error="opsError"
+            :loaded="opsLoaded"
+            @retry="loadOps"
+          />
+          <PendingBlock title="本周交付脉搏" hint="按计划推进占比待接口接入" />
+          <PendingBlock title="团队动态" hint="全局动态流待接口接入" />
+        </div>
       </div>
     </section>
   </div>
@@ -160,6 +168,14 @@ onMounted(() => {
 .home-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  align-items: start;
+}
+
+.home-grid__col {
+  display: flex;
+  flex-direction: column;
   gap: 12px;
   min-width: 0;
 }

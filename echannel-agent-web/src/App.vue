@@ -1,204 +1,163 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import ShellSidebar from './components/ShellSidebar.vue'
+import ShellTopbar from './components/ShellTopbar.vue'
 import AssistantDock from './components/AssistantDock.vue'
 import HomeView from './views/HomeView.vue'
 import RequirementsView from './views/RequirementsView.vue'
 import DictsView from './views/DictsView.vue'
 import GraphWorkflowView from './views/GraphWorkflowView.vue'
 import StatusView from './views/StatusView.vue'
-import type { ViewName } from './home/modules'
+import UsersView from './views/UsersView.vue'
+import LoginView from './views/LoginView.vue'
+import ChangePasswordView from './views/ChangePasswordView.vue'
+import { logout, me } from './auth/api'
+import { installAuthGuard } from './auth/authGuard'
+import { clearSession, getToken, getUser, setUser, type AuthUser } from './auth/session'
+import { resolveView, VIEW_TITLES, type ViewName } from './home/modules'
 
 /**
- * 控制台外壳（ADR 后续调整，替代 ADR-20261213-12 的顶栏多视图）：
- * - 缺省落地工作台（home）：数据看板（需求状态统计 + 运行概况）；模块入口由顶栏承担
- * - 顶栏约束再次修订为「品牌 + 至多四个文字按钮」：工作台/需求/字典/流程/运维台之间切换，
- *   任一时刻只显示另外四个入口，避免顶栏变成菜单
- * - 对话不再是视图，收进右下浮动按钮 + 右侧抽屉（AssistantDock）
- * - 运行摘要与工具清单集中在「运维台」只读视图，接 `/api/v1/admin` 的 summary 与 tools
- * - 深链：?view=home|requirements|dicts|graph|status，未识别或缺失落 home；流程视图另支持 workflowId
+ * 控制台外壳（web-console-redesign P1）：
+ * - 登录/改密门禁沿用既有 auth 逻辑，门禁阶段不渲染侧栏外壳、不改写 URL
+ * - 外壳为「左侧深色侧栏 + 顶栏 + 主区」，侧栏承载跨模块唯一导航（AI 视图于 P6 接入）
+ * - 深链：?view=home|requirements|dicts|graph|status|users（P6 增加 ai），未识别或缺失落 home；
+ *   graph 另支持 workflowId；switchTo 保留其它查询参数
  */
 const activeView = ref<ViewName>('home')
+const token = ref<string | null>(getToken())
+const authUser = ref<AuthUser | null>(getUser())
+const manualChange = ref(false)
+const booting = ref(!!token.value)
+const mobileOpen = ref(false)
 
-const VIEW_NAMES: ViewName[] = ['home', 'requirements', 'dicts', 'graph', 'status']
+const needsLogin = computed(() => token.value === null || authUser.value === null)
+const changingPassword = computed(() => manualChange.value || authUser.value?.mustChangePassword === true)
+const shellVisible = computed(() => !booting.value && !needsLogin.value && !changingPassword.value)
+const isAdmin = computed(() => authUser.value?.role === 'ADMIN')
+const userLabel = computed(() => authUser.value?.displayName || '')
+
+let uninstallGuard: (() => void) | null = null
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') mobileOpen.value = false
+}
 
 function switchTo(view: ViewName): void {
   activeView.value = view
+  mobileOpen.value = false
+  const url = new URL(window.location.href)
+  url.searchParams.set('view', view)
+  window.history.replaceState(null, '', url.pathname + url.search + url.hash)
 }
 
-function resolveView(view: string | null): ViewName {
-  return VIEW_NAMES.includes(view as ViewName) ? (view as ViewName) : 'home'
+function onLoggedIn(user: AuthUser): void {
+  token.value = getToken()
+  authUser.value = user
+  manualChange.value = false
 }
 
-onMounted(() => {
+function onPasswordChanged(user: AuthUser): void {
+  setUser(user)
+  authUser.value = user
+  manualChange.value = false
+}
+
+async function doLogout(): Promise<void> {
+  try {
+    await logout()
+  } catch {
+    // 会话失效或网络异常均按本地退出处理
+  }
+  clearSession()
+  token.value = null
+  authUser.value = null
+  manualChange.value = false
+  mobileOpen.value = false
+}
+
+onMounted(async () => {
   const params = new URLSearchParams(window.location.search)
   activeView.value = resolveView(params.get('view'))
+  window.addEventListener('keydown', onKeydown)
+  uninstallGuard = installAuthGuard(() => {
+    token.value = null
+    authUser.value = null
+    manualChange.value = false
+    mobileOpen.value = false
+  })
+  if (token.value) {
+    try {
+      authUser.value = await me()
+    } catch {
+      // 401/1013 已由 authGuard 清理会话；其他异常保留缓存摘要以便页面可用
+    } finally {
+      booting.value = false
+    }
+  }
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKeydown)
+  uninstallGuard?.()
 })
 </script>
 
 <template>
-  <div class="shell">
-    <header class="topbar">
-      <div class="brand">
-        <span class="brand__mark">EA</span>
-        <div>
-          <h1>echannel-agent</h1>
-          <p class="muted">电子渠道 Agent 能力底座（P0）</p>
-        </div>
-      </div>
-      <div class="topbar__right">
-        <span class="topbar__meta muted">所有回答仅供参考，不构成操作依据</span>
-        <nav class="topbar__nav" aria-label="视图切换">
-          <button
-            v-if="activeView !== 'home'"
-            type="button"
-            class="topbar__link"
-            @click="switchTo('home')"
-          >
-            工作台
-          </button>
-          <button
-            v-if="activeView !== 'requirements'"
-            type="button"
-            class="topbar__link"
-            @click="switchTo('requirements')"
-          >
-            需求管理
-          </button>
-          <button
-            v-if="activeView !== 'dicts'"
-            type="button"
-            class="topbar__link"
-            @click="switchTo('dicts')"
-          >
-            字典维护
-          </button>
-          <button v-if="activeView !== 'graph'" type="button" class="topbar__link" @click="switchTo('graph')">
-            流程视图
-          </button>
-          <button v-if="activeView !== 'status'" type="button" class="topbar__link" @click="switchTo('status')">
-            运维台
-          </button>
-        </nav>
-      </div>
-    </header>
-
-    <main class="main">
-      <HomeView v-if="activeView === 'home'" />
-      <RequirementsView v-else-if="activeView === 'requirements'" />
-      <DictsView v-else-if="activeView === 'dicts'" />
-      <GraphWorkflowView v-else-if="activeView === 'graph'" />
-      <StatusView v-else />
-    </main>
-
+  <LoginView v-if="!booting && needsLogin" @logged-in="onLoggedIn" />
+  <ChangePasswordView
+    v-else-if="!booting && changingPassword"
+    :initial="authUser?.mustChangePassword === true"
+    @changed="onPasswordChanged"
+  />
+  <div v-else-if="shellVisible" class="shell-layout">
+    <ShellSidebar
+      :active="activeView"
+      :is-admin="isAdmin"
+      :mobile-open="mobileOpen"
+      :user-label="userLabel"
+      @select="switchTo"
+      @close="mobileOpen = false"
+    />
+    <div class="shell-layout__right">
+      <ShellTopbar
+        :title="VIEW_TITLES[activeView]"
+        :user-label="userLabel"
+        @toggle-menu="mobileOpen = !mobileOpen"
+        @change-password="manualChange = true"
+        @logout="doLogout"
+      />
+      <main class="shell-layout__main">
+        <HomeView v-if="activeView === 'home'" />
+        <RequirementsView v-else-if="activeView === 'requirements'" />
+        <DictsView v-else-if="activeView === 'dicts'" />
+        <GraphWorkflowView v-else-if="activeView === 'graph'" />
+        <UsersView v-else-if="activeView === 'users'" />
+        <StatusView v-else-if="activeView === 'status'" />
+      </main>
+    </div>
     <AssistantDock />
   </div>
 </template>
 
 <style scoped>
-.shell {
-  min-height: 100%;
+.shell-layout {
+  display: flex;
+  min-height: 100vh;
+  min-width: 0;
+}
+
+.shell-layout__right {
   display: flex;
   flex-direction: column;
-  min-width: 0;
-}
-
-.topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px 24px;
-  background: #fff;
-  border-bottom: 1px solid var(--line);
-  flex-wrap: wrap;
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.brand__mark {
-  width: 38px;
-  height: 38px;
-  border-radius: 9px;
-  background: var(--primary);
-  color: #fff;
-  display: grid;
-  place-items: center;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  flex: none;
-}
-
-.brand h1 {
-  margin: 0;
-  font-size: 17px;
-  line-height: 1.3;
-}
-
-.brand p {
-  margin: 0;
-  font-size: 12px;
-}
-
-.topbar__right {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  min-width: 0;
-}
-
-.topbar__nav {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  flex-wrap: wrap;
-}
-
-.topbar__meta {
-  font-size: 12px;
-}
-
-.topbar__link {
-  background: none;
-  border: none;
-  padding: 4px 2px;
-  color: var(--primary);
-  font-size: 13px;
-  border-bottom: 1px solid transparent;
-  white-space: nowrap;
-}
-
-.topbar__link:hover {
-  border-bottom-color: var(--primary);
-}
-
-.main {
   flex: 1;
-  min-height: 0;
   min-width: 0;
+  min-height: 100vh;
 }
 
-@media (max-width: 767px) {
-  .topbar {
-    padding: 10px 14px;
-    gap: 8px;
-  }
-
-  .topbar__meta {
-    display: none;
-  }
-
-  .topbar__right {
-    width: 100%;
-  }
-
-  .topbar__nav {
-    width: 100%;
-    gap: 14px;
-  }
+.shell-layout__main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--c-paper);
 }
 </style>
