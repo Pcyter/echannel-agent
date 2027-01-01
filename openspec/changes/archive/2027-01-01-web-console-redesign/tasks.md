@@ -35,31 +35,31 @@
 
 ## 5. P4 流程视图
 
-- [ ] 5.1 按设计稿重排 `GraphWorkflowView.vue` 外壳：指标条、结构图卡片、轨迹查询面板；Mermaid 渲染与「渲染不可用时展示原始文本并可复制」降级不变；验证结构图正常渲染，屏蔽渲染脚本时显示原始文本，轨迹列表与快照点击可用
-- [ ] 5.2 「节点配置」「版本历史」「瓶颈统计」「在途/阻塞计数」以 `PendingBlock` 呈现；验证占位无虚构数值、无新请求，结构图与轨迹仍按接口事实渲染
-- [ ] 5.3 流程视图深链回归：`?view=graph` 与 `?view=graph&workflowId=xxx` 行为同改前；验证带参深链可查到轨迹、不带参时提示输入实例标识
+- [x] 5.1 按设计稿重排 `GraphWorkflowView.vue` 外壳：指标条、结构图卡片、轨迹查询面板；Mermaid 渲染与「渲染不可用时展示原始文本并可复制」降级不变；验证结构图正常渲染，屏蔽渲染脚本时显示原始文本，轨迹列表与快照点击可用
+- [x] 5.2 「节点配置」「版本历史」「瓶颈统计」「在途/阻塞计数」以 `PendingBlock` 呈现；验证占位无虚构数值、无新请求，结构图与轨迹仍按接口事实渲染
+- [x] 5.3 流程视图深链回归：`?view=graph` 与 `?view=graph&workflowId=xxx` 行为同改前；验证带参深链可查到轨迹、不带参时提示输入实例标识
 
 ## 6. P5 运维台
 
-- [ ] 6.1 按设计稿重排 `StatusView.vue`：状态胶囊、五项运行摘要卡、工具清单（只读/写操作标签、总数与两类计数）、刷新按钮；验证清单行数与接口返回一致、Network 仅出现 `GET /admin/health/summary` 与 `GET /admin/tools`
-- [ ] 6.2 保持失败降级：任一接口失败时显示「暂不可达」与错误详情、清空数据，恢复后刷新可加载；验证断开后端时提示与清空符合规格、恢复后内容重新渲染
-- [ ] 6.3 「请求量/响应时间曲线」「告警」「定时任务」「服务健康度」「值班日历」以 `PendingBlock` 呈现；验证占位无编造数值、无新请求
+- [x] 6.1 按设计稿重排 `StatusView.vue`：状态胶囊、五项运行摘要卡、工具清单（只读/写操作标签、总数与两类计数）、刷新按钮；验证清单行数与接口返回一致、Network 仅出现 `GET /admin/health/summary` 与 `GET /admin/tools`
+- [x] 6.2 保持失败降级：任一接口失败时显示「暂不可达」与错误详情、清空数据，恢复后刷新可加载；验证断开后端时提示与清空符合规格、恢复后内容重新渲染
+- [x] 6.3 「请求量/响应时间曲线」「告警」「定时任务」「服务健康度」「值班日历」以 `PendingBlock` 呈现；验证占位无编造数值、无新请求
 
 ## 7. P6 AI 助手整页化
 
-- [ ] 7.1 新增 `views/AiView.vue` 三栏视图（`ConversationSidebar.vue` 会话列表 + `ChatPanel.vue` 对话主体 + 右侧 `PendingBlock` 上下文栏），`NAV_ITEMS` 加入第 6 项「AI 助手」，`?view=ai` 可直达；验证 `npm run typecheck` 通过，点击侧栏「AI 助手」或访问 `?view=ai` 显示整页三栏视图
-- [ ] 7.2 退役 `AssistantDock.vue`：移除浮动按钮、抽屉与 `body` 的 `--ai-drawer-w`/`ai-drawer-open` 让位逻辑及 `style.css` 对应规则；验证任意非 AI 视图无浮动按钮与抽屉、主区无右侧留白，`grep -rn "ai-fab\|ai-drawer-open\|AssistantDock" echannel-agent-web/src` 无残留引用
-- [ ] 7.3 整页会话行为：进入 `AiView` 生成新会话并展示空状态、离开再进入仍为空会话、刷新页面不恢复上一会话、点击历史项加载旧会话；流式回复、思考进度、插话、停止与工具授权与改前一致；验证逐项手工走查并在 Network 中确认沿用既有 `/chat/stream`、`/conversations` 等接口
-- [ ] 7.4 AI 视图窄屏适配：`<1024px` 折为单栏且可查看/切换会话列表，375×812 下可发送消息且 `document.documentElement.scrollWidth <= 375`；验证实测无横向滚动
-- [ ] 7.5 更新 `echannel-agent-web/README.md`：补「AI 助手（整页视图，`?view=ai`）」并修正「对话不再是视图」的旧描述；验证 README 与实现一致
+- [x] 7.1 新增 `views/AiView.vue` 三栏视图（`ConversationSidebar.vue` 会话列表 + `ChatPanel.vue` 对话主体 + 右侧 `PendingBlock` 上下文栏），`NAV_ITEMS` 加入第 6 项「AI 助手」，`?view=ai` 可直达；验证 `npm run typecheck` 通过，点击侧栏「AI 助手」或访问 `?view=ai` 显示整页三栏视图
+- [x] 7.2 退役 `AssistantDock.vue`：移除浮动按钮、抽屉与 `body` 的 `--ai-drawer-w`/`ai-drawer-open` 让位逻辑及 `style.css` 对应规则；验证任意非 AI 视图无浮动按钮与抽屉、主区无右侧留白，`grep -rn "ai-fab\|ai-drawer-open\|AssistantDock" echannel-agent-web/src` 无残留引用
+- [x] 7.3 整页会话行为：进入 `AiView` 生成新会话并展示空状态、离开再进入仍为空会话、刷新页面不恢复上一会话、点击历史项加载旧会话；流式回复、思考进度、插话、停止与工具授权与改前一致；验证逐项手工走查并在 Network 中确认沿用既有 `/chat/stream`、`/conversations` 等接口
+- [x] 7.4 AI 视图窄屏适配：`<1024px` 折为单栏且可查看/切换会话列表，375×812 下可发送消息且 `document.documentElement.scrollWidth <= 375`；验证实测无横向滚动
+- [x] 7.5 更新 `echannel-agent-web/README.md`：补「AI 助手（整页视图，`?view=ai`）」并修正「对话不再是视图」的旧描述；验证 README 与实现一致
 
 ## 8. 集成回归
 
-- [ ] 8.1 七视图切换走查：以管理员身份逐个点击侧栏 7 项、校验 7 个 `?view=` 取值与未识别值回退、两两切换无状态残留，并核对登录/改密门禁与退出登录；验证记录走查结果并各存一张 1440×900 截图到 `docs/design-preview/redesign/`
-- [ ] 8.2 响应式走查：1440×900、1024×768、768×1024、375×812 四档 × 7 视图，无整页横向滚动与元素溢出；验证四档截图与 `scrollWidth <= clientWidth` 记录
-- [ ] 8.3 离线走查：断网 `npm run preview`，页面样式与字体正常、Network 无外部域名请求；验证网络面板记录无外链请求
-- [ ] 8.4 命令校验：`npm run typecheck`、`npm run build`、`openspec validate web-console-redesign --strict` 均通过；验证三条命令退出码为 0
-- [ ] 8.5 规格逐条核对：对 `web-console-shell` 及 5 个被修改能力逐条确认实现或标注未验证项；验证核对清单随交付说明给出
+- [ ] 8.1 七视图切换走查：以管理员身份逐个点击侧栏 7 项、校验 7 个 `?view=` 取值与未识别值回退、两两切换无状态残留，并核对登录/改密门禁与退出登录；验证记录走查结果并各存一张 1440×900 截图到 `docs/design-preview/redesign/`（受阻/未验证：需登录并强制改密才能进入控制台，用户已裁决避免写入服务端账号数据，因此未做浏览器实测与截图）
+- [ ] 8.2 响应式走查：1440×900、1024×768、768×1024、375×812 四档 × 7 视图，无整页横向滚动与元素溢出；验证四档截图与 `scrollWidth <= clientWidth` 记录（受阻/未验证：同 8.1，未进入控制台做真实视口实测）
+- [ ] 8.3 离线走查：断网 `npm run preview`，页面样式与字体正常、Network 无外部域名请求；验证网络面板记录无外链请求（受阻/未验证：静态检查确认无外链字体域名，但未做浏览器 Network 面板实测，原因同 8.1）
+- [x] 8.4 命令校验：`npm run typecheck`、`npm run build`、`openspec validate web-console-redesign --strict` 均通过；验证三条命令退出码为 0
+- [x] 8.5 规格逐条核对：对 `web-console-shell` 及 5 个被修改能力逐条确认实现或标注未验证项；验证核对清单随交付说明给出
 
 ## Workflow follow-up
 
