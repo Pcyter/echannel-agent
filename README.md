@@ -69,7 +69,7 @@ flowchart TB
 
 | 层次 | 组成 | 主要职责 |
 | --- | --- | --- |
-| 渠道层 | `echannel-agent-web`（Vue 3 + Vite + TS，:5173） | 需求、字典、流程视图、运维台与对话抽屉；默认 SSE `/api/v1/chat/stream`，`VITE_AGUI_ENABLED=true` 切 AG-UI；需求写入口由 `VITE_WORKFLOW_WRITE_PATH` 切换到 Graph 工作流 |
+| 渠道层 | `echannel-agent-web`（Vue 3 + Vite + TS，:5173） | 工作台（默认首页：需求与运行看板）、需求、字典、流程视图、运维台与对话抽屉；默认 SSE `/api/v1/chat/stream`，`VITE_AGUI_ENABLED=true` 切 AG-UI；需求写入口由 `VITE_WORKFLOW_WRITE_PATH` 切换到 Graph 工作流 |
 | 网关层 | `echannel-agent-gateway`（:8080） | 统一入口、yml 路由与限流，`/api/{agent,runtime,graph,rdmp}/**` 统一 `StripPrefix=2` 转发 |
 | 接入编排层 | `echannel-agent-app`（:8081） | HTTP 接入、对话编排（`ChatTurnOrchestrator`）、DTO 与配置装配；`agent.runtime.mode=embedded\|a2a` 决定内嵌运行时或经 A2A 转发 `:8082` |
 | 智能运行时层 | `echannel-agent-runtime`（:8082） | 默认 `HarnessAgent`（`legacy` 回退 `ReActAgent`）、AgentScope 模型适配与守门、4 个需求工具、思考过程 SSE、会话与历史、A2A 服务端、AG-UI 事件流 |
@@ -171,7 +171,7 @@ bash scripts/demo-up.sh down
 
 | 入口 | 地址 |
 | --- | --- |
-| 前端控制台 | http://localhost:5173 （需求 / 字典 / 流程 / 运维台；对话在右下浮动抽屉） |
+| 前端控制台 | http://localhost:5173 （工作台默认首页 / 需求 / 字典 / 流程 / 运维台；深链 `?view=home\|requirements\|dicts\|graph\|status`；对话在右下浮动抽屉） |
 | 网关健康 | http://localhost:8080/actuator/health |
 | Agent 接入健康 | http://localhost:8081/actuator/health |
 | 问答运行时健康 / AgentCard | http://localhost:8082/actuator/health · http://localhost:8082/.well-known/agent-card.json |

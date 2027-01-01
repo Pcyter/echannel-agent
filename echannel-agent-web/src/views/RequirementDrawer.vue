@@ -37,6 +37,7 @@ import {
   type WorkflowView
 } from '../api/graphWorkflow'
 import WorkflowApprovalCard from '../components/WorkflowApprovalCard.vue'
+import { useMediaQuery } from '../home/useMediaQuery'
 
 /**
  * S2-S4：需求详情抽屉（内嵌于需求视图，ADR-20261213-12）。
@@ -45,6 +46,9 @@ import WorkflowApprovalCard from '../components/WorkflowApprovalCard.vue'
 
 const props = defineProps<{ modelValue: boolean; reqId: number | null }>()
 const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void; (e: 'changed'): void }>()
+
+/** 窄屏（<768px）抽屉全宽展示，宽屏保持 640px */
+const narrow = useMediaQuery('(max-width: 767px)')
 
 const visible = computed({
   get: () => props.modelValue,
@@ -423,7 +427,7 @@ const priorityItems = computed(() => dictItems(DICT_PRIORITY))
 </script>
 
 <template>
-  <el-drawer v-model="visible" title="需求详情" size="640px" :close-on-click-modal="false">
+  <el-drawer v-model="visible" title="需求详情" :size="narrow ? '100%' : '640px'" :close-on-click-modal="false">
     <div v-loading="loading">
       <el-alert v-if="loadError" type="error" :closable="false" show-icon :title="loadError" class="drawer__alert" />
 
