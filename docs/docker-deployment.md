@@ -239,7 +239,7 @@ docker build \
 
 1. **修改默认密钥**：至少替换 `MYSQL_ROOT_PASSWORD`、`MYSQL_PASSWORD`、`RDMP_DB_PASSWORD`、`REDIS_PASSWORD` 和 `RDMP_ADMIN_INITIAL_PASSWORD`；确认 `MYSQL_PASSWORD` 与 `RDMP_DB_PASSWORD` 相同。
 2. **配置模型通道**：内网模型设置 `SPRING_PROFILES_ACTIVE=newland`、`NEWLAND_BASE_URL`、`NEWLAND_AUTH_TOKEN`；无密钥验收可使用 `local`，此时为 Mock 模型，不代表真实模型可用。
-3. **配置服务间内部凭证**：如启用 `RDMP_INTERNAL_TOKEN`，必须同时设置 runtime 的 `RDMP_INTERNAL_TOKEN` 与 graph 的 `WORKFLOW_TOOLS_RDMP_INTERNAL_TOKEN`，保持三者一致。
+3. **配置服务间内部凭证**：`rdmp` 与 `runtime` 读取 `RDMP_INTERNAL_TOKEN`，`graph` 读取 `WORKFLOW_TOOLS_RDMP_INTERNAL_TOKEN`，两处值必须完全一致（compose 已把 `RDMP_INTERNAL_TOKEN` 同时注入 rdmp/runtime）。未设置/留空时 Compose 会使用仅限本地演示的默认值 `dev-internal-token-local-only`，**生产必须显式替换为足够长的随机值**；否则启动日志会持续告警，Agent 对话工具调用会收到 `1013`。不要把真实凭证提交到仓库或写入前端配置。
 4. **确认端口与暴露面**：默认只应通过前端 `8088` 和网关 `8080` 对用户提供访问。MySQL `13306`、Redis `16379` 及五后端端口如无外部运维需求，应通过防火墙或安全组限制来源 IP；不要把数据库和 Redis 暴露到公网。
 5. **检查宿主机资源**：建议至少 4 vCPU、8 GB 内存、50 GB 可用磁盘；镜像构建阶段建议额外预留 10 GB。生产环境按实际并发和数据量调整 JVM `JAVA_OPTS`、MySQL 与 Docker 日志限额。
 6. **确认数据盘与备份**：确认 Docker 数据目录所在磁盘有足够空间，并已制定 MySQL 备份、恢复演练和保留周期；命名卷不等于备份。
@@ -480,7 +480,11 @@ docker inspect --format '{{json .State.Health}}' echannel-agent-<服务名>
 
 1. 直接访问 gateway 健康端点，确认 gateway 与上游服务健康。
 2. 检查浏览器请求是否为同源 `/api/...`，以及 Nginx 容器日志和 gateway `route` 日志中的实际状态。
-3. 若仅 rdmp 接口 401/403，先重新登录；首次登录被要求改密时，先完成修改。内部工具调用还需核对 `X-Internal-Token` 配置。
+3. 若仅 rdmp 接口 401/403，先重新登录；首次登录被要求改密时，先完成修改。内部工具调用还需核对 `X-Internal-Token` 配置：
+   - 浏览器页面正常但 Agent 对话提示“暂时查不到需求/未登录或登录态已失效”时，先看 `rdmp`、`runtime`、`graph` 启动日志是否有“内部服务凭证未配置”告警或 `auth.reject ... 内部服务凭证不匹配/未启用` 日志；**重新登录网页不能修复服务间凭证不一致**。
+   - 在 `.env.docker` 中设置相同的 `RDMP_INTERNAL_TOKEN` 与 `WORKFLOW_TOOLS_RDMP_INTERNAL_TOKEN`，按 `rdmp` → `runtime`、`graph` 顺序重启（`docker compose --env-file .env.docker up -d --force-recreate rdmp runtime graph`）。
+   - 验证：`RDMP_INTERNAL_TOKEN=<同一凭证> bash scripts/smoke-rdmp.sh`（仅做只读冒烟，不写入需求；支持 `RDMP_BASE_URL` 覆盖）。无凭证返回 `1013`、错误凭证被拒绝、有效凭证查询成功。
+   - 错误码处理：`1013` 核对三处内部凭证是否一致（或确认当前用户会话是否失效）；`1015` 由管理员处理需要改密的身份；`1016` 调整角色或审批人配置。若为启动告警，日志只显示配置项名称，不会输出凭证值。
 4. 若 SSE 长时间无输出，确认 `deploy/nginx/default.conf` 保留 `proxy_buffering off`、HTTP/1.1 和 300 秒读超时；同时检查 app/runtime 模型通道和沙箱状态。
 
 ### 18.6 磁盘写满或工作区无权限

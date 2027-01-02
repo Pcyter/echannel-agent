@@ -80,6 +80,8 @@ agent:
   # RDMP 上游：app 与 rdmp 编译零依赖，仅运行时 HTTP 调用（:8084）
   rdmp:
     base-url: ${RDMP_BASE_URL:http://localhost:8084}
+    # 与 runtime/rdmp/graph 使用同一内部凭证；未设置时仅本地使用演示默认值，生产必须显式覆盖
+    internal-token: ${RDMP_INTERNAL_TOKEN:-dev-internal-token-local-only}
     connect-timeout-ms: 1000
     read-timeout-ms: 3000
   # 运行时拓扑开关：embedded=内嵌（兼容/回滚）；a2a=通过 A2A 调用独立问答运行时（:8082）

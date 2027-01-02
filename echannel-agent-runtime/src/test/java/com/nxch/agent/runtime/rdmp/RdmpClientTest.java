@@ -168,6 +168,10 @@ class RdmpClientTest {
         RdmpProperties securedProps = new RdmpProperties();
         securedProps.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
         securedProps.setInternalToken("runtime-secret");
+        responseBody = "{\"code\":0,\"message\":\"ok\",\"data\":{\"requirement\":" + VIEW_JSON + ","
+                + "\"type\":{\"code\":\"FEATURE\",\"label\":\"功能\",\"color\":\"primary\"},"
+                + "\"priority\":{\"code\":\"P2\",\"label\":\"P2 中\",\"color\":\"primary\"},"
+                + "\"status\":{\"code\":\"DRAFT\",\"label\":\"草稿\",\"color\":\"info\"}},\"traceId\":\"tr1\"}";
         new RdmpClient(securedProps).detail(7L);
         assertThat(receivedTokens).containsExactly("runtime-secret");
     }
@@ -180,6 +184,37 @@ class RdmpClientTest {
                 .isInstanceOf(ToolException.class)
                 .hasMessageContaining("RDMP code=1013")
                 .hasMessageContaining("请先登录");
+    }
+
+    @Test
+    void authAndPermissionErrorCodesPreserveBusinessCodeAndTraceId() {
+        int[] statuses = {401, 403, 403};
+        int[] codes = {1013, 1015, 1016};
+        for (int i = 0; i < codes.length; i++) {
+            responseStatus = statuses[i];
+            responseBody = "{\"code\":" + codes[i] + ",\"message\":\"请按提示处理\",\"data\":null,\"traceId\":\"tr-auth-" + codes[i] + "\"}";
+            assertThatThrownBy(() -> client.detail(7L))
+                    .isInstanceOf(ToolException.class)
+                    .isNotInstanceOf(RdmpUnavailableException.class)
+                    .hasMessageContaining("RDMP code=" + codes[i])
+                    .hasMessageContaining("请按提示处理")
+                    .hasMessageContaining("tr-auth-" + codes[i]);
+        }
+    }
+
+    @Test
+    void nonJson401IsNormalizedTo1013WithoutLeakingRawBody() {
+        responseStatus = 401;
+        responseBody = "<html><body>Unauthorized proxy page secret-body</body></html>";
+
+        assertThatThrownBy(() -> client.detail(7L))
+                .isInstanceOf(ToolException.class)
+                .isNotInstanceOf(RdmpUnavailableException.class)
+                .hasMessageContaining("RDMP code=1013")
+                .hasMessageContaining("请先登录")
+                .hasMessageContaining("traceId=")
+                .hasMessageNotContaining("Unauthorized proxy page")
+                .hasMessageNotContaining("secret-body");
     }
 
     @Test

@@ -210,10 +210,19 @@ bash scripts/demo-up.sh down
 | 环境变量 | 作用 | 适用服务 |
 | --- | --- | --- |
 | `RDMP_ADMIN_INITIAL_PASSWORD` | 覆盖 `admin` 初始密码（缺省 `123456`），仅为空密码哈希占位行回填，不覆盖已修改密码 | `echannel-agent-rdmp` |
-| `RDMP_INTERNAL_TOKEN` | 内部服务凭证；留空关闭内部通道。Graph/Runtime 调用 RDMP 时需携带 `X-Internal-Token` 才能透传 `X-User-Id` | `echannel-agent-rdmp`、`echannel-agent-runtime` |
-| `WORKFLOW_TOOLS_RDMP_INTERNAL_TOKEN` | Graph 侧 RDMP 内部凭证，需与 `RDMP_INTERNAL_TOKEN` 一致 | `echannel-agent-graph` |
+| `RDMP_INTERNAL_TOKEN` | 内部服务凭证：RDMP 校验，Runtime 调用 RDMP 时携带 `X-Internal-Token`。留空会在三处启动时输出告警；Docker Compose 对未设置/空值使用仅限本地演示的默认值 `dev-internal-token-local-only`，生产必须显式替换 | `echannel-agent-rdmp`、`echannel-agent-runtime` |
+| `WORKFLOW_TOOLS_RDMP_INTERNAL_TOKEN` | Graph 侧 RDMP 内部凭证，必须与 `RDMP_INTERNAL_TOKEN` 的值完全一致；生产必须显式替换演示默认值 | `echannel-agent-graph` |
 
-Docker 部署时在 `.env.docker` 中设置上述变量（见 `.env.docker.example`）；本地五进程启动时由 `demo-up.ps1` / `demo-up.sh` 继承宿主环境变量。
+Docker 部署时在 `.env.docker` 中设置上述变量（见 `.env.docker.example`）；本地 `scripts/run-local.sh` 在未设置 `RDMP_INTERNAL_TOKEN` 时会使用同一演示默认值并打印告警。三个服务都必须在启动日志中确认“内部服务凭证已配置”，且不出现“内部服务凭证未配置”告警。
+
+启动/重启顺序：先重启 `rdmp`，再重启 `runtime` 与 `graph`，使三者读取同一内部凭证。
+
+**Agent 对话提示“暂时查不到需求/未登录或登录态已失效”的排查**：
+
+1. 浏览器能正常看需求列表，但对话里查询/创建/审批失败，通常是 Agent 服务到 RDMP 的内部凭证问题，不是网页登录态失效；**仅重新登录网页不能修复服务间凭证**。
+2. 查看 `rdmp`、`runtime`、`graph` 启动日志：出现“内部服务凭证未配置”告警时，在 `.env.docker`（或本地 `.env.local`）中为 `RDMP_INTERNAL_TOKEN` 与 `WORKFLOW_TOOLS_RDMP_INTERNAL_TOKEN` 设置相同且足够长的随机值，按顺序重启三个服务。
+3. 运行 `bash scripts/smoke-rdmp.sh`（需设置 `RDMP_INTERNAL_TOKEN`，支持 `RDMP_BASE_URL` 覆盖）验证：无凭证返回 `1013`、错误凭证被拒绝、有效内部凭证可只读查询需求。
+4. 错误码含义：`1013` Agent 服务未获授权（凭证缺失/不一致，或会话失效）；`1015` 相关身份需先完成初始密码修改；`1016` 已认证身份无对应操作权限。前两类应联系管理员核对配置/身份，不要把 `1013` 当成“需求不存在”。
 
 快速验证（网关前缀 `/api/rdmp/` 或直连 RDMP `:8084`）：
 

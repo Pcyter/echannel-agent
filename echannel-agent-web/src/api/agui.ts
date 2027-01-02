@@ -1,4 +1,5 @@
 import { httpStream, newTraceId } from './http'
+import { getCurrentUserId } from '../auth/session'
 import type { StreamHandle } from './http'
 
 /**
@@ -92,7 +93,7 @@ export function aguiStream(
       resume,
       value: { traceId }
     },
-    userId: 'web-console',
+    userId: getCurrentUserId(),
     traceId,
     taskId,
     timeoutMs: 210_000,

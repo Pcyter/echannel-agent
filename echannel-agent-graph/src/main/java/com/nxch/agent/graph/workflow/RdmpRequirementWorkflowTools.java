@@ -176,6 +176,9 @@ public class RdmpRequirementWorkflowTools implements RequirementWorkflowTools {
                         null, userId(userId), traceId, true);
                 direct = detail == null ? null : detail.path("requirement");
             } catch (RdmpBusinessException e) {
+                if (isAuthCode(e.code())) {
+                    throw e;
+                }
                 // 1001 不存在：继续用编号兜底
                 direct = null;
             }
@@ -227,23 +230,55 @@ public class RdmpRequirementWorkflowTools implements RequirementWorkflowTools {
                 builder.GET();
             }
             HttpResponse<String> response = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+            int status = response.statusCode();
             JsonNode root = parse(response.body());
-            int code = root == null ? 0 : root.path("code").asInt(0);
-            if (root == null || (code == 0 && response.statusCode() == 404)) {
-                if (lenient) {
-                    return null;
+            if (root == null) {
+                if (status == 401) {
+                    throw new RdmpBusinessException(1013, "请先登录", traceId);
                 }
-                throw new RdmpBusinessException(1001, "需求不存在");
+                if (status == 403) {
+                    throw new RdmpBusinessException(1016, "无权限访问该资源", traceId);
+                }
+                if (status == 404) {
+                    if (lenient) {
+                        return null;
+                    }
+                    throw new RdmpBusinessException(1001, "需求不存在", traceId);
+                }
+                if (status == 200) {
+                    throw new IllegalStateException("需求平台返回非 JSON 响应，状态码 " + status);
+                }
+                throw new IllegalStateException("需求平台暂不可用，状态码 " + status);
             }
-            // 业务错误优先按响应体口径上报（RDMP 把 1002/1005/1008 等也以 400 返回），便于给用户可读原因
+            int code = root.path("code").asInt(0);
+            String message = root.path("message").asText("需求平台返回业务错误");
+            String effectiveTraceId = root.path("traceId").asText("");
+            if (effectiveTraceId.isBlank()) {
+                effectiveTraceId = traceId == null ? "" : traceId;
+            }
+            // 业务错误优先按响应体口径上报（RDMP 把 1002/1005/1008 等也以 400 返回），便于给用户可读原因；
+            // 认证/授权失败（1013/1015/1016）永不按 lenient 吞成「不存在」。
             if (code != 0) {
+                if (isAuthCode(code) || status == 401 || status == 403) {
+                    throw new RdmpBusinessException(code, message, effectiveTraceId);
+                }
                 if (lenient) {
                     return null;
                 }
-                throw new RdmpBusinessException(code, root.path("message").asText("需求平台返回业务错误"));
+                throw new RdmpBusinessException(code, message, effectiveTraceId);
             }
-            if (response.statusCode() != 200) {
-                throw new IllegalStateException("需求平台暂不可用，状态码 " + response.statusCode());
+            if (status == 401 || status == 403) {
+                throw new RdmpBusinessException(status == 401 ? 1013 : 1016,
+                        status == 401 ? "请先登录" : "无权限访问该资源", effectiveTraceId);
+            }
+            if (status == 404) {
+                if (lenient) {
+                    return null;
+                }
+                throw new RdmpBusinessException(1001, "需求不存在", effectiveTraceId);
+            }
+            if (status != 200) {
+                throw new IllegalStateException("需求平台暂不可用，状态码 " + status);
             }
             JsonNode data = root.path("data");
             return data.isMissingNode() ? null : data;
@@ -293,18 +328,33 @@ public class RdmpRequirementWorkflowTools implements RequirementWorkflowTools {
         return encode(value);
     }
 
+    /** RDMP 认证/授权失败码：1013 未认证、1015 需改密、1016 无权限。 */
+    public static boolean isAuthCode(int code) {
+        return code == 1013 || code == 1015 || code == 1016;
+    }
+
     /** RDMP 业务错误（响应体 code≠0），便于调用方与「不可达」区分处理。 */
     public static class RdmpBusinessException extends RuntimeException {
 
         private final int code;
+        private final String traceId;
 
         public RdmpBusinessException(int code, String message) {
+            this(code, message, "");
+        }
+
+        public RdmpBusinessException(int code, String message, String traceId) {
             super(message);
             this.code = code;
+            this.traceId = traceId == null ? "" : traceId;
         }
 
         public int code() {
             return code;
+        }
+
+        public String traceId() {
+            return traceId;
         }
     }
 }

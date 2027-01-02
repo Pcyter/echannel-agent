@@ -1,6 +1,7 @@
 package com.nxch.agent.runtime.rdmp;
 
 import com.nxch.agent.common.api.PageResult;
+import com.nxch.agent.core.tool.ToolException;
 import com.nxch.agent.runtime.dto.RdmpDtos;
 import com.nxch.agent.runtime.dto.RdmpDtos.RequirementView;
 import lombok.RequiredArgsConstructor;
@@ -108,7 +109,11 @@ public class RequirementReferenceResolver {
         } catch (RdmpUnavailableException e) {
             // 上游故障不得被当成「需求不存在」（D-07）
             throw e;
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException e) {
+            if (isServiceAuthFailure(e)) {
+                // 服务认证/授权失败不得被吞成「需求不存在」，交给对话层给出可定位提示
+                throw e;
+            }
             // 详情查不到（1001 等）按未命中处理
         }
         return new NotFound(String.valueOf(id));
@@ -132,8 +137,27 @@ public class RequirementReferenceResolver {
             // 上游故障不得被当成「需求不存在」（D-07）
             throw e;
         } catch (RuntimeException e) {
+            if (isServiceAuthFailure(e)) {
+                throw e;
+            }
             return List.of();
         }
+    }
+
+    /** RDMP 认证/授权失败（1013/1015/1016 或网关 401/403）必须向上传播，不得转成空结果。 */
+    static boolean isServiceAuthFailure(Throwable error) {
+        if (!(error instanceof ToolException)) {
+            return false;
+        }
+        String message = error.getMessage();
+        if (message == null) {
+            return false;
+        }
+        return message.contains("RDMP code=1013")
+                || message.contains("RDMP code=1015")
+                || message.contains("RDMP code=1016")
+                || message.contains("RDMP code=401")
+                || message.contains("RDMP code=403");
     }
 
     /** 从文本中抽取全部编码（去掉重复）。 */

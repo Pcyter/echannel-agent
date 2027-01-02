@@ -88,6 +88,68 @@ class RdmpRequirementWorkflowToolsTest {
     }
 
     @Test
+    @DisplayName("认证/授权错误码保留业务码与 traceId，宽松查询也不吞成不存在")
+    void authErrorCodesAreNeverSwallowedAsNotFound() {
+        int[] codes = {1013, 1015, 1016};
+        for (int code : codes) {
+            responses.put("GET /api/v1/requirements",
+                    "{\"code\":" + code + ",\"message\":\"请按提示处理\",\"data\":null,\"traceId\":\"tr-graph-" + code + "\"}");
+            assertThatThrownBy(() -> tools.precheckExisting(
+                    new RequirementWorkflowTools.PrecheckCommand(null, "REQ-20261227-0066", "trace-call", "u-1")))
+                    .isInstanceOf(RdmpRequirementWorkflowTools.RdmpBusinessException.class)
+                    .hasMessageContaining("请按提示处理")
+                    .satisfies(e -> {
+                        RdmpRequirementWorkflowTools.RdmpBusinessException business =
+                                (RdmpRequirementWorkflowTools.RdmpBusinessException) e;
+                        assertThat(business.code()).isEqualTo(code);
+                        assertThat(business.traceId()).isEqualTo("tr-graph-" + code);
+                    });
+        }
+    }
+
+    @Test
+    @DisplayName("非 JSON 的 401/403 归一为 1013/1016，不提示不存在或不可达")
+    void nonJsonUnauthorizedIsNormalized() {
+        statuses.put("GET /api/v1/requirements", 401);
+        responses.put("GET /api/v1/requirements", "<html>proxy unauthorized secret-body</html>");
+
+        assertThatThrownBy(() -> tools.precheckExisting(
+                new RequirementWorkflowTools.PrecheckCommand(null, "REQ-20261227-0066", "trace-jsonless", "u-1")))
+                .isInstanceOf(RdmpRequirementWorkflowTools.RdmpBusinessException.class)
+                .hasMessageNotContaining("secret-body")
+                .satisfies(e -> {
+                    RdmpRequirementWorkflowTools.RdmpBusinessException business =
+                            (RdmpRequirementWorkflowTools.RdmpBusinessException) e;
+                    assertThat(business.code()).isEqualTo(1013);
+                    assertThat(business.traceId()).isEqualTo("trace-jsonless");
+                });
+
+        statuses.put("POST /api/v1/requirements/263/transitions", 403);
+        responses.put("POST /api/v1/requirements/263/transitions", "");
+        assertThatThrownBy(() -> tools.transitionExisting(
+                new RequirementWorkflowTools.TransitionCommand("wf-1", "263", "REQ-20261227-0066",
+                        "approve", "同意", 2, "trace-403", "u-1")))
+                .isInstanceOf(RdmpRequirementWorkflowTools.RdmpBusinessException.class)
+                .satisfies(e -> assertThat(
+                        ((RdmpRequirementWorkflowTools.RdmpBusinessException) e).code()).isEqualTo(1016));
+    }
+
+    @Test
+    @DisplayName("所有写请求同样携带内部服务凭证")
+    void internalTokenIsSentOnWriteRequests() {
+        responses.put("POST /api/v1/requirements",
+                "{\"code\":0,\"message\":\"ok\",\"data\":" + record(305, "REQ-20261227-0105", "DRAFT", 1) + "}");
+        RdmpRequirementWorkflowTools secured = new RdmpRequirementWorkflowTools(
+                "http://127.0.0.1:" + server.getAddress().getPort(), Duration.ofSeconds(5),
+                "workflow-agent", "none", "graph-secret");
+
+        secured.persistRequirement(new RequirementWorkflowTools.PersistCommand(
+                "wf-secured", "标题", "描述", "P1", "", "", "trace-sec", "u-1"));
+
+        assertThat(receivedTokens).containsExactly("graph-secret");
+    }
+
+    @Test
     @DisplayName("按编号精确命中已有需求，返回标识/状态/版本")
     void precheckFindsByReqCode() {
         responses.put("GET /api/v1/requirements",

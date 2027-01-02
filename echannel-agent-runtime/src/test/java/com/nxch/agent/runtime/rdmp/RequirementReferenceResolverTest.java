@@ -1,6 +1,7 @@
 package com.nxch.agent.runtime.rdmp;
 
 import com.nxch.agent.common.api.PageResult;
+import com.nxch.agent.core.tool.ToolException;
 import com.nxch.agent.runtime.dto.RdmpDtos.RequirementDetail;
 import com.nxch.agent.runtime.dto.RdmpDtos.RequirementView;
 import com.nxch.agent.runtime.rdmp.RequirementReferenceResolver.Result;
@@ -11,6 +12,7 @@ import org.mockito.Mockito;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -132,6 +134,32 @@ class RequirementReferenceResolverTest {
                 .resolve("审批 req-20261223-0001", List.of(), List.of());
 
         assertThat(result).isInstanceOf(RequirementReferenceResolver.Resolved.class);
+    }
+
+    @Test
+    void serviceAuthFailureOnCodeQueryPropagatesInsteadOfNotFound() {
+        RdmpClient client = Mockito.mock(RdmpClient.class);
+        Mockito.when(client.page(any(), any(), any(), any(), anyString(), anyInt(), anyInt()))
+                .thenThrow(new ToolException("rdmp_requirement_query",
+                        "RDMP code=1013 请先登录 traceId=tr-auth-1"));
+
+        assertThatThrownBy(() -> new RequirementReferenceResolver(client)
+                .resolve("REQ-20261223-0001", List.of(), List.of()))
+                .isInstanceOf(ToolException.class)
+                .hasMessageContaining("RDMP code=1013");
+    }
+
+    @Test
+    void serviceAuthFailureOnBareIdDetailPropagatesInsteadOfNotFound() {
+        RdmpClient client = Mockito.mock(RdmpClient.class);
+        Mockito.when(client.detail(8L))
+                .thenThrow(new ToolException("rdmp_requirement_approve",
+                        "RDMP code=1016 无权限访问该资源 traceId=tr-auth-2"));
+
+        assertThatThrownBy(() -> new RequirementReferenceResolver(client)
+                .resolve("需求编号是 8 的那个", List.of(), List.of()))
+                .isInstanceOf(ToolException.class)
+                .hasMessageContaining("RDMP code=1016");
     }
 
     @Test

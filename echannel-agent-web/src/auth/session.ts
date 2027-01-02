@@ -39,6 +39,12 @@ export function getUser(): AuthUser | null {
   }
 }
 
+/** 当前登录用户名：用于对话请求的操作人标识；未登录返回 undefined，由后端按匿名处理。 */
+export function getCurrentUserId(): string | undefined {
+  const username = getUser()?.username?.trim()
+  return username ? username : undefined
+}
+
 export function setSession(token: string, user: AuthUser): void {
   try {
     sessionStorage.setItem(TOKEN_KEY, token)

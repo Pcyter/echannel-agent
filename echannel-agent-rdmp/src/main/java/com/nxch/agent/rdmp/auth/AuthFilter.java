@@ -8,6 +8,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -18,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 
 /** 认证过滤器：解析 Bearer Token 或内部服务凭证，拒绝匿名访问受保护接口。 */
+@Slf4j
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 @RequiredArgsConstructor
@@ -39,7 +41,8 @@ public class AuthFilter extends OncePerRequestFilter {
             return;
         }
         boolean logout = "POST".equalsIgnoreCase(method) && "/api/v1/auth/logout".equals(path);
-        AuthContext.Principal principal = authService.authenticateBearer(bearer(request), logout);
+        String bearerToken = bearer(request);
+        AuthContext.Principal principal = authService.authenticateBearer(bearerToken, logout);
         if (principal == null && validInternalToken(request.getHeader(INTERNAL_TOKEN_HEADER))) {
             String userId = request.getHeader(USER_HEADER);
             if (userId == null || userId.isBlank()) {
@@ -48,6 +51,8 @@ public class AuthFilter extends OncePerRequestFilter {
             principal = new AuthContext.Principal(null, null, userId.trim(), "INTERNAL", false, true);
         }
         if (principal == null) {
+            log.warn("auth.reject path={} traceId={} reason={}", path, TraceContext.traceIdOr("-"),
+                    rejectReason(request, bearerToken));
             writeUnauthorized(response);
             return;
         }
@@ -77,6 +82,29 @@ public class AuthFilter extends OncePerRequestFilter {
         }
         String token = header.substring(7).trim();
         return token.isEmpty() ? null : token;
+    }
+
+    /** 认证失败原因：只描述类别与配置状态，绝不拼接任何 Token/凭证原值。 */
+    private String rejectReason(HttpServletRequest request, String bearerToken) {
+        boolean hasBearer = bearerToken != null;
+        String internalHeader = request.getHeader(INTERNAL_TOKEN_HEADER);
+        boolean hasInternal = internalHeader != null && !internalHeader.isBlank();
+        boolean internalEnabled = !properties.getInternalToken().isEmpty();
+
+        StringBuilder reason = new StringBuilder();
+        if (hasBearer) {
+            reason.append("Bearer 会话无效、已过期或已撤销");
+        }
+        if (hasInternal) {
+            if (reason.length() > 0) {
+                reason.append("；");
+            }
+            reason.append(internalEnabled ? "内部服务凭证不匹配" : "内部服务凭证未启用（RDMP_INTERNAL_TOKEN 为空）");
+        }
+        if (reason.length() == 0) {
+            reason.append("未携带认证凭证");
+        }
+        return reason.toString();
     }
 
     private boolean validInternalToken(String supplied) {

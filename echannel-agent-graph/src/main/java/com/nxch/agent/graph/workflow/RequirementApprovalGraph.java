@@ -271,6 +271,10 @@ public class RequirementApprovalGraph {
             return failed(e.getMessage());
         } catch (RuntimeException e) {
             log.warn("既有需求预检失败 traceId={} err={}", text(state, TRACE_ID), e.getMessage(), e);
+            String authFailure = rdmpAuthFailureMessage(e);
+            if (authFailure != null) {
+                return failed(authFailure);
+            }
             return failed("需求状态核对暂不可用，请稍后重试");
         }
     }
@@ -332,6 +336,10 @@ public class RequirementApprovalGraph {
             return update;
         } catch (RuntimeException e) {
             log.warn("需求分析阶段查询历史需求失败 traceId={}", traceId, e);
+            String authFailure = rdmpAuthFailureMessage(e);
+            if (authFailure != null) {
+                return failed(authFailure);
+            }
             return failed("需求分析所需的查询暂不可用，请稍后重试");
         }
     }
@@ -463,6 +471,10 @@ public class RequirementApprovalGraph {
             return update;
         } catch (RuntimeException e) {
             log.warn("需求落库失败 traceId={}", text(state, TRACE_ID), e);
+            String authFailure = rdmpAuthFailureMessage(e);
+            if (authFailure != null) {
+                return failed(authFailure);
+            }
             return failed("需求落库未成功：" + reasonOf(e));
         }
     }
@@ -510,8 +522,42 @@ public class RequirementApprovalGraph {
             return update;
         } catch (RuntimeException e) {
             log.warn("既有需求流转失败 traceId={}", text(state, TRACE_ID), e);
+            String authFailure = rdmpAuthFailureMessage(e);
+            if (authFailure != null) {
+                return failed(authFailure);
+            }
             return failed("需求流转未成功：" + reasonOf(e));
         }
+    }
+
+    /**
+     * RDMP 认证/授权失败（1013/1015/1016）的可读原因；非该类失败返回 {@code null}。
+     * 与「平台不可达/数据不存在」区分，并提示管理员核对服务凭证，不泄露任何凭证内容。
+     */
+    static String rdmpAuthFailureMessage(Throwable e) {
+        RdmpRequirementWorkflowTools.RdmpBusinessException auth = null;
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof RdmpRequirementWorkflowTools.RdmpBusinessException business
+                    && RdmpRequirementWorkflowTools.isAuthCode(business.code())) {
+                auth = business;
+                break;
+            }
+        }
+        if (auth == null) {
+            return null;
+        }
+        String base = switch (auth.code()) {
+            case 1013 -> "需求平台访问授权未就绪：Agent 服务凭证缺失或不一致，本次未写入任何需求。"
+                    + "请联系管理员核对 RDMP 与 Graph 的内部凭证配置后重试";
+            case 1015 -> "需求平台访问授权尚未就绪：服务身份仍需完成初始密码修改，本次未写入任何需求。"
+                    + "请联系管理员处理后再重试";
+            default -> "当前身份在需求平台无权执行该操作，本次未写入任何需求。"
+                    + "请联系管理员调整角色或审批人配置后再试";
+        };
+        if (auth.traceId() != null && !auth.traceId().isBlank()) {
+            return base + "（追踪号：" + auth.traceId() + "）";
+        }
+        return base;
     }
 
     /** 取可给用户看的原因：仅透出中文业务提示，其余统一为稍后重试，避免泄露内部细节（主机、类名等）。 */

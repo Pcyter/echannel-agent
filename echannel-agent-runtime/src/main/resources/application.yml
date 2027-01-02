@@ -82,7 +82,7 @@ agent:
       allow-demo: true
   rdmp:
     base-url: ${RDMP_BASE_URL:http://localhost:8084}
-    internal-token: ${RDMP_INTERNAL_TOKEN:}
+    internal-token: ${RDMP_INTERNAL_TOKEN:-dev-internal-token-local-only}
     connect-timeout-ms: 1000
     read-timeout-ms: 3000
   a2a:

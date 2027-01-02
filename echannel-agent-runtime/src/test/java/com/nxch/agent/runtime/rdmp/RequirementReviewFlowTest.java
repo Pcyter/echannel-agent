@@ -94,6 +94,23 @@ class RequirementReviewFlowTest {
     }
 
     @Test
+    void serviceAuthFailureIsFailedWithCodeAndNoFollowUpWrite() {
+        RdmpClient client = Mockito.mock(RdmpClient.class);
+        Mockito.when(client.transition(Mockito.eq(8L), any(), anyString()))
+                .thenThrow(new com.nxch.agent.core.tool.ToolException("rdmp_requirement_approve",
+                        "RDMP code=1013 请先登录 traceId=tr-auth-9"));
+        RequirementReviewFlow flow = new RequirementReviewFlow(client,
+                new ToolRegistry(List.of(new RequirementApproveTool(client))));
+
+        Outcome outcome = flow.execute(true, reviewing(8L, "REQ-20261223-0001"), null, context);
+
+        assertThat(outcome.status()).isEqualTo(Status.FAILED);
+        assertThat(outcome.error()).contains("RDMP code=1013");
+        Mockito.verify(client, Mockito.times(1)).transition(Mockito.eq(8L), any(), anyString());
+        Mockito.verify(client, Mockito.never()).detail(Mockito.anyLong());
+    }
+
+    @Test
     void upstreamBusinessErrorSurfacesAsFailed() {
         RdmpClient client = Mockito.mock(RdmpClient.class);
         Mockito.when(client.transition(Mockito.eq(8L), any(), anyString()))

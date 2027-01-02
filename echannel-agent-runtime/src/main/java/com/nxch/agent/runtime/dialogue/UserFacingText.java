@@ -113,6 +113,15 @@ public final class UserFacingText {
         if (s.contains("沙箱")) {
             return "执行环境暂不可用";
         }
+        if (s.contains("1013")) {
+            return "需求平台授权未就绪";
+        }
+        if (s.contains("1015")) {
+            return "需求平台需完成改密";
+        }
+        if (s.contains("1016")) {
+            return "需求平台无操作权限";
+        }
         if (s.matches(".*10(0[1-9]|10).*")) {
             return "业务校验未通过";
         }
@@ -191,6 +200,19 @@ public final class UserFacingText {
         }
         if (s.contains("1010")) {
             return "同类型下已存在相同编码的字典项，请换一个编码。";
+        }
+        if (s.contains("1013")) {
+            return "Agent 服务尚未获得需求平台访问授权（服务凭证缺失或不一致，或登录会话已失效）。"
+                    + "请联系管理员核对 RDMP、Runtime、Graph 的内部服务凭证配置是否一致；"
+                    + "若是网页登录已过期，请重新登录控制台。" + notExecuted();
+        }
+        if (s.contains("1015")) {
+            return "需求平台身份仍需完成初始密码修改，本次未执行任何写入。"
+                    + "请管理员处理该身份，或先完成改密后再试。";
+        }
+        if (s.contains("1016")) {
+            return "当前身份在需求平台无权执行该操作，本次未执行任何写入。"
+                    + "请联系管理员调整角色或审批人配置。";
         }
         if (s.contains("RDMP") || s.contains("需求平台")) {
             return "需求平台暂时不可用，请稍后重试；也可以直接回复「继续」重试刚才的请求；" + notExecuted();

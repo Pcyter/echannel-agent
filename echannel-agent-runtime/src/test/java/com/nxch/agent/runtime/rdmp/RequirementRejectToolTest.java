@@ -76,6 +76,20 @@ class RequirementRejectToolTest {
     }
 
     @Test
+    void serviceAuthFailureOnTransitionPropagatesAs1013() {
+        RdmpClient client = Mockito.mock(RdmpClient.class);
+        Mockito.when(client.transition(Mockito.eq(8L), any(), Mockito.eq("u1")))
+                .thenThrow(new ToolException("rdmp_requirement_reject",
+                        "RDMP code=1013 请先登录 traceId=tr-reject-auth"));
+        RequirementRejectTool tool = new RequirementRejectTool(client);
+
+        assertThatThrownBy(() -> tool.invoke(
+                new RequirementRejectTool.Input(8L, null, "范围不清晰", 1), context))
+                .isInstanceOf(ToolException.class)
+                .hasMessageContaining("RDMP code=1013");
+    }
+
+    @Test
     void missingVersionFallsBackToDetailLookup() {
         RdmpClient client = Mockito.mock(RdmpClient.class);
         Mockito.when(client.detail(8L)).thenReturn(new RdmpDtos.RequirementDetail(

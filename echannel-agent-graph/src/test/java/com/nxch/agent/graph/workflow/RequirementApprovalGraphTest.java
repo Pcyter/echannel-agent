@@ -456,6 +456,59 @@ class RequirementApprovalGraphTest {
     }
 
     @Test
+    @DisplayName("落库收到1013：提示授权未就绪、保留快照且零写入，修复后同幂等键恢复")
+    void persistAuthFailureRetainsSnapshotAndRecoversWithSameIdempotencyKey() throws Exception {
+        RecordingTools tools = new RecordingTools();
+        tools.writeFailure = new RdmpRequirementWorkflowTools.RdmpBusinessException(
+                1013, "请先登录", "tr-auth-1013");
+        ApprovalWorkflowService service = memoryService(tools);
+        service.submit(newCmd("wf-auth-1013", "标题", "描述", "P1", "trace-1"));
+
+        WorkflowView failed = decideWith(service, "wf-auth-1013", ApprovalDecision.APPROVE, "", "trace-2");
+
+        assertThat(failed.status()).isEqualTo(RequirementWorkflowState.STATUS_FAILED);
+        assertThat(failed.failure())
+                .contains("需求平台访问授权未就绪", "服务凭证缺失或不一致", "未写入任何需求", "追踪号：tr-auth-1013")
+                .doesNotContain("需求不存在", "暂不可用", "请稍后重试");
+        assertThat(tools.persisted).isEmpty();
+        assertThat(tools.transitions).isEmpty();
+        assertThat(tools.lastPersistCommand().workflowId()).isEqualTo("wf-auth-1013");
+        // 快照仍可读，已生成的审批意见与分析结果未丢失
+        WorkflowView snapshot = service.view("wf-auth-1013");
+        assertThat(snapshot.status()).isEqualTo(RequirementWorkflowState.STATUS_FAILED);
+        assertThat(snapshot.approvalOpinion()).isNotBlank();
+        assertThat(snapshot.analysis()).isNotBlank();
+
+        // 修复凭证后按同一 workflowId 重试：恢复落库且复用原流程幂等键
+        tools.writeFailure = null;
+        service.submit(newCmd("wf-auth-1013", "标题", "描述", "P1", "trace-3"));
+        WorkflowView recovered = decideWith(service, "wf-auth-1013", ApprovalDecision.APPROVE, "", "trace-4");
+
+        assertThat(recovered.status()).isEqualTo(RequirementWorkflowState.STATUS_PERSISTED);
+        assertThat(tools.persisted).hasSize(1).containsKey("wf-auth-1013");
+        assertThat(tools.lastPersistCommand().workflowId()).isEqualTo("wf-auth-1013");
+    }
+
+    @Test
+    @DisplayName("既有评审预检收到1013：进入授权未就绪失败态，不误报未找到")
+    void reviewPrecheckAuthFailureIsDistinctFromNotFound() throws Exception {
+        RecordingTools tools = new RecordingTools();
+        tools.precheckFailure = new RdmpRequirementWorkflowTools.RdmpBusinessException(
+                1013, "请先登录", "tr-pre-1013");
+        ApprovalWorkflowService service = memoryService(tools);
+
+        WorkflowView view = service.submit(
+                newCmd("wf-pre-auth", null, null, null, "trace-1"),
+                new ApprovalWorkflowService.ReviewTarget("263", "REQ-20261227-0066"));
+
+        assertThat(view.status()).isEqualTo(RequirementWorkflowState.STATUS_FAILED);
+        assertThat(view.failure())
+                .contains("访问授权未就绪", "未写入任何需求", "追踪号：tr-pre-1013")
+                .doesNotContain("没有找到", "暂不可用");
+        assertThat(tools.transitions).isEmpty();
+    }
+
+    @Test
     @DisplayName("落库失败时诚实降级：状态 FAILED 且不泄露异常类名")
     void writeFailureDegradesHonestly() throws Exception {
         RecordingTools tools = new RecordingTools();

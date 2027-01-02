@@ -4,4 +4,4 @@ agent:
   workflow-tools:
     mode: local
     rdmp-url: ${RDMP_URL:http://localhost:8084}
-    rdmp-internal-token: ${WORKFLOW_TOOLS_RDMP_INTERNAL_TOKEN:}
+    rdmp-internal-token: ${WORKFLOW_TOOLS_RDMP_INTERNAL_TOKEN:-dev-internal-token-local-only}

@@ -21,6 +21,9 @@ class UserFacingTextTest {
             "RDMP code=1001 需求不存在",
             "RDMP code=1009 字典项被引用",
             "RDMP code=1010 字典编码重复",
+            "RDMP code=1013 请先登录",
+            "RDMP code=1015 请先修改初始密码",
+            "RDMP code=1016 无权限访问该资源",
             "需求平台调用失败，未执行任何写操作。",
             "模型通道异常：connection refused",
             "出网内容被安全策略拦截：secret_key",
@@ -117,6 +120,26 @@ class UserFacingTextTest {
 
         assertThat(UserFacingText.category("出网内容超限拦截：载荷超过上限")).isEqualTo("内容超过上限");
         assertThat(UserFacingText.category("出网内容被安全策略拦截：PEM 私钥")).isEqualTo("内容被安全拦截");
+    }
+
+    @Test
+    void authAndPermissionFailuresAreDistinctFromNotFound() {
+        String auth = UserFacingText.reason("RDMP code=1013 请先登录 secret-token-abc traceId=tr-401", "tr-9");
+        assertThat(auth)
+                .contains("Agent 服务尚未获得需求平台访问授权", "服务凭证缺失或不一致", "联系管理员",
+                        "重新登录控制台", "追踪号：tr-9", "未执行任何写入")
+                .doesNotContain("需求不存在", "暂时查不到", "需求平台暂时不可用", "RDMP code=", "secret-token-abc");
+        assertThat(UserFacingText.category("RDMP code=1013 请先登录")).isEqualTo("需求平台授权未就绪");
+
+        String mustChange = UserFacingText.reason("RDMP code=1015 请先修改初始密码", null);
+        assertThat(mustChange).contains("初始密码", "未执行任何写入")
+                .doesNotContain("需求不存在", "暂时查不到", "需求平台暂时不可用");
+        assertThat(UserFacingText.category("RDMP code=1015")).isEqualTo("需求平台需完成改密");
+
+        String forbidden = UserFacingText.reason("RDMP code=1016 无权限访问该资源", null);
+        assertThat(forbidden).contains("无权执行", "未执行任何写入")
+                .doesNotContain("需求不存在", "暂时查不到", "需求平台暂时不可用");
+        assertThat(UserFacingText.category("RDMP code=1016")).isEqualTo("需求平台无操作权限");
     }
 
     @Test

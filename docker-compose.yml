@@ -149,7 +149,8 @@ services:
       REDIS_PORT: ${REDIS_PORT:-6379}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env.docker 设置 REDIS_PASSWORD}
       RDMP_BASE_URL: ${RDMP_BASE_URL:-http://rdmp:8084}
-      RDMP_INTERNAL_TOKEN: ${RDMP_INTERNAL_TOKEN:-}
+      # 仅限本地演示的默认内部凭证；生产必须在 .env.docker 显式设置并与 rdmp/graph 保持一致
+      RDMP_INTERNAL_TOKEN: ${RDMP_INTERNAL_TOKEN:-dev-internal-token-local-only}
       A2A_BASE_URL: ${A2A_BASE_URL:-http://runtime:8082}
       A2A_TASK_STORE_DIR: /app/data/a2a-tasks
       AGENTSCOPE_WORKSPACE: /app/data/workspace
@@ -185,7 +186,8 @@ services:
       RDMP_DB_USER: ${RDMP_DB_USER:-rdmp}
       RDMP_DB_PASSWORD: ${RDMP_DB_PASSWORD:?请在 .env.docker 设置 RDMP_DB_PASSWORD}
       RDMP_ADMIN_INITIAL_PASSWORD: ${RDMP_ADMIN_INITIAL_PASSWORD:-123456}
-      RDMP_INTERNAL_TOKEN: ${RDMP_INTERNAL_TOKEN:-}
+      # 仅限本地演示的默认内部凭证；生产必须在 .env.docker 显式设置并与 runtime/graph 保持一致
+      RDMP_INTERNAL_TOKEN: ${RDMP_INTERNAL_TOKEN:-dev-internal-token-local-only}
     image: echannel-agent-rdmp:${IMAGE_TAG:-dev}
     container_name: echannel-agent-rdmp
     <<: *backend-common
@@ -212,7 +214,8 @@ services:
       RDMP_URL: ${RDMP_URL:-http://rdmp:8084}
       WORKFLOW_TOOLS_MODE: ${WORKFLOW_TOOLS_MODE:-rdmp}
       WORKFLOW_TOOLS_USER_ID: ${WORKFLOW_TOOLS_USER_ID:-workflow-agent}
-      WORKFLOW_TOOLS_RDMP_INTERNAL_TOKEN: ${WORKFLOW_TOOLS_RDMP_INTERNAL_TOKEN:-}
+      # 仅限本地演示的默认内部凭证；生产必须显式设置且与 RDMP/Runtime 的值完全一致
+      WORKFLOW_TOOLS_RDMP_INTERNAL_TOKEN: ${WORKFLOW_TOOLS_RDMP_INTERNAL_TOKEN:-dev-internal-token-local-only}
       WORKFLOW_TOOLS_AFTER_PERSIST: ${WORKFLOW_TOOLS_AFTER_PERSIST:-submit-review}
       GRAPH_CHECKPOINT_FOLDER: /app/data/graph-checkpoints
     ports:

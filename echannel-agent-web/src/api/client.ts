@@ -1,4 +1,5 @@
 import { http, httpStream, newTraceId } from './http'
+import { getCurrentUserId } from '../auth/session'
 import type { StreamHandle } from './http'
 import type {
   ChatResponse,
@@ -27,7 +28,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   return http<T>(`${BASE}${path}`, {
     method: options.method,
     body: options.body,
-    userId: 'web-console',
+    userId: getCurrentUserId(),
     traceId: options.traceId,
     taskId: options.taskId,
     timeoutMs: options.timeoutMs
@@ -58,7 +59,7 @@ export const api = {
     return httpStream(`${BASE}/chat/stream`, {
       method: 'POST',
       body: { sessionId, input, allowedTools },
-      userId: 'web-console',
+      userId: getCurrentUserId(),
       traceId,
       taskId,
       timeoutMs: 210_000,

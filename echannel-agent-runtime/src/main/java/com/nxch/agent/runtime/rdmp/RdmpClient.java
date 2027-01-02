@@ -88,26 +88,41 @@ public class RdmpClient {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    /** 取错误体中的业务错误码；解析不到时回落 HTTP 状态码。 */
+    /** 取错误体中的业务错误码；非 JSON/无业务码时按 HTTP 状态归一（401→1013 未认证，403→1016 无权限）。 */
     private static int errorCode(HttpStatusCodeException e) {
         String body = e.getResponseBodyAsString();
         if (body != null && !body.isBlank()) {
             try {
                 JsonNode node = MAPPER.readTree(body);
                 JsonNode code = node.get("code");
-                if (code != null && code.isNumber()) {
+                if (code != null && code.isNumber() && code.asInt() != 0) {
                     return code.asInt();
                 }
             } catch (Exception ignored) {
                 // 错误体非 JSON 时回落 HTTP 状态码
             }
         }
-        return e.getStatusCode().value();
+        int status = e.getStatusCode().value();
+        if (status == 401) {
+            return 1013;
+        }
+        if (status == 403) {
+            return 1016;
+        }
+        return status;
     }
 
-    /** 从错误响应体中取 message；解析失败时回落到原始报文。 */
+    /** 从错误响应体中取 message；非 JSON 时给出不含上游 HTML/堆栈的安全文案。 */
     private static String errorMessage(HttpStatusCodeException e) {
-        return parseErrorField(e, "message", e.getResponseBodyAsString());
+        String parsed = parseErrorField(e, "message", "");
+        if (!parsed.isBlank()) {
+            return parsed;
+        }
+        return switch (errorCode(e)) {
+            case 1013 -> "请先登录";
+            case 1016 -> "无权限访问该资源";
+            default -> "HTTP " + e.getStatusCode().value();
+        };
     }
 
     private static String errorTraceId(HttpStatusCodeException e) {
@@ -122,7 +137,7 @@ public class RdmpClient {
         try {
             JsonNode node = MAPPER.readTree(body);
             JsonNode value = node.get(field);
-            return value == null || value.isNull() ? fallback : value.asText();
+            return value == null || value.isNull() ? fallback : value.asText(fallback);
         } catch (Exception ex) {
             return fallback;
         }

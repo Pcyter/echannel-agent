@@ -1,7 +1,9 @@
 package com.nxch.agent.runtime.rdmp;
 
 import com.nxch.agent.core.tool.ToolContext;
+import com.nxch.agent.core.tool.ToolException;
 import com.nxch.agent.core.tool.ToolResult;
+import com.nxch.agent.runtime.dialogue.UserFacingText;
 import com.nxch.agent.runtime.dto.RdmpDtos.CreateRequirementRequest;
 import com.nxch.agent.common.api.PageResult;
 import com.nxch.agent.runtime.dto.RdmpDtos.RequirementView;
@@ -14,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 
@@ -155,6 +158,38 @@ class RequirementCreateToolTest {
                 ArgumentCaptor.forClass(CreateRequirementRequest.class);
         Mockito.verify(client).create(captor.capture(), anyString());
         assertThat(captor.getValue().reviewer()).isEqualTo("op1");
+    }
+
+    @Test
+    void createForwardsCurrentUserIdAsOperator() {
+        Mockito.when(client.page(any(), any(), any(), anyString(), any(), Mockito.anyInt(), Mockito.anyInt()))
+                .thenReturn(new PageResult<>(0L, 1, 20, List.of()));
+        Mockito.when(client.create(any(CreateRequirementRequest.class), Mockito.eq("op1")))
+                .thenReturn(view(43L, "REQ-20260101-0002", "全新需求标题", "DRAFT"));
+
+        tool.invoke(new RequirementCreateTool.Input(
+                "全新需求标题", "全新需求场景描述", null, null, null, null, null), ctx);
+
+        Mockito.verify(client).create(any(CreateRequirementRequest.class), Mockito.eq("op1"));
+    }
+
+    @Test
+    void serviceAuthFailureOnCreatePropagatesAndIsClassifiedAsAuthNotNotFound() {
+        Mockito.when(client.page(any(), any(), any(), anyString(), any(), Mockito.anyInt(), Mockito.anyInt()))
+                .thenReturn(new PageResult<>(0L, 1, 20, List.of()));
+        Mockito.when(client.create(any(CreateRequirementRequest.class), anyString()))
+                .thenThrow(new ToolException("rdmp_requirement_create",
+                        "RDMP code=1013 请先登录 traceId=tr-create-auth"));
+
+        assertThatThrownBy(() -> tool.invoke(new RequirementCreateTool.Input(
+                "全新需求标题", "全新需求场景描述", null, null, null, null, null), ctx))
+                .isInstanceOf(ToolException.class)
+                .hasMessageContaining("RDMP code=1013");
+
+        String userText = UserFacingText.reason("RDMP code=1013 请先登录", "tr-create-auth");
+        assertThat(userText)
+                .contains("Agent 服务尚未获得需求平台访问授权", "追踪号：tr-create-auth")
+                .doesNotContain("查不到", "需求不存在");
     }
 
     @Test
