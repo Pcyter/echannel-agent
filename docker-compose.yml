@@ -109,6 +109,8 @@ services:
       REDIS_PORT: ${REDIS_PORT:-6379}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env.docker 设置 REDIS_PASSWORD}
       RDMP_BASE_URL: ${RDMP_BASE_URL:-http://rdmp:8084}
+      # app 内嵌 runtime 工具直连 RDMP，必须与 rdmp.auth.internal-token 一致（runtime 段同名变量）
+      RDMP_INTERNAL_TOKEN: ${RDMP_INTERNAL_TOKEN:-dev-internal-token-local-only}
       A2A_RUNTIME_URL: ${A2A_RUNTIME_URL:-http://runtime:8082}
       A2A_GRAPH_URL: ${A2A_GRAPH_URL:-http://graph:8085}
       AGENT_HARNESS_SANDBOX_ENABLED: ${AGENT_HARNESS_SANDBOX_ENABLED:-false}

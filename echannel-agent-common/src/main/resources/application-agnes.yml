@@ -5,3 +5,10 @@ agent:
   env: beta
   model:
     provider: agnes
+  # 与 newland 对齐：真实模型通道开启需求查询结果结构化解构（详情表格 + 汇总解读）
+  decomposition:
+    enabled: ${AGENT_DECOMPOSITION_ENABLED:true}
+    max-items: ${AGENT_DECOMPOSITION_MAX_ITEMS:10}
+    timeout-seconds: ${AGENT_DECOMPOSITION_TIMEOUT_SECONDS:120}
+    # 不低于对话通道上限并保留截断重试空间（对齐 newland 的 12288 口径）
+    max-tokens: ${AGENT_DECOMPOSITION_MAX_TOKENS:12288}
