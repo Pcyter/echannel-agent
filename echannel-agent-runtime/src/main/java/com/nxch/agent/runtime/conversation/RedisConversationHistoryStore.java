@@ -299,7 +299,14 @@ public class RedisConversationHistoryStore implements ConversationHistoryStore {
                 new AssistantSnapshot(
                         masked(a.text()), a.status(), a.confidence(), a.steps(),
                         evidence, actions, clarification, a.degraded(), masked(a.degradeReason()));
-        return new ConversationTurn(turn.ts(), masked(turn.user()), maskedAssistant, masked(turn.slots()));
+        List<com.nxch.agent.core.attachment.AttachmentRef> attachments = turn.attachments() == null
+                ? List.of()
+                : turn.attachments().stream()
+                .map(ref -> new com.nxch.agent.core.attachment.AttachmentRef(
+                        ref.attachmentId(), masked(ref.fileName()), ref.contentType()))
+                .toList();
+        return new ConversationTurn(turn.ts(), masked(turn.user()), maskedAssistant,
+                masked(turn.slots()), attachments);
     }
 
     private String snippet(ConversationTurn turn) {
@@ -338,7 +345,7 @@ public class RedisConversationHistoryStore implements ConversationHistoryStore {
                     assistant.confidence(), assistant.steps(), stripped, assistant.actions(),
                     assistant.clarification(), assistant.degraded(), assistant.degradeReason());
             return MAPPER.writeValueAsString(
-                    new ConversationTurn(turn.ts(), turn.user(), compact, turn.slots()));
+                    new ConversationTurn(turn.ts(), turn.user(), compact, turn.slots(), turn.attachments()));
         } catch (Exception e) {
             throw new IllegalStateException("对话历史序列化失败", e);
         }

@@ -1,15 +1,20 @@
 package com.nxch.agent.runtime.dialogue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nxch.agent.core.model.ModelContentBlock;
 import com.nxch.agent.core.model.ModelGateway;
 import com.nxch.agent.core.model.ModelMessage;
 import com.nxch.agent.core.model.ModelOptions;
 import com.nxch.agent.core.model.ModelResponse;
+import io.agentscope.core.message.Base64Source;
 import io.agentscope.core.message.ContentBlock;
+import io.agentscope.core.message.ImageBlock;
 import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.Source;
 import io.agentscope.core.message.TextBlock;
 import io.agentscope.core.message.ToolResultBlock;
 import io.agentscope.core.message.ToolUseBlock;
+import io.agentscope.core.message.URLSource;
 import io.agentscope.core.model.ChatModelBase;
 import io.agentscope.core.model.ChatResponse;
 import io.agentscope.core.model.ChatUsage;
@@ -157,10 +162,11 @@ public class AgentScopeModelAdapter extends ChatModelBase {
         List<ModelMessage> result = new ArrayList<>();
         for (Msg message : messages == null ? List.<Msg>of() : messages) {
             String text = textOf(message);
-            if (text == null || text.isBlank()) {
+            List<ModelContentBlock> blocks = contentBlocksOf(message);
+            if ((text == null || text.isBlank()) && blocks.isEmpty()) {
                 continue;
             }
-            result.add(new ModelMessage(roleOf(message), text));
+            result.add(new ModelMessage(roleOf(message), text == null ? "" : text, blocks));
         }
         String toolHint = renderTools(tools);
         if (toolHint != null && !toolHint.isBlank()) {
@@ -174,6 +180,47 @@ public class AgentScopeModelAdapter extends ChatModelBase {
             }
         }
         return result;
+    }
+
+    /**
+     * 把消息中的图片块转成 {@code image_url} 多模态内容块；无图片时返回空列表（保持纯文本路径不变）。
+     * 有图片时首个块为文本块（若有文本），其后为图片块。
+     */
+    private static List<ModelContentBlock> contentBlocksOf(Msg message) {
+        List<ContentBlock> content = message.getContent();
+        if (content == null || content.isEmpty()) {
+            return List.of();
+        }
+        List<ModelContentBlock> images = new ArrayList<>();
+        for (ContentBlock block : content) {
+            if (block instanceof ImageBlock imageBlock) {
+                String url = imageUrl(imageBlock.getSource());
+                if (url != null) {
+                    images.add(ModelContentBlock.imageUrl(url));
+                }
+            }
+        }
+        if (images.isEmpty()) {
+            return List.of();
+        }
+        List<ModelContentBlock> blocks = new ArrayList<>();
+        String text = textOf(message);
+        if (text != null && !text.isBlank()) {
+            blocks.add(ModelContentBlock.text(text));
+        }
+        blocks.addAll(images);
+        return blocks;
+    }
+
+    private static String imageUrl(Source source) {
+        if (source instanceof Base64Source base64) {
+            String mediaType = base64.getMediaType() == null ? "image/png" : base64.getMediaType();
+            return "data:" + mediaType + ";base64," + base64.getData();
+        }
+        if (source instanceof URLSource url) {
+            return url.getUrl();
+        }
+        return null;
     }
 
     private static int firstSystemIndex(List<ModelMessage> messages) {

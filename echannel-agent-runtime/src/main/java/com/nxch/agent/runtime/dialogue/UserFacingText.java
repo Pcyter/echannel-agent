@@ -32,7 +32,9 @@ public final class UserFacingText {
             Map.entry("rdmp_requirement_approve", "审批需求"),
             Map.entry("rdmp_requirement_reject", "驳回需求"),
             Map.entry("read_config_snapshot", "读取配置快照"),
-            Map.entry("summarize_log", "日志摘要"));
+            Map.entry("summarize_log", "日志摘要"),
+            Map.entry("user_skill_query", "查询我的技能"),
+            Map.entry("user_skill_manage", "管理我的技能"));
 
     /** 状态 code -> 中文标签。 */
     private static final Map<String, String> STATUS_LABELS = Map.ofEntries(

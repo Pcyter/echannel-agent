@@ -23,6 +23,12 @@ public class GuardedModelGateway implements ModelGateway {
     private final Gatekeeper gatekeeper;
     private final AuditLogger auditLogger;
 
+    /** 通道能力透传：运行时据此决定是否注入图片内容块或降级为纯文本提示。 */
+    @Override
+    public boolean supportsMultimodal() {
+        return delegate.supportsMultimodal();
+    }
+
     @Override
     public ModelResponse chat(List<ModelMessage> messages, ModelOptions options) {
         List<ModelMessage> safeMessages = gate(messages);
@@ -59,14 +65,53 @@ public class GuardedModelGateway implements ModelGateway {
     private List<ModelMessage> gate(List<ModelMessage> messages) {
         List<ModelMessage> safeMessages = new ArrayList<>(messages.size());
         for (ModelMessage message : messages) {
-            GateDecision decision = gatekeeper.inspect(message.content());
+            List<ModelContentBlock> blocks = message.contentBlocks();
+            int attachmentBytes = 0;
+            for (ModelContentBlock block : blocks) {
+                if (block.isImage()) {
+                    attachmentBytes += block.value().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+                }
+            }
+            String text = blocks.isEmpty() ? message.content() : combinedText(message);
+            GateDecision decision = gatekeeper.inspect(text, attachmentBytes);
             if (!decision.allow()) {
                 audit("REJECT", message.role(), decision, null, 0);
                 throw new ModelAccessDeniedException(decision.reason());
             }
-            safeMessages.add(new ModelMessage(message.role(), decision.payload().content()));
+            String masked = decision.payload().content();
+            if (blocks.isEmpty()) {
+                safeMessages.add(new ModelMessage(message.role(), masked));
+            } else {
+                List<ModelContentBlock> safeBlocks = new ArrayList<>();
+                if (!masked.isEmpty()) {
+                    safeBlocks.add(ModelContentBlock.text(masked));
+                }
+                for (ModelContentBlock block : blocks) {
+                    if (block.isImage()) {
+                        safeBlocks.add(block);
+                    }
+                }
+                safeMessages.add(new ModelMessage(message.role(), masked, safeBlocks));
+            }
         }
         return safeMessages;
+    }
+
+    /** 内容块消息的守门文本：文本块拼接；无文本块时回落到 {@code content}。 */
+    private static String combinedText(ModelMessage message) {
+        StringBuilder sb = new StringBuilder();
+        for (ModelContentBlock block : message.contentBlocks()) {
+            if (block.isText() && !block.value().isBlank()) {
+                if (!sb.isEmpty()) {
+                    sb.append('\n');
+                }
+                sb.append(block.value());
+            }
+        }
+        if (sb.isEmpty()) {
+            return message.content();
+        }
+        return sb.toString();
     }
 
     private void audit(String decision, String role, GateDecision gate,

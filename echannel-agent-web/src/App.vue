@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import ShellSidebar from './components/ShellSidebar.vue'
 import ShellTopbar from './components/ShellTopbar.vue'
 import AiView from './views/AiView.vue'
@@ -8,7 +8,9 @@ import RequirementsView from './views/RequirementsView.vue'
 import DictsView from './views/DictsView.vue'
 import GraphWorkflowView from './views/GraphWorkflowView.vue'
 import StatusView from './views/StatusView.vue'
+import ModelsView from './views/ModelsView.vue'
 import UsersView from './views/UsersView.vue'
+import GlobalSkillsView from './views/GlobalSkillsView.vue'
 import LoginView from './views/LoginView.vue'
 import ChangePasswordView from './views/ChangePasswordView.vue'
 import { logout, me } from './auth/api'
@@ -78,6 +80,9 @@ async function doLogout(): Promise<void> {
 onMounted(async () => {
   const params = new URLSearchParams(window.location.search)
   activeView.value = resolveView(params.get('view'))
+  if (activeView.value === 'skills' && authUser.value?.role !== 'ADMIN') {
+    activeView.value = 'home'
+  }
   window.addEventListener('keydown', onKeydown)
   uninstallGuard = installAuthGuard(() => {
     token.value = null
@@ -99,6 +104,13 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
   uninstallGuard?.()
+})
+
+// 深链/adminOnly 视图守卫：普通用户即使直接访问 ?view=skills 也回退工作台
+watch(authUser, (user) => {
+  if (activeView.value === 'skills' && user?.role !== 'ADMIN') {
+    activeView.value = 'home'
+  }
 })
 </script>
 
@@ -133,7 +145,9 @@ onUnmounted(() => {
         <DictsView v-else-if="activeView === 'dicts'" />
         <GraphWorkflowView v-else-if="activeView === 'graph'" />
         <UsersView v-else-if="activeView === 'users'" />
+        <GlobalSkillsView v-else-if="activeView === 'skills'" />
         <StatusView v-else-if="activeView === 'status'" />
+        <ModelsView v-else-if="activeView === 'models'" />
         <AiView v-else-if="activeView === 'ai'" />
       </main>
     </div>

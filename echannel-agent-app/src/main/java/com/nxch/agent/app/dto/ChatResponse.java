@@ -25,14 +25,28 @@ public record ChatResponse(
         String degradeReason,
         TurnStatus status,
         List<String> steps,
-        Clarification clarification
+        Clarification clarification,
+        List<MemoryChangeDto> memoryChanges
 ) {
+
+    public ChatResponse {
+        memoryChanges = memoryChanges == null ? List.of() : List.copyOf(memoryChanges);
+    }
 
     /** 兼容旧构造点。 */
     public ChatResponse(String sessionId, String taskId, String text, List<Evidence> evidence,
                         Confidence confidence, List<Action> actions, Usage usage,
                         boolean degraded, String degradeReason) {
         this(sessionId, taskId, text, evidence, confidence, actions, usage, degraded, degradeReason,
-                degraded ? TurnStatus.DEGRADED : TurnStatus.COMPLETED, List.of(), null);
+                degraded ? TurnStatus.DEGRADED : TurnStatus.COMPLETED, List.of(), null, List.of());
+    }
+
+    /** 兼容 12 参构造点（无记忆变更）。 */
+    public ChatResponse(String sessionId, String taskId, String text, List<Evidence> evidence,
+                        Confidence confidence, List<Action> actions, Usage usage,
+                        boolean degraded, String degradeReason,
+                        TurnStatus status, List<String> steps, Clarification clarification) {
+        this(sessionId, taskId, text, evidence, confidence, actions, usage, degraded, degradeReason,
+                status, steps, clarification, List.of());
     }
 }

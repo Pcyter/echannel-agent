@@ -266,6 +266,9 @@ public class A2aRuntimeEndpoint {
             output = "问答服务暂不可用，请稍后重试";
         }
         Map<String, Object> metadata = new LinkedHashMap<>(A2aTaskStore.currentMetadata());
+        if (!reply.memoryChanges().isEmpty()) {
+            metadata.put("memoryChanges", reply.memoryChanges());
+        }
         if (delegation) {
             RequirementAnalysisParser.Parsed parsed = reply.degraded()
                     ? new RequirementAnalysisParser.Parsed(

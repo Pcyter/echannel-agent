@@ -22,4 +22,9 @@ public interface ModelGateway {
         }
         return response;
     }
+
+    /** 当前模型通道是否支持多模态内容块（如图片）。默认仅文本。 */
+    default boolean supportsMultimodal() {
+        return false;
+    }
 }

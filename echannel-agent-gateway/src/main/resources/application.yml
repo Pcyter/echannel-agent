@@ -9,6 +9,11 @@ spring:
     import: classpath:config/logging.yml
   main:
     web-application-type: servlet
+  servlet:
+    multipart:
+      # 技能包/附件转发上限（add-user-skills 4.2）：与 app 侧 10MB 对齐，网关只转发不解析业务
+      max-file-size: 12MB
+      max-request-size: 14MB
   cloud:
     gateway:
       server:

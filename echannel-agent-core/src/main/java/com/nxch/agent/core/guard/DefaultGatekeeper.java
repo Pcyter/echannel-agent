@@ -28,15 +28,22 @@ public class DefaultGatekeeper implements Gatekeeper {
 
     @Override
     public GateDecision inspect(String rawContent) {
+        return inspect(rawContent, 0);
+    }
+
+    @Override
+    public GateDecision inspect(String rawContent, int extraBytes) {
         DataClass dataClass = classifier.classify(rawContent);
         if (dataClass == DataClass.L2) {
             return GateDecision.reject("L2 数据禁止出网", sha256(rawContent));
         }
 
         MaskedPayload masked = masker.mask(rawContent);
-        if (masked.sizeBytes() > maxPayloadBytes) {
+        int totalBytes = (int) Math.min(Integer.MAX_VALUE,
+                masked.sizeBytes() + Math.max(0, extraBytes));
+        if (totalBytes > maxPayloadBytes) {
             return GateDecision.reject(
-                    "载荷超过上限: " + masked.sizeBytes() + " > " + maxPayloadBytes,
+                    "载荷超过上限: " + totalBytes + " > " + maxPayloadBytes,
                     sha256(masked.content()));
         }
         return GateDecision.allow(masked, sha256(masked.content()));

@@ -7,8 +7,10 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -47,7 +49,7 @@ public class DashScopeRawModelGateway implements RawModelGateway {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", model);
         body.put("messages", messages.stream()
-                .map(m -> Map.of("role", m.role(), "content", m.content()))
+                .map(DashScopeRawModelGateway::toRequestBodyMessage)
                 .toList());
         body.put("max_tokens", options.maxTokens());
         body.put("temperature", options.temperature());
@@ -70,6 +72,36 @@ public class DashScopeRawModelGateway implements RawModelGateway {
         } catch (RuntimeException e) {
             throw new ModelInvocationException(provider(), "DashScope 调用失败: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * 单条消息序列化：纯文本消息维持字符串 content；携带内容块时按 OpenAI 兼容的 content 数组输出
+     * （{@code text} 与 {@code image_url} 块）。纯文本路径与既有行为完全一致。
+     */
+    private static Map<String, Object> toRequestBodyMessage(ModelMessage m) {
+        Map<String, Object> message = new LinkedHashMap<>();
+        message.put("role", m.role());
+        if (m.hasContentBlocks()) {
+            List<Map<String, Object>> parts = new ArrayList<>();
+            for (ModelContentBlock block : m.contentBlocks()) {
+                if (block.isText()) {
+                    parts.add(Map.of("type", "text", "text", block.value()));
+                } else if (block.isImage()) {
+                    parts.add(Map.of("type", "image_url", "image_url", Map.of("url", block.value())));
+                }
+            }
+            message.put("content", parts);
+        } else {
+            message.put("content", m.content());
+        }
+        return message;
+    }
+
+    @Override
+    public boolean supportsMultimodal() {
+        String lower = model == null ? "" : model.toLowerCase(Locale.ROOT);
+        return lower.contains("vl") || lower.contains("omni") || lower.contains("vision")
+                || lower.contains("gpt-4o") || lower.contains("gpt-4.1") || lower.contains("agnes");
     }
 
     @SuppressWarnings("unchecked")

@@ -3,6 +3,8 @@ package com.nxch.agent.runtime.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
+import java.util.List;
+
 /**
  * 应用配置。所有可调项集中在此，避免散落 @Value。
  * 用 record + 构造绑定：字段不可变、无 getter/setter 样板；配置键与默认值与原类逐项一致，
@@ -10,22 +12,31 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
  */
 @ConfigurationProperties(prefix = "agent")
 public record AgentProperties(String env, Guard guard, Model model, Session session,
-                              Dialogue dialogue, Decomposition decomposition, Harness harness) {
+                              Dialogue dialogue, Decomposition decomposition, Harness harness,
+                              UserSkills userSkills) {
 
+    @ConstructorBinding
     public AgentProperties {
         env = env == null || env.isBlank() ? "local" : env;
         guard = guard == null ? new Guard(null, 0) : guard;
-        model = model == null ? new Model(null, 0, null, null, null, null) : model;
+        model = model == null ? new Model(null, 0, null, null, null, null, null) : model;
         session = session == null ? new Session(null, 0) : session;
         dialogue = dialogue == null ? new Dialogue(0, 0, true, true, null, 0) : dialogue;
         decomposition = decomposition == null ? new Decomposition(null, 0, 0, 0) : decomposition;
         harness = harness == null ? new Harness(null, null, null, null, 0, 0, 0,
                 null, null, 0, null, null, null, null, null, null) : harness;
+        userSkills = userSkills == null ? new UserSkills() : userSkills;
+    }
+
+    /** 兼容旧构造点：技能配置取默认值。 */
+    public AgentProperties(String env, Guard guard, Model model, Session session,
+                           Dialogue dialogue, Decomposition decomposition, Harness harness) {
+        this(env, guard, model, session, dialogue, decomposition, harness, null);
     }
 
     /** 全默认值实例：等价于"配置里什么都没写"（生产默认开启沙箱）。 */
     public static AgentProperties defaults() {
-        return new AgentProperties(null, null, null, null, null, null, null);
+        return new AgentProperties(null, null, null, null, null, null, null, null);
     }
 
     /** 测试默认值：无 Docker 后端时关闭沙箱执行，其余 Harness 能力与生产默认一致。 */
@@ -38,7 +49,7 @@ public record AgentProperties(String env, Guard guard, Model model, Session sess
                 h.stateKeyPrefix(), h.snapshotKeyPrefix(), h.executionGuardKeyPrefix(),
                 false, h.memoryHooksEnabled(), h.distributedEnabled());
         return new AgentProperties(base.env(), base.guard(), base.model(), base.session(),
-                base.dialogue(), base.decomposition(), noSandbox);
+                base.dialogue(), base.decomposition(), noSandbox, base.userSkills());
     }
 
     /** 默认数据分级与单次出网载荷上限（字节）。 */
@@ -51,7 +62,7 @@ public record AgentProperties(String env, Guard guard, Model model, Session sess
 
     /** 模型通道选择与各通道参数。provider：mock / dashscope / ollama / agnes / newland。 */
     public record Model(String provider, int maxTokens, DashScope dashscope, Ollama ollama,
-                        Agnes agnes, Newland newland) {
+                        Agnes agnes, Newland newland, Routing routing) {
         public Model {
             provider = provider == null || provider.isBlank() ? "mock" : provider;
             maxTokens = maxTokens == 0 ? 1024 : maxTokens;
@@ -59,6 +70,22 @@ public record AgentProperties(String env, Guard guard, Model model, Session sess
             ollama = ollama == null ? new Ollama(null, null) : ollama;
             agnes = agnes == null ? new Agnes(null, null, null, null) : agnes;
             newland = newland == null ? new Newland(null, null, null, null, 0, 0) : newland;
+            routing = routing == null ? new Routing(false, null, null, null, null, null) : routing;
+        }
+    }
+
+    /**
+     * 多通道路由与持久化配置。enabled 关闭时维持单 provider 装配；
+     * vision/reasoning/lightweight/fallback 为角色到通道名的映射，configFile 为可挂载的本地配置文件路径。
+     */
+    public record Routing(boolean enabled, String vision, String reasoning, String lightweight,
+                          String fallback, String configFile) {
+        public Routing {
+            vision = text(vision, "");
+            reasoning = text(reasoning, "");
+            lightweight = text(lightweight, "");
+            fallback = text(fallback, "");
+            configFile = text(configFile, "./data/model-config/model-config.json");
         }
     }
 
@@ -214,6 +241,55 @@ public record AgentProperties(String env, Guard guard, Model model, Session sess
 
         public boolean isDistributedEnabled() {
             return Boolean.TRUE.equals(distributedEnabled);
+        }
+    }
+
+    /**
+     * 用户技能（对话内安装与管理）与全局技能层配置。
+     * 目录支持 USER_SKILLS_ROOT / USER_SKILLS_GLOBAL_ROOT 环境变量覆盖（yml 默认值写 ${} 占位）；
+     * 配额与扩展名约束是上传校验与配额拒绝的依据，见 SkillPackageValidator 与 UserSkillStore。
+     */
+    public record UserSkills(Boolean enabled, String root, Boolean globalEnabled, String globalRoot,
+                             int maxSkillContentChars, int maxFileBytes, int maxArchiveBytes,
+                             int maxArchiveUncompressedBytes, int maxEntriesPerArchive,
+                             int maxSkillsPerUser, int maxSkillsGlobal, int trashRetentionDays,
+                             List<String> allowedExtensions, List<String> blockedExtensions) {
+
+        /** 全默认值构造：用于紧凑构造器的缺省兜底（字段缺项时由 Binder 传 null/0）。 */
+        public UserSkills() {
+            this(null, null, null, null, 0, 0, 0, 0, 0, 0, 0, 0, null, null);
+        }
+
+        @ConstructorBinding
+        public UserSkills {
+            enabled = enabled == null ? Boolean.TRUE : enabled;
+            root = text(root, "./data/user-skills");
+            globalEnabled = globalEnabled == null ? Boolean.TRUE : globalEnabled;
+            globalRoot = text(globalRoot, "./data/skills-global");
+            maxSkillContentChars = maxSkillContentChars == 0 ? 100_000 : maxSkillContentChars;
+            maxFileBytes = maxFileBytes == 0 ? 1_048_576 : maxFileBytes;
+            maxArchiveBytes = maxArchiveBytes == 0 ? 10_485_760 : maxArchiveBytes;
+            maxArchiveUncompressedBytes = maxArchiveUncompressedBytes == 0 ? 52_428_800 : maxArchiveUncompressedBytes;
+            maxEntriesPerArchive = maxEntriesPerArchive == 0 ? 200 : maxEntriesPerArchive;
+            maxSkillsPerUser = maxSkillsPerUser == 0 ? 50 : maxSkillsPerUser;
+            maxSkillsGlobal = maxSkillsGlobal == 0 ? 100 : maxSkillsGlobal;
+            trashRetentionDays = trashRetentionDays == 0 ? 7 : trashRetentionDays;
+            // 默认拒绝可执行脚本与二进制载荷；.md/.zip 与资源子目录内的文本/数据扩展名放行。
+            allowedExtensions = allowedExtensions == null || allowedExtensions.isEmpty()
+                    ? List.of(".md", ".markdown", ".txt", ".json", ".yaml", ".yml",
+                    ".html", ".csv", ".py", ".sh")
+                    : List.copyOf(allowedExtensions);
+            blockedExtensions = blockedExtensions == null || blockedExtensions.isEmpty()
+                    ? List.of(".exe", ".dll", ".so", ".class", ".jar", ".bat", ".cmd", ".ps1")
+                    : List.copyOf(blockedExtensions);
+        }
+
+        public boolean isEnabled() {
+            return Boolean.TRUE.equals(enabled);
+        }
+
+        public boolean isGlobalEnabled() {
+            return Boolean.TRUE.equals(globalEnabled);
         }
     }
 

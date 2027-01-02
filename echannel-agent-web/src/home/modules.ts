@@ -9,13 +9,15 @@ export type ViewName =
   | 'dicts'
   | 'graph'
   | 'status'
+  | 'models'
   | 'users'
+  | 'skills'
   | 'ai'
 
 export interface NavItem {
   id: ViewName
   label: string
-  icon: 'home' | 'requirements' | 'dicts' | 'graph' | 'status' | 'users' | 'ai'
+  icon: 'home' | 'requirements' | 'dicts' | 'graph' | 'status' | 'models' | 'users' | 'skills' | 'ai'
   adminOnly?: boolean
 }
 
@@ -25,7 +27,9 @@ export const VIEW_NAMES: ViewName[] = [
   'dicts',
   'graph',
   'status',
+  'models',
   'users',
+  'skills',
   'ai',
 ]
 
@@ -35,7 +39,9 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'dicts', label: '字典维护', icon: 'dicts' },
   { id: 'graph', label: '流程视图', icon: 'graph' },
   { id: 'status', label: '运维台', icon: 'status' },
+  { id: 'models', label: '模型管理', icon: 'models', adminOnly: true },
   { id: 'users', label: '用户管理', icon: 'users', adminOnly: true },
+  { id: 'skills', label: '全局技能', icon: 'skills', adminOnly: true },
   { id: 'ai', label: 'AI 助手', icon: 'ai' },
 ]
 
@@ -45,7 +51,9 @@ export const VIEW_TITLES: Record<ViewName, string> = {
   dicts: '字典维护',
   graph: '流程视图',
   status: '运维台',
+  models: '模型管理',
   users: '用户管理',
+  skills: '全局技能',
   ai: 'AI 助手',
 }
 

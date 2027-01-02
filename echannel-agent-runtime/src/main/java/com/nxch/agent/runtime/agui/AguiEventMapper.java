@@ -89,6 +89,9 @@ public final class AguiEventMapper {
         } else {
             outcome.put("interrupts", List.of());
         }
+        if (reply.memoryChanges() != null && !reply.memoryChanges().isEmpty()) {
+            outcome.put("memoryChanges", reply.memoryChanges());
+        }
         return AguiEvent.finished(threadId, runId, outcome);
     }
 

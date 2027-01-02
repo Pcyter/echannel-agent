@@ -1,5 +1,7 @@
 package com.nxch.agent.app.controller;
 
+import com.nxch.agent.app.service.ModelConfigAdminService;
+import com.nxch.agent.common.auth.AuthDeniedException;
 import com.nxch.agent.common.api.ApiResponse;
 import com.nxch.agent.runtime.dialogue.UserFacingText;
 import com.nxch.agent.core.conversation.ConversationNotFoundException;
@@ -29,6 +31,7 @@ public class GlobalExceptionHandler {
     private static final Map<String, String> FIELD_LABELS = Map.of(
             "sessionId", "会话标识",
             "input", "问题内容",
+            "inputPresent", "问题内容",
             "maxRounds", "最大思考轮次",
             "allowedTools", "已授权的操作");
 
@@ -48,6 +51,19 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.fail(403, UserFacingText.reason("ToolNotAllowed", null)));
     }
 
+    /** 认证/授权拒绝（4b.3 admin 接口）：1013 未登录 / 1015 强制改密 / 1016 无权限，与 rdmp 口径一致。 */
+    @ExceptionHandler(AuthDeniedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleAuthDenied(AuthDeniedException e) {
+        HttpStatus status = switch (e.getCode()) {
+            case 1011, 1012, 1013 -> HttpStatus.UNAUTHORIZED;
+            case 1015, 1016 -> HttpStatus.FORBIDDEN;
+            default -> HttpStatus.BAD_REQUEST;
+        };
+        log.warn("请求被拒绝 traceId={} code={} reason={}",
+                TraceContext.traceIdOr("-"), e.getCode(), e.getMessage());
+        return ResponseEntity.status(status).body(ApiResponse.fail(e.getCode(), e.getMessage()));
+    }
+
     @ExceptionHandler(ConversationNotFoundException.class)
     public ResponseEntity<ApiResponse<Void>> handleConversationNotFound(ConversationNotFoundException e) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
@@ -65,6 +81,29 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleBadRequest(IllegalArgumentException e) {
         log.warn("请求参数非法 traceId={} detail={}", TraceContext.traceIdOr("-"), e.getMessage());
         return ResponseEntity.badRequest().body(ApiResponse.fail(400, "请求还需要调整，请检查后重试。"));
+    }
+
+    @ExceptionHandler(ModelConfigAdminService.ModelConfigValidationException.class)
+    public ResponseEntity<ApiResponse<Void>> handleModelConfigValidation(
+            ModelConfigAdminService.ModelConfigValidationException e) {
+        log.warn("模型配置参数非法 traceId={} detail={}", TraceContext.traceIdOr("-"), e.getMessage());
+        return ResponseEntity.badRequest().body(ApiResponse.fail(400, e.getMessage()));
+    }
+
+    @ExceptionHandler(ModelConfigAdminService.ModelConfigUnavailableException.class)
+    public ResponseEntity<ApiResponse<Void>> handleModelConfigUnavailable(
+            ModelConfigAdminService.ModelConfigUnavailableException e) {
+        log.warn("模型配置不可用 traceId={} detail={}", TraceContext.traceIdOr("-"), e.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(ApiResponse.fail(503, e.getMessage()));
+    }
+
+    /** 超过容器/Spring multipart 上限：给出可读提示，不暴露底层异常。 */
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Void>> handleUploadTooLarge(
+            org.springframework.web.multipart.MaxUploadSizeExceededException e) {
+        log.warn("上传文件超过大小上限 traceId={}", TraceContext.traceIdOr("-"));
+        return ResponseEntity.badRequest().body(ApiResponse.fail(400, "文件超过大小上限，请压缩或精简后重试"));
     }
 
     /** 未匹配到任何接口或静态资源：明确返回 404，不再落到兜底 500。 */

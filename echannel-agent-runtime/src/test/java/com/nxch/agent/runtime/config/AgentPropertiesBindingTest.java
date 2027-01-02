@@ -58,6 +58,31 @@ class AgentPropertiesBindingTest {
         assertThat(properties.decomposition().timeoutSeconds()).isEqualTo(20);
         assertThat(properties.decomposition().effectiveMaxTokens(1024)).isEqualTo(4096);
         assertThat(properties.decomposition().effectiveMaxTokens(8192)).isEqualTo(8192);
+        assertThat(properties.model().routing().enabled()).isFalse();
+        assertThat(properties.model().routing().configFile()).isEqualTo("./data/model-config/model-config.json");
+        assertThat(properties.model().routing().vision()).isEmpty();
+        assertThat(properties.model().provider()).isEqualTo("mock");
+    }
+
+    @Test
+    void routingConfigBindsFromEnvironment() {
+        StandardEnvironment environment = new StandardEnvironment();
+        environment.getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource("custom",
+                java.util.Map.of(
+                        "agent.model.routing.enabled", "true",
+                        "agent.model.routing.vision", "zhipu-vision",
+                        "agent.model.routing.reasoning", "newland",
+                        "agent.model.routing.lightweight", "zhipu",
+                        "agent.model.routing.fallback", "zhipu",
+                        "agent.model.routing.config-file", "/app/data/model-config.json")));
+        AgentProperties custom = Binder.get(environment)
+                .bind("agent", Bindable.of(AgentProperties.class)).get();
+        assertThat(custom.model().routing().enabled()).isTrue();
+        assertThat(custom.model().routing().vision()).isEqualTo("zhipu-vision");
+        assertThat(custom.model().routing().reasoning()).isEqualTo("newland");
+        assertThat(custom.model().routing().lightweight()).isEqualTo("zhipu");
+        assertThat(custom.model().routing().fallback()).isEqualTo("zhipu");
+        assertThat(custom.model().routing().configFile()).isEqualTo("/app/data/model-config.json");
     }
 
     @Test
@@ -100,6 +125,43 @@ class AgentPropertiesBindingTest {
 
         assertThat(new AgentProperties.Decomposition(true, 999, 999, 0).maxItems()).isEqualTo(20);
         assertThat(new AgentProperties.Decomposition(true, 0, 1, 0).timeoutSeconds()).isEqualTo(5);
+    }
+
+    @Test
+    void userSkillsConfigDefaultsAndCanBeDisabled() throws IOException {
+        AgentProperties defaults = AgentProperties.defaults();
+        AgentProperties.UserSkills us = defaults.userSkills();
+        assertThat(us.isEnabled()).isTrue();
+        assertThat(us.isGlobalEnabled()).isTrue();
+        assertThat(us.root()).isEqualTo("./data/user-skills");
+        assertThat(us.globalRoot()).isEqualTo("./data/skills-global");
+        assertThat(us.maxSkillContentChars()).isEqualTo(100_000);
+        assertThat(us.maxFileBytes()).isEqualTo(1_048_576);
+        assertThat(us.maxArchiveBytes()).isEqualTo(10_485_760);
+        assertThat(us.maxArchiveUncompressedBytes()).isEqualTo(52_428_800);
+        assertThat(us.maxEntriesPerArchive()).isEqualTo(200);
+        assertThat(us.maxSkillsPerUser()).isEqualTo(50);
+        assertThat(us.maxSkillsGlobal()).isEqualTo(100);
+        assertThat(us.trashRetentionDays()).isEqualTo(7);
+        assertThat(us.blockedExtensions()).containsExactly(".exe", ".dll", ".so", ".class", ".jar", ".bat", ".cmd", ".ps1");
+
+        AgentProperties fromYaml = bind("application.yml");
+        assertThat(fromYaml.userSkills().isEnabled()).isTrue();
+        assertThat(fromYaml.userSkills().root()).isEqualTo("./data/user-skills");
+
+        StandardEnvironment environment = new StandardEnvironment();
+        environment.getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource("custom",
+                java.util.Map.of(
+                        "agent.user-skills.enabled", "false",
+                        "agent.user-skills.global-enabled", "false",
+                        "agent.user-skills.root", "D:/custom/user-skills",
+                        "agent.user-skills.max-skills-per-user", "3")));
+        AgentProperties custom = Binder.get(environment)
+                .bind("agent", Bindable.of(AgentProperties.class)).get();
+        assertThat(custom.userSkills().isEnabled()).isFalse();
+        assertThat(custom.userSkills().isGlobalEnabled()).isFalse();
+        assertThat(custom.userSkills().root()).isEqualTo("D:/custom/user-skills");
+        assertThat(custom.userSkills().maxSkillsPerUser()).isEqualTo(3);
     }
 
     @Test

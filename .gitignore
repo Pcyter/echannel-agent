@@ -35,6 +35,11 @@ Thumbs.db
 !.claude/skills/dev-standards/**
 .playwright-mcp/
 /data/
+# 用户技能与全局技能目录显式忽略（已被 /data/ 覆盖，此处文档化保留）
+/data/user-skills/
+/data/skills-global/
+# 本地启动时附件、技能与模型配置落在 app 工作目录，不入库
+/echannel-agent-app/data/
 /docs/*
 # 部署文档为交付物，需入库；其余 /docs 本地草稿继续忽略
 !/docs/docker-deployment.md

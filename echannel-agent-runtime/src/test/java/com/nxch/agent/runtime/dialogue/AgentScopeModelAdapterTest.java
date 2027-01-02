@@ -142,4 +142,42 @@ class AgentScopeModelAdapterTest {
         assertThat(response.getFinishReason()).isEqualTo("empty");
         assertThat(response.getContent()).hasSize(1);
     }
+
+    @Test
+    void imageBlockBecomesImageUrlContentBlock() {
+        AgentScopeModelAdapter adapter = new AgentScopeModelAdapter(
+                (m, o) -> ModelResponse.ok("x", 0, 0, "mock"), "mock");
+        Msg user = Msg.builderForRole(MsgRole.USER)
+                .content(List.of(
+                        TextBlock.builder().text("图里是什么").build(),
+                        io.agentscope.core.message.ImageBlock.builder()
+                                .source(io.agentscope.core.message.Base64Source.builder()
+                                        .mediaType("image/png")
+                                        .data("AAAA")
+                                        .build())
+                                .build()))
+                .build();
+
+        List<ModelMessage> converted = adapter.toModelMessages(List.of(user), List.of());
+
+        assertThat(converted).hasSize(1);
+        ModelMessage message = converted.get(0);
+        assertThat(message.content()).isEqualTo("图里是什么");
+        assertThat(message.contentBlocks()).hasSize(2);
+        assertThat(message.contentBlocks().get(0).isText()).isTrue();
+        assertThat(message.contentBlocks().get(1).type()).isEqualTo("image_url");
+        assertThat(message.contentBlocks().get(1).value()).isEqualTo("data:image/png;base64,AAAA");
+    }
+
+    @Test
+    void plainTextMessageKeepsEmptyContentBlocks() {
+        AgentScopeModelAdapter adapter = new AgentScopeModelAdapter(
+                (m, o) -> ModelResponse.ok("x", 0, 0, "mock"), "mock");
+        Msg user = Msg.builderForRole(MsgRole.USER).textContent("纯文本").build();
+
+        List<ModelMessage> converted = adapter.toModelMessages(List.of(user), List.of());
+
+        assertThat(converted.get(0).contentBlocks()).isEmpty();
+        assertThat(converted.get(0).plainText()).isEqualTo("纯文本");
+    }
 }

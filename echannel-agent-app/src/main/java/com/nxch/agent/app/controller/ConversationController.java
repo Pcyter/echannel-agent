@@ -1,6 +1,8 @@
 package com.nxch.agent.app.controller;
 
+import com.nxch.agent.app.attachment.AttachmentService;
 import com.nxch.agent.app.dto.ConversationDtos.AssistantView;
+import com.nxch.agent.app.dto.ConversationDtos.AttachmentView;
 import com.nxch.agent.app.dto.ConversationDtos.ConversationDetailView;
 import com.nxch.agent.app.dto.ConversationDtos.ConversationPageView;
 import com.nxch.agent.app.dto.ConversationDtos.ConversationSummaryView;
@@ -8,12 +10,13 @@ import com.nxch.agent.app.dto.ConversationDtos.ConversationTurnView;
 import com.nxch.agent.app.dto.ConversationDtos.RenameConversationRequest;
 import com.nxch.agent.common.api.ApiResponse;
 import com.nxch.agent.common.trace.TraceContext;
+import com.nxch.agent.core.attachment.AttachmentRef;
 import com.nxch.agent.core.conversation.ConversationHistoryStore;
 import com.nxch.agent.core.conversation.ConversationNotFoundException;
 import com.nxch.agent.core.conversation.ConversationPage;
 import com.nxch.agent.core.conversation.ConversationSummary;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,6 +27,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -34,10 +38,23 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1")
 @Slf4j
-@RequiredArgsConstructor
 public class ConversationController {
 
+    private static final String ATTACHMENT_URL_PREFIX = "/api/v1/chat/attachments/";
+
     private final ConversationHistoryStore history;
+    private final AttachmentService attachmentService;
+
+    @Autowired
+    public ConversationController(ConversationHistoryStore history, AttachmentService attachmentService) {
+        this.history = history;
+        this.attachmentService = attachmentService;
+    }
+
+    /** 兼容既有测试装配：无附件服务时历史附件一律按不可用占位返回。 */
+    public ConversationController(ConversationHistoryStore history) {
+        this(history, null);
+    }
 
     /**
      * GET {@code /api/v1/conversations}：按当前用户分页列出会话摘要。
@@ -68,7 +85,8 @@ public class ConversationController {
                 .orElseThrow(ConversationNotFoundException::new);
         List<ConversationTurnView> turns = history.load(userId, sessionId).stream()
                 .map(turn -> new ConversationTurnView(turn.ts(), turn.user(),
-                        AssistantView.from(turn.assistant())))
+                        AssistantView.from(turn.assistant()),
+                        attachmentViews(userId, turn.attachments())))
                 .toList();
         return ApiResponse.ok(new ConversationDetailView(summary.sessionId(), summary.title(),
                 summary.createdAt(), summary.updatedAt(), summary.turnCount(), turns));
@@ -115,5 +133,20 @@ public class ConversationController {
 
     private static String userId() {
         return TraceContext.userId().orElse("anonymous");
+    }
+
+    /** 历史附件引用转视图：附件过期/不可读时 available=false 且 url 为空，前端渲染「附件已过期」占位。 */
+    private List<AttachmentView> attachmentViews(String userId, List<AttachmentRef> refs) {
+        if (refs == null || refs.isEmpty()) {
+            return List.of();
+        }
+        List<AttachmentView> views = new ArrayList<>(refs.size());
+        for (AttachmentRef ref : refs) {
+            boolean available = attachmentService != null
+                    && attachmentService.exists(userId, ref.attachmentId());
+            views.add(new AttachmentView(ref.attachmentId(), ref.fileName(), ref.contentType(),
+                    available, available ? ATTACHMENT_URL_PREFIX + ref.attachmentId() : null));
+        }
+        return List.copyOf(views);
     }
 }

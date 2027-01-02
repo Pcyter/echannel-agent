@@ -55,7 +55,9 @@ export function newTraceId(): string {
 }
 
 function commonHeaders(options: HttpOptions, path: string): Record<string, string> {
-  const token = path.startsWith('/api/rdmp/') ? getToken() : null
+  // Bearer 范围（任务 5.6）：RDMP 域与 Agent 域（含全局技能 /admin/skills/**）携带登录 token；
+  // graph/runtime 域维持 X-User-Id 软约束口径，不带 Bearer
+  const token = path.startsWith('/api/rdmp/') || path.startsWith('/api/agent/') ? getToken() : null
   return {
     Accept: 'application/json, text/event-stream',
     'X-Trace-Id': options.traceId ?? newTraceId(),

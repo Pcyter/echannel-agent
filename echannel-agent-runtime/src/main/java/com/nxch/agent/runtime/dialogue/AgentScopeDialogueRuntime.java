@@ -27,6 +27,7 @@ import com.nxch.agent.core.runtime.AnswerStream;
 import com.nxch.agent.core.runtime.Evidence;
 import com.nxch.agent.core.runtime.InterjectionState;
 import com.nxch.agent.core.runtime.InterjectionUpdate;
+import com.nxch.agent.core.runtime.MemoryChange;
 import com.nxch.agent.core.runtime.RiskLevel;
 import com.nxch.agent.core.runtime.ThinkingEvent;
 import com.nxch.agent.core.runtime.TurnControl;
@@ -46,7 +47,17 @@ import com.nxch.agent.core.tool.ToolRegistry;
 import com.nxch.agent.core.model.ModelAccessDeniedException;
 import com.nxch.agent.core.model.ModelGateway;
 import com.nxch.agent.core.model.ModelOutputIncompleteException;
+import com.nxch.agent.runtime.profile.ProfileMemoryService;
+import com.nxch.agent.runtime.profile.ProfileUserKeys;
+import com.nxch.agent.runtime.profile.ProfilePromptRenderer;
+import com.nxch.agent.runtime.profile.UserProfileMemory;
 import com.nxch.agent.runtime.session.SessionBackedAgentStateStore;
+import com.nxch.agent.core.attachment.ResolvedAttachment;
+import io.agentscope.core.message.Base64Source;
+import io.agentscope.core.message.ContentBlock;
+import io.agentscope.core.message.ImageBlock;
+import io.agentscope.core.message.TextBlock;
+import io.agentscope.core.message.URLSource;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
@@ -107,12 +118,30 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
             "rdmp_requirement_create", "rdmp_requirement_query",
             "rdmp_requirement_approve", "rdmp_requirement_reject");
 
+    /**
+     * 技能管理工具（任务 3.3）：只读查询默认注册进工具面；写工具同样注册但受
+     * {@code AuthorizingAgentTool} + 权限策略双重拦截（本轮 allowedTools 须显式含该工具）。
+     * {@code agent.user-skills.enabled=false} 时两个工具都不注册（任务 3.6 降级：模型不可见即不可路由）。
+     */
+    static final List<String> SKILL_TOOLS = List.of("user_skill_query", "user_skill_manage");
+
+    /** 本轮注册进 Toolkit 的工具名（任务 3.6：技能开关关闭时技能工具不进工具面，模型不可路由）。 */
+    static List<String> effectiveToolNames(AgentProperties.UserSkills userSkills) {
+        java.util.List<String> names = new java.util.ArrayList<>(DIALOGUE_TOOLS);
+        if (userSkills == null || userSkills.isEnabled()) {
+            names.addAll(SKILL_TOOLS);
+        }
+        return java.util.List.copyOf(names);
+    }
+
     private final ModelGateway modelGateway;
     private final ToolRegistry toolRegistry;
     private final SessionStore sessionStore;
     private final AgentProperties properties;
     private final RequirementDecompositionService decompositionService;
     private final HarnessAgentFactory harnessAgentFactory;
+    private final ProfileMemoryService profileMemory;
+    private final ProfilePromptRenderer profilePromptRenderer;
     private final String modelName;
     /** 单轮整体超时：带思维链的通道单次调用就几十秒，ReAct 一轮还可能多次调模型，不写死 90 秒。 */
     private final Duration timeout;
@@ -121,15 +150,39 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
     public AgentScopeDialogueRuntime(ModelGateway modelGateway, ToolRegistry toolRegistry,
                                      SessionStore sessionStore, AgentProperties properties,
                                      RequirementDecompositionService decompositionService,
-                                     HarnessAgentFactory harnessAgentFactory) {
+                                     HarnessAgentFactory harnessAgentFactory,
+                                     ProfileMemoryService profileMemory,
+                                     ProfilePromptRenderer profilePromptRenderer) {
         this.modelGateway = modelGateway;
         this.toolRegistry = toolRegistry;
         this.sessionStore = sessionStore;
         this.properties = properties;
         this.decompositionService = decompositionService;
         this.harnessAgentFactory = harnessAgentFactory;
+        this.profileMemory = profileMemory;
+        this.profilePromptRenderer = profilePromptRenderer;
         this.modelName = properties.model().provider();
         this.timeout = Duration.ofSeconds(properties.dialogue().effectiveTimeoutSeconds());
+    }
+
+    /** 兼容既有测试/装配：不启用画像预处理（生产容器使用完整构造器）。 */
+    public AgentScopeDialogueRuntime(ModelGateway modelGateway, ToolRegistry toolRegistry,
+                                     SessionStore sessionStore, AgentProperties properties,
+                                     RequirementDecompositionService decompositionService,
+                                     HarnessAgentFactory harnessAgentFactory) {
+        this(modelGateway, toolRegistry, sessionStore, properties, decompositionService,
+                harnessAgentFactory, null, null);
+    }
+
+    /** 画像专项测试：沿用默认 Harness 工厂，只注入画像服务与渲染器。 */
+    public AgentScopeDialogueRuntime(ModelGateway modelGateway, ToolRegistry toolRegistry,
+                                     SessionStore sessionStore, AgentProperties properties,
+                                     RequirementDecompositionService decompositionService,
+                                     ProfileMemoryService profileMemory,
+                                     ProfilePromptRenderer profilePromptRenderer) {
+        this(modelGateway, toolRegistry, sessionStore, properties, decompositionService,
+                new HarnessAgentFactory(properties, new SessionBackedAgentStateStore(sessionStore),
+                        new HarnessWorkspaceSeed(properties)), profileMemory, profilePromptRenderer);
     }
 
     /** 供既有测试构造：注入自定义解构服务，其余按默认 Harness 工厂装配。 */
@@ -214,8 +267,10 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         if (interjectionSink != null) {
             turnControl.setListener(interjectionSink);
         }
+        AtomicReference<List<MemoryChange>> memoryChanges = new AtomicReference<>(List.of());
         try {
-            return doInvokeStream(request, context, progress, answer, turnControl);
+            AgentReply reply = doInvokeStream(request, context, progress, answer, turnControl, memoryChanges);
+            return reply.withMemoryChanges(memoryChanges.get());
         } finally {
             // 本轮收口（正常/降级/取消/异常）后不再接受插话，残留队列标记未并入
             turnControl.close();
@@ -224,7 +279,8 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
 
     private AgentReply doInvokeStream(AgentRequest request, ToolContext context,
                                       Consumer<ThinkingEvent> progress, AnswerStream answer,
-                                      TurnControl turnControl) {
+                                      TurnControl turnControl,
+                                      AtomicReference<List<MemoryChange>> memoryChanges) {
         long startedAt = System.nanoTime();
         String taskId = TraceContext.taskId().orElseGet(() -> UUID.randomUUID().toString());
         DialogueExchange exchange = exchangeOf(request);
@@ -263,6 +319,20 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         boolean correction = UserInputFacts.isCorrection(effectiveInput);
         List<String> recentUserMessages = recentUserMessages(session, effectiveInput);
 
+        // 长期画像（persist-user-profile-memory D3/D4）：在构建系统提示前先执行本轮显式记忆命令，
+        // 删除/清空先提交，再按最新快照构建本轮上下文；混合句不截断业务输入，继续原 Agent 流程
+        ProfileMemoryService.TurnResult memoryResult = ProfileMemoryService.TurnResult.none();
+        if (profileMemory != null) {
+            memoryResult = profileMemory.handleTurn(sessionUserId, effectiveInput);
+        }
+        memoryChanges.set(memoryResult.changes());
+        if (memoryResult.pureCommand() && memoryResult.handled()) {
+            // 纯画像管理句：确定性中文回执，不调用模型，避免无谓成本与误写
+            return new AgentReply(taskId, memoryResult.replyText(), List.of(), Confidence.HIGH, List.of(),
+                    Usage.unavailable(), false, null, TurnStatus.COMPLETED,
+                    List.of("处理长期记忆"), null, memoryResult.changes());
+        }
+
         // 意图延续：本轮没有新的需求动作时，沿用上一轮的待办意图（缺参时意图不丢）
         if (DialogueIntent.ANSWER.equals(currentIntent) && intent.active()) {
             currentIntent = intent.kind();
@@ -292,7 +362,8 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         // legacy 模式保留裸 ReActAgent 作为紧急回滚分支
         EventStream agent;
         try {
-            agent = buildAgent(adapter, recorder, request, context, maxIters, sessionUserId);
+            agent = buildAgent(adapter, recorder, request, context, maxIters, sessionUserId,
+                    profileSection(sessionUserId, memoryResult));
         } catch (SandboxUnavailableException e) {
             log.warn("沙箱后端不可达，诚实降级 taskId={}: {}", taskId, e.getMessage());
             return degradeTurn(taskId, "工作区沙箱暂不可用，请稍后重试", Usage.unavailable(),
@@ -334,7 +405,7 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         try {
             // ReAct / Harness 循环本体：harness 模式只传本轮输入，历史由 AgentState 自动恢复
             List<Msg> baseMessages = properties.harness().isHarnessMode()
-                    ? List.of(Msg.builderForRole(MsgRole.USER).textContent(effectiveInput).build())
+                    ? List.of(userMsg(effectiveInput, request.attachments()))
                     : toMessages(session, request, effectiveInput);
             Duration turnTimeout = effectiveTurnTimeout();
             List<Msg> appliedExtras = new ArrayList<>();
@@ -796,16 +867,18 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
 
     private EventStream buildAgent(AgentScopeModelAdapter adapter, ToolRunRecorder recorder,
                                    AgentRequest request, ToolContext context, int maxIters,
-                                   String sessionUserId) {
+                                   String sessionUserId, String profileSection) {
         Toolkit toolkit = new Toolkit();
-        for (String name : DIALOGUE_TOOLS) {
+        // 任务 3.3/3.6：技能工具按 user-skills 开关注册；注册表里没有的工具模型不可路由
+        for (String name : effectiveToolNames(properties.userSkills())) {
             AgentTool<?, ?> tool = toolRegistry.find(name).orElse(null);
             if (tool == null) {
                 continue;
             }
             toolkit.registerAgentTool(new AuthorizingAgentTool(tool));
         }
-        String sysPrompt = DialoguePersona.systemPrompt(CapabilityCatalog.toolHint(toolRegistry));
+        String sysPrompt = DialoguePersona.systemPrompt(CapabilityCatalog.toolHint(toolRegistry),
+                profileSection);
         if (properties.harness().isHarnessMode()) {
             HarnessAgent harness = harnessAgentFactory.create(
                     adapter, toolkit, sysPrompt, request.allowedTools(), maxIters,
@@ -857,6 +930,28 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
         };
     }
 
+    /**
+     * 构建本轮系统提示中的画像段。命令已先提交，因此这里读到的是纠正/删除后的最新快照；
+     * 混合命令的回执作为本轮操作结果附加，但原始用户输入不做任何截断。
+     */
+    private String profileSection(String sessionUserId, ProfileMemoryService.TurnResult memoryResult) {
+        if (profileMemory == null || profilePromptRenderer == null) {
+            return "";
+        }
+        try {
+            UserProfileMemory latest = profileMemory.loadForRead(sessionUserId);
+            if (memoryResult != null && memoryResult.handled() && !memoryResult.pureCommand()) {
+                return profilePromptRenderer.renderTurnNote(memoryResult, latest);
+            }
+            return profilePromptRenderer.render(latest);
+        } catch (RuntimeException e) {
+            // 画像读取/渲染是附加能力：任何异常都按无画像继续，不阻断问答
+            log.warn("画像提示渲染失败，按无画像继续 userIdHash={} reason={}",
+                    ProfileUserKeys.redisSuffix(sessionUserId), e.getClass().getSimpleName());
+            return "";
+        }
+    }
+
     /** 会话历史折成 AgentScope 消息；末尾若还没有本轮输入则补上（续跑时用重放后的输入）。 */
     private List<Msg> toMessages(SessionData session, AgentRequest request, String effectiveInput) {
         List<Msg> messages = new ArrayList<>();
@@ -871,9 +966,71 @@ public class AgentScopeDialogueRuntime implements AgentRuntime {
             }
         }
         if (messages.isEmpty() || !isSameInput(messages.get(messages.size() - 1), effectiveInput)) {
-            messages.add(Msg.builderForRole(MsgRole.USER).textContent(effectiveInput).build());
+            messages.add(userMsg(effectiveInput, request.attachments()));
+        } else if (!request.attachments().isEmpty()) {
+            // 末条已是本轮输入：把附件块补挂到该条，避免重复追加用户消息
+            messages.set(messages.size() - 1, userMsg(effectiveInput, request.attachments()));
         }
         return messages;
+    }
+
+    /**
+     * 构建用户消息：文档附件文本并入正文；图片附件转为 {@code ImageBlock}（Data URI 解析为
+     * Base64Source，URL 使用 URLSource）。无附件时与既有纯文本消息完全一致。
+     */
+    private static Msg userMsg(String input, List<ResolvedAttachment> attachments) {
+        String baseText = input == null ? "" : input;
+        if (attachments == null || attachments.isEmpty()) {
+            return Msg.builderForRole(MsgRole.USER).textContent(baseText).build();
+        }
+        StringBuilder text = new StringBuilder(baseText);
+        List<ContentBlock> blocks = new ArrayList<>();
+        for (ResolvedAttachment attachment : attachments) {
+            if (attachment.isDocument()) {
+                text.append("\n\n【文档附件：").append(attachment.fileName()).append("】\n")
+                        .append(attachment.content());
+            }
+        }
+        String finalText = text.toString();
+        if (finalText.isBlank()) {
+            finalText = "请描述并分析附件内容。";
+        }
+        blocks.add(TextBlock.builder().text(finalText).build());
+        for (ResolvedAttachment attachment : attachments) {
+            if (attachment.isImage()) {
+                ImageBlock image = imageBlock(attachment.content());
+                if (image != null) {
+                    blocks.add(image);
+                }
+            }
+        }
+        return Msg.builderForRole(MsgRole.USER).content(blocks).build();
+    }
+
+    private static ImageBlock imageBlock(String dataUriOrUrl) {
+        if (dataUriOrUrl == null || dataUriOrUrl.isBlank()) {
+            return null;
+        }
+        String value = dataUriOrUrl.trim();
+        if (value.startsWith("data:")) {
+            int comma = value.indexOf(',');
+            if (comma <= 0) {
+                return null;
+            }
+            String header = value.substring(5, comma);
+            String data = value.substring(comma + 1);
+            String mediaType = header.contains(";") ? header.substring(0, header.indexOf(';')) : header;
+            return ImageBlock.builder()
+                    .source(Base64Source.builder()
+                            .mediaType(mediaType.isBlank() ? "image/png" : mediaType)
+                            .data(data)
+                            .build())
+                    .build();
+        }
+        if (value.startsWith("http://") || value.startsWith("https://")) {
+            return ImageBlock.builder().source(new URLSource(value)).build();
+        }
+        return null;
     }
 
     /** 近 N 轮用户消息（含本轮），供自由文本依据校验与实体解析。 */

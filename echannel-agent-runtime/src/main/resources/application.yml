@@ -64,6 +64,20 @@ agent:
       model: ${NEWLAND_MODEL:newland-coding}
       anthropic-version: 2023-06-01
       timeout-ms: ${NEWLAND_TIMEOUT_MS:3000000}
+    zhipu:
+      base-url: ${ZHIPU_BASE_URL:https://open.bigmodel.cn/api/paas/v4}
+      api-key: ${ZHIPU_API_KEY:}
+      model: ${ZHIPU_MODEL:glm-4.7-flash}
+      vision-model: ${ZHIPU_VISION_MODEL:glm-4.6v-flash}
+      timeout-ms: ${ZHIPU_TIMEOUT_MS:3000}
+      read-timeout-ms: ${ZHIPU_READ_TIMEOUT_MS:60000}
+    routing:
+      enabled: ${AGENT_MODEL_ROUTING_ENABLED:false}
+      vision: ${AGENT_MODEL_ROUTING_VISION:zhipu-vision}
+      reasoning: ${AGENT_MODEL_ROUTING_REASONING:newland}
+      lightweight: ${AGENT_MODEL_ROUTING_LIGHTWEIGHT:zhipu-flash}
+      fallback: ${AGENT_MODEL_ROUTING_FALLBACK:zhipu-flash}
+      config-file: ${AGENT_MODEL_ROUTING_CONFIG_FILE:./data/model-config/model-config.json}
   dialogue:
     # 运行中插话：是否允许补充内容合并进当前活动轮（关闭后退化为停止并重发/下一条消息）
     interjection-enabled: ${AGENT_DIALOGUE_INTERJECTION_ENABLED:true}
@@ -72,6 +86,26 @@ agent:
   session:
     store: memory
     ttl-minutes: 120
+  # 用户级长期画像记忆：独立于会话 TTL 与 Harness state key；本地/测试缺省内存实现（重启丢失）
+  profile-memory:
+    # 总开关；关闭后不注入、不保存，REST GET 返回 enabled=false，DELETE 不产生写入
+    enabled: ${AGENT_PROFILE_MEMORY_ENABLED:true}
+    # 存储后端：memory（本地/测试缺省）| redis（生产显式配置）
+    store: ${AGENT_PROFILE_MEMORY_STORE:memory}
+    # 独立 Redis key 前缀；实际 key 追加归一化 userId 的 SHA-256，禁止复用 session/state 前缀
+    key-prefix: ${AGENT_PROFILE_MEMORY_KEY_PREFIX:nxch:agent:user-profile:}
+    # 画像独立 TTL（天）；仅成功写入时续期，只读不续期
+    ttl-days: ${AGENT_PROFILE_MEMORY_TTL_DAYS:365}
+    # 单用户最大事实条目数
+    max-facts: ${AGENT_PROFILE_MEMORY_MAX_FACTS:20}
+    # 单值最大字符数；用户明确保存的超长内容拒绝整条，不静默截断
+    max-value-chars: ${AGENT_PROFILE_MEMORY_MAX_VALUE_CHARS:200}
+    # 系统提示中画像段最大字符数；仅注入时做有界截断
+    max-injected-chars: ${AGENT_PROFILE_MEMORY_MAX_INJECTED_CHARS:1200}
+    # tech_stack 短列表最大项数
+    max-tech-stack-items: ${AGENT_PROFILE_MEMORY_MAX_TECH_STACK_ITEMS:10}
+    # 模型自动捕获：首期固定关闭，只接受当前用户显式指令
+    auto-capture: false
   conversation:
     retention-days: 7
     max-sessions: 50
@@ -121,6 +155,26 @@ agent:
     memory-hooks-enabled: false
     # 多副本部署开启 RedisDistributedStore 三件套（需 Redis 状态后端就绪）
     distributed-enabled: ${AGENT_HARNESS_DISTRIBUTED_ENABLED:false}
+  # 用户技能（对话内安装与管理）与全局技能层；目录可用 USER_SKILLS_ROOT / USER_SKILLS_GLOBAL_ROOT 覆盖
+  user-skills:
+    enabled: ${AGENT_USER_SKILLS_ENABLED:true}
+    root: ${USER_SKILLS_ROOT:./data/user-skills}
+    global-enabled: ${AGENT_USER_SKILLS_GLOBAL_ENABLED:true}
+    global-root: ${USER_SKILLS_GLOBAL_ROOT:./data/skills-global}
+    # 单个技能正文（SKILL.md）字符数上限
+    max-skill-content-chars: 100000
+    # 单资源文件大小上限（1MB）与压缩包大小上限（10MB）
+    max-file-bytes: 1048576
+    max-archive-bytes: 10485760
+    # 压缩包解压后总大小上限（50MB），防 zip 炸弹
+    max-archive-uncompressed-bytes: 52428800
+    # 单压缩包条目数上限
+    max-entries-per-archive: 200
+    # 用户/全局技能数量配额
+    max-skills-per-user: 50
+    max-skills-global: 100
+    # 回收站保留天数，过期由启动时清理
+    trash-retention-days: 7
 
 logging:
   level:

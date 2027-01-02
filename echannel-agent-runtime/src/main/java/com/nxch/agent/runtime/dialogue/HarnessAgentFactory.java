@@ -1,6 +1,11 @@
 package com.nxch.agent.runtime.dialogue;
 
 import com.nxch.agent.runtime.config.AgentProperties;
+import com.nxch.agent.runtime.skill.GlobalSkillStore;
+import com.nxch.agent.runtime.skill.EnabledSkillsRepository;
+import com.nxch.agent.runtime.skill.SkillPathNormalizer;
+import com.nxch.agent.runtime.skill.UserSkillStore;
+import io.agentscope.core.skill.repository.FileSystemSkillRepository;
 import io.agentscope.core.state.AgentStateStore;
 import io.agentscope.core.tool.Toolkit;
 import io.agentscope.harness.agent.DistributedStore;
@@ -41,28 +46,34 @@ public class HarnessAgentFactory {
     private final HarnessWorkspaceSeed workspaceSeed;
     private final DistributedStore distributedStore;
     private final SandboxSnapshotSpec snapshotSpec;
+    private final UserSkillStore userSkillStore;
+    private final GlobalSkillStore globalSkillStore;
 
     @Autowired
     public HarnessAgentFactory(AgentProperties properties, AgentStateStore stateStore,
                                HarnessWorkspaceSeed workspaceSeed,
                                @Autowired(required = false) DistributedStore distributedStore,
-                               @Autowired(required = false) SandboxSnapshotSpec snapshotSpec) {
+                               @Autowired(required = false) SandboxSnapshotSpec snapshotSpec,
+                               @Autowired(required = false) UserSkillStore userSkillStore,
+                               @Autowired(required = false) GlobalSkillStore globalSkillStore) {
         this.properties = properties;
         this.stateStore = stateStore;
         this.workspaceSeed = workspaceSeed;
         this.distributedStore = distributedStore;
         this.snapshotSpec = snapshotSpec;
+        this.userSkillStore = userSkillStore;
+        this.globalSkillStore = globalSkillStore;
     }
 
     public HarnessAgentFactory(AgentProperties properties, AgentStateStore stateStore,
                                HarnessWorkspaceSeed workspaceSeed,
                                DistributedStore distributedStore) {
-        this(properties, stateStore, workspaceSeed, distributedStore, null);
+        this(properties, stateStore, workspaceSeed, distributedStore, null, null, null);
     }
 
     public HarnessAgentFactory(AgentProperties properties, AgentStateStore stateStore,
                                HarnessWorkspaceSeed workspaceSeed) {
-        this(properties, stateStore, workspaceSeed, null, null);
+        this(properties, stateStore, workspaceSeed, null, null, null, null);
     }
 
     public HarnessAgent create(AgentScopeModelAdapter adapter, Toolkit toolkit, String sysPrompt,
@@ -131,6 +142,27 @@ public class HarnessAgentFactory {
             builder.distributedStore(distributedStore);
         } else {
             builder.stateStore(stateStore);
+        }
+        // 任务 3.1：双技能仓库按「先全局后个人」注册——框架 mergeRepositories 以 LinkedHashMap.put
+        // 按注册顺序合并，后注册者覆盖同名技能，故同名时个人版生效（design D2）。
+        // 全局仓库只读（setWriteable(false)），写句柄仅 admin 接口的 GlobalSkillStore；
+        // 仓库实例每轮新建、禁止缓存到共享字段，避免跨用户读到上一轮技能目录。
+        AgentProperties.UserSkills us = properties.userSkills();
+        if (us.isGlobalEnabled() && globalSkillStore != null) {
+            Path globalDir = globalSkillStore.globalDir();
+            if (java.nio.file.Files.isDirectory(globalDir)) {
+                EnabledSkillsRepository globalRepo = new EnabledSkillsRepository(globalDir);
+                globalRepo.setWriteable(false);
+                builder.skillRepository(globalRepo);
+            }
+        }
+        if (us.isEnabled() && userSkillStore != null
+                && userId != null && !userId.isBlank()
+                && !SkillPathNormalizer.isAnonymous(userId)) {
+            Path userDir = userSkillStore.userDir(userId);
+            if (java.nio.file.Files.isDirectory(userDir)) {
+                builder.skillRepository(new EnabledSkillsRepository(userDir));
+            }
         }
         return builder.build();
     }

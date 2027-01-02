@@ -1,24 +1,28 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import ChatPanel from '../components/ChatPanel.vue'
 import PendingBlock from '../components/PendingBlock.vue'
+import UserMemoryPanel from '../components/UserMemoryPanel.vue'
 
 /**
  * AI 助手整页视图（web-console-redesign P6）：
  * - 左侧会话列表与中间对话主体由 ChatPanel(embedded) 复用，保留既有流式/插话/停止/历史能力
- * - 右侧上下文栏无接口支撑，统一以「待接入」占位呈现
+ * - 右侧接入当前用户长期记忆；其余上下文仍以「待接入」占位呈现
  */
+const memoryPanelRef = ref<InstanceType<typeof UserMemoryPanel> | null>(null)
+
+function refreshMemory(): void {
+  void memoryPanelRef.value?.refresh()
+}
 </script>
 
 <template>
   <div class="ai-view">
     <div class="ai-view__main">
-      <ChatPanel embedded />
+      <ChatPanel embedded @memory-changed="refreshMemory" />
     </div>
     <aside class="ai-view__context" aria-label="上下文">
-      <header class="ai-view__context-head">
-        <h3>上下文</h3>
-        <span class="muted">待接入</span>
-      </header>
+      <UserMemoryPanel ref="memoryPanelRef" />
       <PendingBlock title="已引用需求" hint="需求引用清单待接口接入" />
       <PendingBlock title="知识来源" hint="知识来源明细待接口接入" />
       <PendingBlock title="本次分析统计" hint="分析统计待接口接入" />

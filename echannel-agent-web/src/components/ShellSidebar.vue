@@ -25,7 +25,9 @@ const ICONS: Record<string, string> = {
   dicts: 'M5 4h14v16H5V4Zm3 5h8M8 13h8M8 17h5',
   graph: 'M4 6h5v4H4zM15 6h5v4h-5zM9.5 15h5v4h-5zM9 8h6M12 10v5',
   status: 'M3 12h4l2.5-6 4 12 2.5-6H21',
+  models: 'M4 6h6v6H4V6Zm10 0h6v6h-6V6ZM4 16h6v4H4v-4Zm10 0h6v4h-6v-4Z',
   users: 'M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m7-10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm11 10v-2a4 4 0 0 0-3-3.87M16 3.5a3.5 3.5 0 0 1 0 6.8',
+  skills: 'M6 4h12v4H6V4Zm-1 8h6v8H5v-8Zm8 0h6v8h-6v-8ZM9 8v4m6-4v4',
   ai: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3ZM18 16l.8 2.2L21 19l-2.2.8L18 22l-.8-2.2L15 19l2.2-.8L18 16Z',
 }
 

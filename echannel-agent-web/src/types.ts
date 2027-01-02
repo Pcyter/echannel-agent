@@ -42,6 +42,35 @@ export interface ChatResponse {
   steps?: string[]
   /** 可选：需要补充的信息 */
   clarification?: Clarification | null
+  /** 可选：本轮长期记忆变更摘要；无变更时可能缺省或为空数组 */
+  memoryChanges?: MemoryChange[]
+}
+
+/** 长期记忆单条事实 */
+export interface UserProfileMemoryFact {
+  field: string
+  label: string
+  value: string
+  updatedAt: string
+}
+
+/** 长期记忆快照（GET /profile/memory 与删除后返回的同一结构） */
+export interface UserProfileMemorySnapshot {
+  enabled: boolean
+  anonymous: boolean
+  facts: UserProfileMemoryFact[]
+  updatedAt: string | null
+}
+
+/** 记忆变更动作 */
+export type MemoryChangeAction = 'SAVED' | 'UPDATED' | 'DELETED' | 'CLEARED'
+
+/** 对话响应携带的记忆变更条目；删除/清空不回传旧值 */
+export interface MemoryChange {
+  action: MemoryChangeAction
+  field?: string | null
+  label: string
+  newValue?: string | null
 }
 
 /** 一轮对话中实时推送的用户可见思考阶段 */
@@ -125,6 +154,28 @@ export interface ConversationTurn {
   ts: number
   user: string
   assistant: ConversationAssistant
+  /** 该轮用户消息携带的附件；旧数据可能缺省或为空数组 */
+  attachments?: ConversationAttachment[]
+}
+
+/** 附件引用：上传回执与对话请求里携带的附件元数据 */
+export interface AttachmentRef {
+  attachmentId: string
+  fileName: string
+  contentType: string
+}
+
+/** 附件上传成功回执 */
+export interface AttachmentUploadResult extends AttachmentRef {
+  size: number
+  /** 可访问地址（相对应用根路径） */
+  url: string
+}
+
+/** 历史轮次中的附件视图：available=false 表示附件已过期，前端显示占位提示 */
+export interface ConversationAttachment extends AttachmentRef {
+  available: boolean
+  url: string | null
 }
 
 export interface ConversationDetail {

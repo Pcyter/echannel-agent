@@ -40,7 +40,7 @@ public class OllamaRawModelGateway implements RawModelGateway {
         body.put("model", model);
         body.put("stream", false);
         body.put("messages", messages.stream()
-                .map(m -> Map.of("role", m.role(), "content", m.content()))
+                .map(m -> Map.of("role", m.role(), "content", m.plainText()))
                 .toList());
         body.put("options", Map.of("temperature", options.temperature(), "num_predict", options.maxTokens()));
 

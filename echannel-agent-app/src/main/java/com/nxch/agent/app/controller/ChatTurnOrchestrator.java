@@ -1,7 +1,16 @@
 package com.nxch.agent.app.controller;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nxch.agent.app.attachment.AttachmentContent;
+import com.nxch.agent.app.attachment.AttachmentService;
 import com.nxch.agent.app.dto.ChatRequest;
 import com.nxch.agent.app.dto.ChatResponse;
+import com.nxch.agent.app.dto.MemoryChangeDto;
+import com.nxch.agent.core.attachment.AttachmentRef;
+import com.nxch.agent.core.attachment.AttachmentTextExtractor;
+import com.nxch.agent.core.attachment.ResolvedAttachment;
+import com.nxch.agent.core.model.ModelGateway;
 import com.nxch.agent.runtime.config.AgentProperties;
 import com.nxch.agent.runtime.rdmp.DialogueExchange;
 import com.nxch.agent.runtime.rdmp.DialogueIntent;
@@ -35,9 +44,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
@@ -67,20 +83,44 @@ public class ChatTurnOrchestrator {
     @NonNull
     private final Masker masker;
     private final Gatekeeper gatekeeper;
+    private final AttachmentService attachmentService;
+    private final ModelGateway modelGateway;
+    private final AttachmentTextExtractor attachmentTextExtractor = new AttachmentTextExtractor();
+    private final ConcurrentHashMap<String, String> extractedTextCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, CachedTurn> completed = new ConcurrentHashMap<>();
     /** 活动轮注册表：键 userId|sessionId|taskId，单实例内存态（重启/多副本即失效）。 */
     private final ConcurrentHashMap<String, ActiveTurn> activeTurns = new ConcurrentHashMap<>();
 
+    /** 会话属性：本会话已引用的附件标识与元数据（JSON 数组），用于同会话每轮重注入。 */
+    public static final String ATTACHMENT_REFS_ATTRIBUTE = "chat.attachment.refs";
+    /** 单轮注入的附件数量上限（从新到旧保留）。 */
+    static final int MAX_ATTACHMENTS_PER_TURN = 5;
+    static final String NOTE_NOT_SUPPORTED = "附件内容未参与本轮理解，请改用文本描述";
+    static final String NOTE_EXPIRED = "此前的附件已过期，如需继续分析请重新上传";
+    static final String NOTE_TRUNCATED = "附件总大小超过单轮上限，已仅保留最近的部分附件，请精简附件后重试";
+
+    private static final ObjectMapper ATTACHMENT_MAPPER = new ObjectMapper();
+
     @Autowired
     public ChatTurnOrchestrator(AgentRuntime agentRuntime, SessionStore sessionStore,
                                 AgentProperties properties, ConversationHistoryStore history,
-                                Masker masker, Gatekeeper gatekeeper) {
+                                Masker masker, Gatekeeper gatekeeper,
+                                AttachmentService attachmentService, ModelGateway modelGateway) {
         this.agentRuntime = agentRuntime;
         this.sessionStore = sessionStore;
         this.properties = properties;
         this.history = history;
         this.masker = masker;
         this.gatekeeper = gatekeeper;
+        this.attachmentService = attachmentService;
+        this.modelGateway = modelGateway;
+    }
+
+    /** 兼容既有构造点（无附件服务与模型网关）。 */
+    public ChatTurnOrchestrator(AgentRuntime agentRuntime, SessionStore sessionStore,
+                                AgentProperties properties, ConversationHistoryStore history,
+                                Masker masker, Gatekeeper gatekeeper) {
+        this(agentRuntime, sessionStore, properties, history, masker, gatekeeper, null, null);
     }
 
     /** 兼容既有构造点：门槛策略按配置默认分级与当前 Masker 组装。 */
@@ -257,7 +297,10 @@ public class ChatTurnOrchestrator {
             String traceId,
             String taskId,
             String userId,
-            String idempotencyKey
+            String idempotencyKey,
+            List<AttachmentRef> currentAttachments,
+            List<AttachmentRef> sessionAttachments,
+            List<String> attachmentNotes
     ) {
     }
 
@@ -305,15 +348,174 @@ public class ChatTurnOrchestrator {
                 DialogueSlots.fromJson(session.attributes().get(DialogueSlots.SESSION_ATTRIBUTE)),
                 DialogueIntent.fromJson(session.attributes().get(DialogueIntent.SESSION_ATTRIBUTE)),
                 PendingTurn.fromJson(session.attributes().get(PendingTurn.SESSION_ATTRIBUTE)));
+        AttachmentResolution resolution = resolveAttachments(userId, session, request.attachments());
         AgentRequest agentRequest = new AgentRequest(
                 request.sessionId(), request.input(), request.allowedTools(),
-                Map.of(DialogueExchange.VARIABLE_KEY, exchange), maxRounds);
+                Map.of(DialogueExchange.VARIABLE_KEY, exchange), maxRounds, resolution.resolved());
 
         String key = idempotent && !"-".equals(taskId)
                 ? userId + "|" + request.sessionId() + "|" + taskId
                 : null;
         return new PreparedTurn(request, context, agentRequest, exchange, session,
-                traceId, taskId, userId, key);
+                traceId, taskId, userId, key, List.copyOf(request.attachments()),
+                resolution.sessionRefs(), resolution.notes());
+    }
+
+    /** 附件解析结果：本轮注入模型的内容块、保留到会话的引用、以及需要附在回复末尾的提示。 */
+    private record AttachmentResolution(List<ResolvedAttachment> resolved, List<AttachmentRef> sessionRefs,
+                                        List<String> notes) {
+    }
+
+    private record ExtractedDocument(String text, String error) {
+    }
+
+    /**
+     * 解析本轮要注入的附件：
+     * <ol>
+     *   <li>合并会话此前引用与本轮引用（按 attachmentId 去重）；</li>
+     *   <li>数量超上限取最近若干个，过期/取不回的跳过并提示，图片累计超 payload 上限时从旧到新丢弃；</li>
+     *   <li>图片转 Data URI、文档提取文本（按内容哈希缓存）；</li>
+     *   <li>通道不支持多模态时丢弃图片内容块并附加降级提示。</li>
+     * </ol>
+     */
+    private AttachmentResolution resolveAttachments(String userId, SessionData session,
+                                                    List<AttachmentRef> currentRefs) {
+        if (attachmentService == null) {
+            return new AttachmentResolution(List.of(), List.of(), List.of());
+        }
+        LinkedHashMap<String, AttachmentRef> merged = new LinkedHashMap<>();
+        for (AttachmentRef ref : parseAttachmentRefs(session.attributes().get(ATTACHMENT_REFS_ATTRIBUTE))) {
+            merged.put(ref.attachmentId(), ref);
+        }
+        for (AttachmentRef ref : currentRefs) {
+            merged.put(ref.attachmentId(), ref);
+        }
+        if (merged.isEmpty()) {
+            return new AttachmentResolution(List.of(), List.of(), List.of());
+        }
+        List<String> notes = new ArrayList<>();
+        List<AttachmentRef> ordered = new ArrayList<>(merged.values());
+        if (ordered.size() > MAX_ATTACHMENTS_PER_TURN) {
+            ordered = new ArrayList<>(ordered.subList(ordered.size() - MAX_ATTACHMENTS_PER_TURN, ordered.size()));
+            notes.add(NOTE_TRUNCATED);
+        }
+        Set<String> currentIds = new LinkedHashSet<>();
+        for (AttachmentRef ref : currentRefs) {
+            currentIds.add(ref.attachmentId());
+        }
+
+        int payloadLimit = Math.max(1, properties.guard().maxPayloadBytes());
+        int totalBytes = 0;
+        boolean payloadTruncated = false;
+        List<ResolvedAttachment> newestFirst = new ArrayList<>();
+        List<AttachmentRef> retained = new ArrayList<>();
+        for (int i = ordered.size() - 1; i >= 0; i--) {
+            AttachmentRef ref = ordered.get(i);
+            Optional<AttachmentContent> loaded = attachmentService.load(userId, ref.attachmentId());
+            if (loaded.isEmpty()) {
+                if (notes.stream().noneMatch(NOTE_EXPIRED::equals)) {
+                    notes.add(NOTE_EXPIRED);
+                }
+                continue;
+            }
+            AttachmentContent content = loaded.get();
+            String contentType = normalizedType(content, ref);
+            ResolvedAttachment resolved;
+            if (isImageType(contentType, content.fileName())) {
+                String dataUri = "data:" + contentType + ";base64,"
+                        + Base64.getEncoder().encodeToString(content.data());
+                resolved = new ResolvedAttachment(content.attachmentId(), content.fileName(), contentType,
+                        ResolvedAttachment.Kind.IMAGE, dataUri);
+            } else {
+                ExtractedDocument document = extractDocument(content, contentType);
+                if (document.text() == null) {
+                    String message = document.error() == null
+                            ? AttachmentTextExtractor.MESSAGE_EXTRACT_FAILED : document.error();
+                    if (notes.stream().noneMatch(message::equals)) {
+                        notes.add(message);
+                    }
+                    continue;
+                }
+                resolved = new ResolvedAttachment(content.attachmentId(), content.fileName(), contentType,
+                        ResolvedAttachment.Kind.DOCUMENT, document.text());
+            }
+            int size = resolved.content().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+            if (totalBytes + size > payloadLimit) {
+                payloadTruncated = true;
+                continue;
+            }
+            totalBytes += size;
+            newestFirst.add(resolved);
+            retained.add(0, ref);
+        }
+        if (payloadTruncated && notes.stream().noneMatch(NOTE_TRUNCATED::equals)) {
+            notes.add(NOTE_TRUNCATED);
+        }
+        Collections.reverse(newestFirst);
+        List<ResolvedAttachment> resolved = newestFirst;
+        if (modelGateway != null && !modelGateway.supportsMultimodal()
+                && resolved.stream().anyMatch(ResolvedAttachment::isImage)) {
+            resolved = resolved.stream().filter(attachment -> !attachment.isImage()).toList();
+            notes.add(NOTE_NOT_SUPPORTED);
+        }
+        return new AttachmentResolution(resolved, List.copyOf(retained), List.copyOf(notes));
+    }
+
+    private ExtractedDocument extractDocument(AttachmentContent content, String contentType) {
+        String key = content.attachmentId() + ":" + content.data().length + ":"
+                + Arrays.hashCode(content.data());
+        String cached = extractedTextCache.get(key);
+        if (cached != null) {
+            return new ExtractedDocument(cached, null);
+        }
+        AttachmentTextExtractor.ExtractionResult result =
+                attachmentTextExtractor.extract(content.fileName(), contentType, content.data());
+        if (!result.success()) {
+            return new ExtractedDocument(null, result.message());
+        }
+        extractedTextCache.put(key, result.text());
+        if (extractedTextCache.size() > 200) {
+            extractedTextCache.clear();
+        }
+        return new ExtractedDocument(result.text(), null);
+    }
+
+    private static String normalizedType(AttachmentContent content, AttachmentRef ref) {
+        String type = content.contentType();
+        if (type == null || type.isBlank()) {
+            type = ref.contentType();
+        }
+        return type == null || type.isBlank() ? "application/octet-stream" : type;
+    }
+
+    private static boolean isImageType(String contentType, String fileName) {
+        String type = contentType == null ? "" : contentType.toLowerCase();
+        if (type.startsWith("image/")) {
+            return true;
+        }
+        String name = fileName == null ? "" : fileName.toLowerCase();
+        return name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".webp");
+    }
+
+    private static List<AttachmentRef> parseAttachmentRefs(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        try {
+            List<AttachmentRef> parsed = ATTACHMENT_MAPPER.readValue(raw, new TypeReference<>() {
+            });
+            return parsed == null ? List.of() : parsed;
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    private static String serializeAttachmentRefs(List<AttachmentRef> refs) {
+        try {
+            return ATTACHMENT_MAPPER.writeValueAsString(refs == null ? List.of() : refs);
+        } catch (Exception e) {
+            return "[]";
+        }
     }
 
     /** 命中显式 X-Task-Id 的已完成任务时直接返回既有结果，不重复执行运行时与写入。 */
@@ -397,6 +599,7 @@ public class ChatTurnOrchestrator {
     }
 
     public ChatResponse finish(PreparedTurn turn, AgentReply reply) {
+        reply = withAttachmentNotes(reply, turn.attachmentNotes());
         // 超限拦截轮（IDEM-02）：被拒的超长输入若写入会话消息/历史，下一轮正常输入拼上旧历史仍会超限，
         // 导致同任务号重试永远降级；但保留 pendingTurn，让「继续」仍能重放原请求（H-06）。
         if (oversizedDenied(reply)) {
@@ -420,7 +623,9 @@ public class ChatTurnOrchestrator {
         } else {
             SessionData session = turn.session()
                     .withAttribute(DialogueSlots.SESSION_ATTRIBUTE, turn.exchange().slots().toJson())
-                    .withAttribute(DialogueIntent.SESSION_ATTRIBUTE, turn.exchange().intent().toJson());
+                    .withAttribute(DialogueIntent.SESSION_ATTRIBUTE, turn.exchange().intent().toJson())
+                    .withAttribute(ATTACHMENT_REFS_ATTRIBUTE,
+                            serializeAttachmentRefs(turn.sessionAttachments()));
             if (turn.exchange().pendingTurn() != null) {
                 session = session.withAttribute(PendingTurn.SESSION_ATTRIBUTE,
                         turn.exchange().pendingTurn().toJson());
@@ -438,7 +643,8 @@ public class ChatTurnOrchestrator {
                 turn.request().sessionId(), reply.taskId(), reply.text(), reply.evidence(),
                 reply.confidence(), reply.actions(), reply.usage(),
                 reply.degraded(), reply.degradeReason(),
-                reply.status(), reply.steps(), reply.clarification());
+                reply.status(), reply.steps(), reply.clarification(),
+                reply.memoryChanges().stream().map(MemoryChangeDto::from).toList());
         // 降级轮不入幂等缓存（IDEM-02）：降级是"未完成"，缓存会让同任务号的重试永远拿到旧降级结果。
         // 标记位供读侧兜底：即使缓存中出现降级结果，也按未命中处理并重跑。
         if (turn.idempotencyKey() != null && !reply.degraded()) {
@@ -453,6 +659,17 @@ public class ChatTurnOrchestrator {
     private static boolean oversizedDenied(AgentReply reply) {
         return reply.degraded()
                 && DenialReason.of(reply.degradeReason()) == DenialReason.OVERSIZED;
+    }
+
+    /** 在回复正文末尾追加附件相关提示（不支持多模态、附件过期、超限截断）；不改动降级状态与结构字段。 */
+    private static AgentReply withAttachmentNotes(AgentReply reply, List<String> notes) {
+        if (notes == null || notes.isEmpty()) {
+            return reply;
+        }
+        String suffix = String.join("\n", notes);
+        String text = reply.text() == null ? "" : reply.text();
+        String combined = text.isBlank() ? suffix : text + "\n\n" + suffix;
+        return reply.withText(combined);
     }
 
     /** 持久化方向脱敏：与出网方向共用同一 Masker，消息与属性不落明文敏感值（J-08）。 */
@@ -488,7 +705,7 @@ public class ChatTurnOrchestrator {
         // Harness 内部状态（AgentState/沙箱句柄）是序列化 JSON，不做文本脱敏，
         // 否则会破坏反序列化；其包含的对话内容在消息落盘时已脱敏（J-08）。
         data.attributes().forEach((k, v) -> attributes.put(k,
-                k.startsWith("harness.") ? v : masked(v)));
+                k.startsWith("harness.") || ATTACHMENT_REFS_ATTRIBUTE.equals(k) ? v : masked(v)));
         return new SessionData(data.sessionId(), messages, attributes, data.createdAt(), data.updatedAt());
     }
 
@@ -519,7 +736,8 @@ public class ChatTurnOrchestrator {
                     reply.clarification(), reply.degraded(), reply.degradeReason());
             String slots = session.attributes().get(DialogueSlots.SESSION_ATTRIBUTE);
             history.appendTurn(turn.userId(), turn.request().sessionId(),
-                    new ConversationTurn(System.currentTimeMillis(), turn.request().input(), snapshot, slots));
+                    new ConversationTurn(System.currentTimeMillis(), turn.request().input(), snapshot, slots,
+                            turn.currentAttachments()));
         } catch (RuntimeException e) {
             log.warn("对话历史写入失败，本轮结果不受影响 traceId={} sessionId={}",
                     turn.traceId(), turn.request().sessionId(), e);

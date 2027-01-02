@@ -1,14 +1,18 @@
-import { http, httpStream, newTraceId } from './http'
+import { ApiError, http, httpStream, newTraceId } from './http'
+import { gatewayUrl } from '../gateway/config'
 import { getCurrentUserId } from '../auth/session'
 import type { StreamHandle } from './http'
 import type {
+  AttachmentRef,
+  AttachmentUploadResult,
   ChatResponse,
   ChatStreamEvent,
   ConversationDetail,
   ConversationPage,
   ConversationSummary,
   HealthSummary,
-  ToolInfo
+  ToolInfo,
+  UserProfileMemorySnapshot
 } from '../types'
 
 // V1.4：Agent 控制台请求固定经后端网关（/api/agent 前缀，网关剥离后转发到 :8081）
@@ -40,12 +44,81 @@ export function newTaskId(): string {
   return `task-${newTraceId()}`
 }
 
+interface UploadEnvelope<T> {
+  code: number
+  message: string
+  data: T
+  traceId?: string
+}
+
+/**
+ * 上传对话附件（multipart/form-data）：返回附件标识与访问地址。
+ * 不走统一 JSON 包装出口，但沿用同一网关前缀、trace/user 头与错误解包语义。
+ */
+export async function uploadAttachment(file: File): Promise<AttachmentUploadResult> {
+  const traceId = newTraceId()
+  const userId = getCurrentUserId()
+  const form = new FormData()
+  form.append('file', file, file.name)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 60_000)
+  let response: Response
+  try {
+    response = await fetch(gatewayUrl(`${BASE}/chat/attachments`), {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'X-Trace-Id': traceId,
+        ...(userId ? { 'X-User-Id': userId } : {})
+      },
+      credentials: 'omit',
+      cache: 'no-store',
+      body: form,
+      signal: controller.signal
+    })
+  } catch (err) {
+    throw new ApiError(-1, err instanceof Error ? `附件上传失败：${err.message}` : '附件上传失败', traceId)
+  } finally {
+    clearTimeout(timer)
+  }
+  const raw = await response.text()
+  let body: UploadEnvelope<AttachmentUploadResult>
+  try {
+    body = JSON.parse(raw) as UploadEnvelope<AttachmentUploadResult>
+  } catch {
+    throw new ApiError(-1, `附件上传响应不是合法 JSON（HTTP ${response.status}）`, traceId)
+  }
+  if (!response.ok || body.code !== 0) {
+    throw new ApiError(body.code ?? -1, body.message || `附件上传失败（HTTP ${response.status}）`, body.traceId ?? traceId)
+  }
+  return body.data
+}
+
+/** 取回附件二进制内容（按当前用户身份鉴权）：用于历史回填的图片缩略图预览。 */
+export async function fetchAttachmentBlob(attachmentId: string): Promise<Blob> {
+  const traceId = newTraceId()
+  const userId = getCurrentUserId()
+  const response = await fetch(gatewayUrl(`${BASE}/chat/attachments/${encodeURIComponent(attachmentId)}`), {
+    headers: {
+      Accept: '*/*',
+      'X-Trace-Id': traceId,
+      ...(userId ? { 'X-User-Id': userId } : {})
+    },
+    credentials: 'omit',
+    cache: 'no-store'
+  })
+  if (!response.ok) {
+    throw new ApiError(-1, '附件已过期或不可访问', traceId)
+  }
+  return response.blob()
+}
+
 export const api = {
   chat(sessionId: string, input: string, allowedTools: string[] = [],
-       traceId?: string, taskId?: string): Promise<ChatResponse> {
+       traceId?: string, taskId?: string, attachments: AttachmentRef[] = []): Promise<ChatResponse> {
     return request<ChatResponse>('/chat', {
       method: 'POST',
-      body: { sessionId, input, allowedTools },
+      body: { sessionId, input, allowedTools, attachments },
       traceId,
       taskId,
       timeoutMs: 180_000
@@ -55,10 +128,11 @@ export const api = {
   /** 流式对话：思考阶段与最终结果分帧回调，返回可取消句柄。 */
   chatStream(sessionId: string, input: string, allowedTools: string[],
              traceId: string, taskId: string,
-             onEvent: (event: ChatStreamEvent) => void): StreamHandle {
+             onEvent: (event: ChatStreamEvent) => void,
+             attachments: AttachmentRef[] = []): StreamHandle {
     return httpStream(`${BASE}/chat/stream`, {
       method: 'POST',
-      body: { sessionId, input, allowedTools },
+      body: { sessionId, input, allowedTools, attachments },
       userId: getCurrentUserId(),
       traceId,
       taskId,
@@ -72,6 +146,9 @@ export const api = {
       }
     })
   },
+
+  uploadAttachment,
+  fetchAttachmentBlob,
 
   /** 运行中插话：合并进当前活动轮上下文，不新建轮次。 */
   interject(sessionId: string, taskId: string, input: string,
@@ -126,5 +203,25 @@ export const api = {
 
   tools(): Promise<ToolInfo[]> {
     return request<ToolInfo[]>('/admin/tools')
+  },
+
+  /** 当前用户长期画像记忆快照；身份由 http.ts 的现有用户头注入。 */
+  getProfileMemory(): Promise<UserProfileMemorySnapshot> {
+    return request<UserProfileMemorySnapshot>('/profile/memory')
+  },
+
+  /** 删除指定字段；调用方必须提供非空 field。 */
+  deleteProfileMemoryField(field: string): Promise<UserProfileMemorySnapshot> {
+    return request<UserProfileMemorySnapshot>(
+      `/profile/memory/${encodeURIComponent(field)}`,
+      { method: 'DELETE' }
+    )
+  },
+
+  /** 清空当前用户全部长期画像记忆；调用方负责二次确认。 */
+  clearProfileMemory(): Promise<UserProfileMemorySnapshot> {
+    return request<UserProfileMemorySnapshot>('/profile/memory?all=true', {
+      method: 'DELETE'
+    })
   }
 }

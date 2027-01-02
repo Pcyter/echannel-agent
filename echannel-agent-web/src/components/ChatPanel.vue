@@ -3,16 +3,23 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import ConversationSidebar from './ConversationSidebar.vue'
-import { api, newTaskId } from '../api/client'
+import MemoryChangeCard from './MemoryChangeCard.vue'
+import UserMemoryPanel from './UserMemoryPanel.vue'
+import SkillDraftCard from './SkillDraftCard.vue'
+import type { SkillDraft } from './SkillDraftCard.vue'
+import { api, newTaskId, uploadAttachment } from '../api/client'
+import { deleteSkill, forkSkill, setSkillEnabled, uploadSkill } from '../api/skills'
 import { AGUI_EVENTS, aguiStream, extractInterrupt, newAguiThreadId } from '../api/agui'
 import { ApiError, newTraceId } from '../api/http'
 import type { AguiEvent, AguiInterrupt, AguiResume } from '../api/agui'
 import type { StreamHandle } from '../api/http'
 import type {
+  AttachmentRef,
   ChatResponse,
   ConversationAssistant,
   ConversationDetail,
   ConversationSummary,
+  MemoryChange,
   ThinkingStep
 } from '../types'
 
@@ -22,12 +29,31 @@ import type {
  */
 
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
-const emit = defineEmits<{ (e: 'close'): void }>()
+const emit = defineEmits<{
+  (e: 'close'): void
+  (e: 'memory-changed'): void
+}>()
 
 interface RetryContext {
   input: string
   traceId: string
   taskId: string
+  /** 本轮携带的附件引用；重试/重发时原样带上 */
+  attachments?: AttachmentRef[]
+}
+
+/** 对话附件展示条目：输入区待发送附件与消息气泡中的附件共用同一结构 */
+interface ItemAttachment {
+  localId: number
+  attachmentId: string
+  fileName: string
+  contentType: string
+  /** 图片预览地址（本地 object URL，或历史回填时按附件标识拉取的 blob URL） */
+  previewUrl?: string
+  /** 历史回填时附件已过期不可读，展示占位提示 */
+  available?: boolean
+  /** 正在上传占位 */
+  uploading?: boolean
 }
 
 interface Item {
@@ -56,14 +82,29 @@ interface Item {
   cancelled?: boolean
   cancelReason?: string
   cancelWriteOccurred?: boolean
+  /** 本轮长期记忆变更；仅实时对话/同步回退填充，历史回填不生成 */
+  memoryChanges?: MemoryChange[]
+  /** 用户消息携带的附件（图片缩略图 / 文档文件名 / 过期占位） */
+  attachments?: ItemAttachment[]
+  /** 技能卡片（任务 5.3）：草稿待确认或安装/fork 回执，随消息流渲染 */
+  skillCard?: { draft: SkillDraft; mode: 'draft' | 'card' }
 }
 
 /** AG-UI 事件流开关：默认关闭保持既有 SSE 契约；开启后走独立运行时 :8082 */
 const aguiEnabled = import.meta.env.VITE_AGUI_ENABLED === 'true'
 
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+const MAX_ATTACHMENTS = 5
+const ALLOWED_ATTACHMENT_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'pdf', 'txt', 'md']
+const ATTACHMENT_ACCEPT = '.png,.jpg,.jpeg,.webp,.pdf,.txt,.md'
+
 let seq = 0
+let attachmentLocalSeq = 0
 const sessionId = ref(newTrace())
 const input = ref('')
+const pendingAttachments = ref<ItemAttachment[]>([])
+const attachmentError = ref('')
+const fileInputRef = ref<HTMLInputElement | null>(null)
 const items = ref<Item[]>([])
 const loading = ref(false)
 const authorizedTools = ref<string[]>([])
@@ -90,7 +131,196 @@ const writeTools = [
   { value: 'rdmp_requirement_approve', label: '审批需求' },
   { value: 'rdmp_requirement_reject', label: '驳回需求' }
 ]
+/** 技能管理写授权（任务 5.4）：与 RDMP 写工具独立勾选，无全选联动 */
+const skillManageTools = [
+  { value: 'user_skill_manage', label: '允许管理我的技能（新建/修改/删除/fork）' }
+]
 const examples = ['你能做什么？', '帮我查一下最近的需求', '帮我建一条需求']
+
+// ---- 技能对话内安装（任务 5.2/5.3，design.md D2 路径 A/B）----
+const SKILL_UPLOAD_ACCEPT = '.md,.markdown,.zip'
+const MAX_SKILL_BYTES = 10 * 1024 * 1024
+const skillFileInputRef = ref<HTMLInputElement | null>(null)
+const skillUploading = ref(false)
+const skillError = ref('')
+const skillDragging = ref(false)
+
+function skillExtension(name: string): string {
+  const dot = name.lastIndexOf('.')
+  return dot >= 0 ? name.slice(dot + 1).toLowerCase() : ''
+}
+
+function validateSkillFile(file: File): string | null {
+  const ext = skillExtension(file.name)
+  if (ext !== 'md' && ext !== 'markdown' && ext !== 'zip') {
+    return '仅支持 .md 单文件或 .zip 技能包'
+  }
+  if (file.size > MAX_SKILL_BYTES) {
+    return '技能包超过大小上限（10 MB）'
+  }
+  return null
+}
+
+/** 技能卡片随消息流渲染的回执（不自动调用模型写工具，design.md D2-A.4）。 */
+function pushSkillReceipt(draft: SkillDraft, text: string): void {
+  items.value.push({
+    id: ++seq,
+    role: 'assistant',
+    text,
+    thinking: [],
+    thinkingOpen: false,
+    skillCard: { draft, mode: 'card' }
+  })
+  void scrollToBottom(true)
+}
+
+/** 上传技能包；409 同名弹覆盖确认后带 overwrite=true 重放。 */
+async function uploadSkillPackage(file: File, overwrite: boolean): Promise<void> {
+  skillError.value = ''
+  const invalid = validateSkillFile(file)
+  if (invalid) {
+    skillError.value = invalid
+    return
+  }
+  skillUploading.value = true
+  try {
+    const result = await uploadSkill(file, overwrite)
+    pushSkillReceipt(
+      {
+        name: result.name,
+        description: result.description,
+        resourcePaths: [],
+        source: 'PERSONAL',
+        enabled: true
+      },
+      `已${result.overwritten ? '覆盖安装' : '安装'}技能「${result.name}」，下一轮对话生效。`
+    )
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 409) {
+      if (window.confirm(`${e.message}\n\n是否覆盖？`)) {
+        await uploadSkillPackage(file, true)
+      }
+      return
+    }
+    skillError.value = e instanceof Error ? e.message : '技能上传失败，请稍后重试'
+  } finally {
+    skillUploading.value = false
+  }
+}
+
+function onPickSkillFiles(event: Event): void {
+  const target = event.target as HTMLInputElement
+  const files = Array.from(target.files ?? [])
+  target.value = ''
+  if (files.length > 0) {
+    void uploadSkillPackage(files[0], false)
+  }
+}
+
+function onDropSkillFiles(event: DragEvent): void {
+  skillDragging.value = false
+  const file = event.dataTransfer?.files?.[0]
+  if (file) {
+    void uploadSkillPackage(file, false)
+  }
+}
+
+/**
+ * 路径 B（对话式生成）：助手回复含 SKILL.md 草案（带 name/description frontmatter 的围栏块）
+ * 时自动挂草稿卡片，确认保存才产生写请求；未确认不落盘。
+ */
+function maybeAttachSkillDraft(item: Item): void {
+  if (item.role !== 'assistant' || item.error || item.skillCard || item.fromHistory) {
+    return
+  }
+  const match = /```[a-zA-Z]*\n(---\n[\s\S]*?```)/.exec(item.text)
+  const body = match?.[1]?.replace(/```\s*$/, '')
+  if (!body || !/^---\s*\n/.test(body)) {
+    return
+  }
+  const name = /^name:\s*(.+)\s*$/m.exec(body)?.[1]?.trim()
+  const description = /^description:\s*(.+)\s*$/m.exec(body)?.[1]?.trim()
+  if (!name || !description) {
+    return
+  }
+  item.skillCard = {
+    draft: { name, description, content: body, resourcePaths: [], source: 'PERSONAL' },
+    mode: 'draft'
+  }
+}
+
+/** 确认保存草稿：本轮 allowedTools 显式带 user_skill_manage，经 /chat/stream 提交模型落盘。 */
+async function confirmSkillDraft(item: Item): Promise<void> {
+  if (loading.value || !item.skillCard) {
+    return
+  }
+  const draft = item.skillCard.draft
+  if (!authorizedTools.value.includes('user_skill_manage')) {
+    authorizedTools.value = [...authorizedTools.value, 'user_skill_manage']
+  }
+  item.skillCard = undefined
+  await runTurn(
+    `请将以下技能保存为我的个人技能（name=${draft.name}）：\n\`\`\`markdown\n${draft.content ?? ''}\n\`\`\``,
+    authorizedTools.value
+  )
+}
+
+function cancelSkillDraft(item: Item): void {
+  item.skillCard = undefined
+}
+
+async function onSkillCardToggle(item: Item): Promise<void> {
+  const draft = item.skillCard?.draft
+  if (!draft || draft.source === 'GLOBAL') {
+    return
+  }
+  try {
+    const next = draft.enabled === false
+    await setSkillEnabled(draft.name, next)
+    draft.enabled = next
+    item.text = `技能「${draft.name}」已${next ? '启用' : '停用'}。`
+  } catch (e) {
+    item.error = true
+    item.text = e instanceof Error ? e.message : '操作失败，请稍后重试'
+  }
+}
+
+async function onSkillCardRemove(item: Item): Promise<void> {
+  const draft = item.skillCard?.draft
+  if (!draft || draft.source === 'GLOBAL') {
+    return
+  }
+  if (!window.confirm(`确认删除技能「${draft.name}」？（移入回收站）`)) {
+    return
+  }
+  try {
+    await deleteSkill(draft.name)
+    item.skillCard = undefined
+    item.text = `技能「${draft.name}」已删除。`
+  } catch (e) {
+    item.error = true
+    item.text = e instanceof Error ? e.message : '删除失败，请稍后重试'
+  }
+}
+
+/** fork 全局技能（REST 显式动作，不占用对话写授权）；全局原版保留。 */
+async function onSkillCardFork(item: Item): Promise<void> {
+  const draft = item.skillCard?.draft
+  if (!draft || draft.source !== 'GLOBAL') {
+    return
+  }
+  try {
+    const result = await forkSkill(draft.name)
+    item.skillCard = undefined
+    pushSkillReceipt(
+      { ...draft, source: 'PERSONAL', enabled: true },
+      result.message || `已 fork 为个人技能：${result.name}`
+    )
+  } catch (e) {
+    item.error = true
+    item.text = e instanceof Error ? e.message : 'fork 失败，请稍后重试'
+  }
+}
 const listRef = ref<HTMLElement | null>(null)
 
 /** 距底部阈值：小于该距离视为“贴底”，正文增量才自动跟随滚动。 */
@@ -103,6 +333,185 @@ let flushTimer: ReturnType<typeof setTimeout> | null = null
 
 function useExample(text: string) {
   input.value = text
+}
+
+function isImageAttachment(contentType: string): boolean {
+  return (contentType || '').toLowerCase().startsWith('image/')
+}
+
+function attachmentExtension(name: string): string {
+  const dot = name.lastIndexOf('.')
+  return dot >= 0 ? name.slice(dot + 1).toLowerCase() : ''
+}
+
+function validateAttachment(file: File): string | null {
+  if (!ALLOWED_ATTACHMENT_EXTENSIONS.includes(attachmentExtension(file.name))) {
+    return '不支持的文件类型，仅支持图片（PNG/JPG/WEBP）与文档（PDF/TXT/MD）'
+  }
+  if (file.size > MAX_ATTACHMENT_BYTES) {
+    return '文件超过大小上限（10 MB）'
+  }
+  return null
+}
+
+/** 图片压缩：最长边 ≤ 2048px、JPEG 质量 0.85；非图片或压缩失败返回原文件。 */
+async function compressImage(file: File): Promise<File> {
+  if (!isImageAttachment(file.type)) {
+    return file
+  }
+  try {
+    const bitmap = await createImageBitmap(file)
+    const maxEdge = 2048
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height))
+    const width = Math.max(1, Math.round(bitmap.width * scale))
+    const height = Math.max(1, Math.round(bitmap.height * scale))
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) {
+      bitmap.close()
+      return file
+    }
+    // JPEG 不支持透明通道：先铺白底避免透明区域变黑
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, width, height)
+    ctx.drawImage(bitmap, 0, 0, width, height)
+    bitmap.close()
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85))
+    if (!blob) {
+      return file
+    }
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'image'
+    return new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' })
+  } catch {
+    return file
+  }
+}
+
+/** 校验、压缩并上传附件；上传成功后回填 attachmentId 与预览地址。 */
+async function addFiles(files: File[]) {
+  attachmentError.value = ''
+  for (const raw of files) {
+    if (pendingAttachments.value.length >= MAX_ATTACHMENTS) {
+      attachmentError.value = `单轮最多添加 ${MAX_ATTACHMENTS} 个附件`
+      break
+    }
+    const invalid = validateAttachment(raw)
+    if (invalid) {
+      attachmentError.value = invalid
+      continue
+    }
+    const localId = ++attachmentLocalSeq
+    const entry: ItemAttachment = {
+      localId,
+      attachmentId: '',
+      fileName: raw.name,
+      contentType: raw.type || 'application/octet-stream',
+      previewUrl: URL.createObjectURL(raw),
+      uploading: true
+    }
+    pendingAttachments.value.push(entry)
+    const target = pendingAttachments.value[pendingAttachments.value.length - 1]
+    try {
+      const compressed = await compressImage(raw)
+      target.contentType = compressed.type || raw.type || target.contentType
+      if (isImageAttachment(target.contentType)) {
+        if (raw.type !== compressed.type || raw.size !== compressed.size) {
+          if (target.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(target.previewUrl)
+          target.previewUrl = URL.createObjectURL(compressed)
+        }
+      }
+      const result = await uploadAttachment(compressed)
+      target.attachmentId = result.attachmentId
+      target.fileName = result.fileName || target.fileName
+      target.contentType = result.contentType || target.contentType
+      target.uploading = false
+    } catch (e) {
+      const index = pendingAttachments.value.findIndex(a => a.localId === localId)
+      if (index >= 0) {
+        pendingAttachments.value.splice(index, 1)
+      }
+      if (target.previewUrl?.startsWith('blob:')) {
+        URL.revokeObjectURL(target.previewUrl)
+      }
+      attachmentError.value = e instanceof Error ? e.message : '附件上传失败，请稍后重试'
+    }
+  }
+}
+
+function removePendingAttachment(localId: number) {
+  const index = pendingAttachments.value.findIndex(a => a.localId === localId)
+  if (index < 0) {
+    return
+  }
+  const [removed] = pendingAttachments.value.splice(index, 1)
+  if (removed.previewUrl?.startsWith('blob:')) {
+    URL.revokeObjectURL(removed.previewUrl)
+  }
+  attachmentError.value = ''
+}
+
+function onPaste(event: ClipboardEvent) {
+  const files: File[] = []
+  const items = event.clipboardData?.items
+  if (items) {
+    for (const item of Array.from(items)) {
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const file = item.getAsFile()
+        if (file) {
+          files.push(file)
+        }
+      }
+    }
+  }
+  if (files.length > 0) {
+    event.preventDefault()
+    void addFiles(files)
+  }
+}
+
+function onPickFiles(event: Event) {
+  const target = event.target as HTMLInputElement
+  const files = Array.from(target.files ?? [])
+  target.value = ''
+  if (files.length > 0) {
+    void addFiles(files)
+  }
+}
+
+const canSend = computed(() => {
+  if (pendingAttachments.value.some(a => a.uploading)) {
+    return false
+  }
+  const hasAttachment = pendingAttachments.value.some(a => Boolean(a.attachmentId))
+  return input.value.trim().length > 0 || hasAttachment
+})
+
+/** 历史回填后按附件标识拉取图片预览；拉取失败视为附件已过期，显示占位提示。 */
+async function hydrateAttachmentPreviews() {
+  for (const item of items.value) {
+    if (!item.attachments?.length) {
+      continue
+    }
+    for (const attachment of item.attachments) {
+      if (attachment.available === false || attachment.previewUrl || !isImageAttachment(attachment.contentType)) {
+        continue
+      }
+      try {
+        const blob = await api.fetchAttachmentBlob(attachment.attachmentId)
+        attachment.previewUrl = URL.createObjectURL(blob)
+      } catch {
+        attachment.available = false
+      }
+    }
+  }
+}
+
+function attachmentRefsOf(list: ItemAttachment[]): AttachmentRef[] {
+  return list
+    .filter(a => Boolean(a.attachmentId))
+    .map(a => ({ attachmentId: a.attachmentId, fileName: a.fileName, contentType: a.contentType }))
 }
 
 function newTrace(): string {
@@ -235,7 +644,21 @@ function toMeta(assistant: ConversationAssistant): ChatResponse {
 function mapTurns(detail: ConversationDetail): Item[] {
   const mapped: Item[] = []
   for (const turn of detail.turns) {
-    mapped.push({ id: ++seq, role: 'user', text: turn.user, thinking: [], thinkingOpen: false })
+    const attachments: ItemAttachment[] = (turn.attachments ?? []).map(att => ({
+      localId: ++attachmentLocalSeq,
+      attachmentId: att.attachmentId,
+      fileName: att.fileName,
+      contentType: att.contentType,
+      available: att.available
+    }))
+    mapped.push({
+      id: ++seq,
+      role: 'user',
+      text: turn.user,
+      thinking: [],
+      thinkingOpen: false,
+      attachments: attachments.length > 0 ? attachments : undefined
+    })
     mapped.push({
       id: ++seq,
       role: 'assistant',
@@ -259,6 +682,7 @@ async function openConversation(id: string) {
   try {
     const detail = await api.conversation(id)
     items.value = mapTurns(detail)
+    void hydrateAttachmentPreviews()
     await scrollToBottom()
   } catch {
     items.value = []
@@ -298,12 +722,32 @@ function applyResult(item: Item, data: ChatResponse) {
   clearPending(item.id)
   item.text = data.text
   item.meta = data
+  item.memoryChanges = Array.isArray(data.memoryChanges) ? data.memoryChanges : []
   if (item.thinking.length === 0) {
     item.thinking = stepsOf(data.steps)
   }
   // 思考完成后自动收起，最终结果留在对话区
   item.thinkingOpen = false
+  if (item.memoryChanges.length > 0) {
+    emit('memory-changed')
+  }
   refreshHistory()
+}
+
+/** 卡片内删除成功后通知父级刷新记忆面板。 */
+function onMemoryDeleted() {
+  emit('memory-changed')
+}
+
+/** 抽屉没有右侧常驻面板，使用 ChatPanel 内弹层展示完整记忆；整页模式也可直接打开。 */
+const memoryDrawerOpen = ref(false)
+
+function openMemoryPanel() {
+  memoryDrawerOpen.value = true
+}
+
+function onInlineMemoryChanged() {
+  emit('memory-changed')
 }
 
 function applyError(item: Item, e: unknown) {
@@ -495,11 +939,30 @@ function editCancelled(item: Item) {
   }
 }
 
-async function runTurn(text: string, allowed: string[], reuse?: RetryContext, existingUserItem?: Item) {
+async function runTurn(text: string, allowed: string[], reuse?: RetryContext,
+                       existingUserItem?: Item, turnAttachments: ItemAttachment[] = []) {
   const traceId = reuse?.traceId ?? newTraceId()
   const taskId = reuse?.taskId ?? newTaskId()
+  const effectiveAttachments: ItemAttachment[] = turnAttachments.length > 0
+    ? turnAttachments
+    : (reuse?.attachments ?? []).map(att => ({
+        localId: ++attachmentLocalSeq,
+        attachmentId: att.attachmentId,
+        fileName: att.fileName,
+        contentType: att.contentType
+      }))
+  const attachmentRefs = attachmentRefsOf(effectiveAttachments)
   if (!reuse && !existingUserItem) {
-    items.value.push({ id: ++seq, role: 'user', text, thinking: [], thinkingOpen: false })
+    items.value.push({
+      id: ++seq,
+      role: 'user',
+      text,
+      thinking: [],
+      thinkingOpen: false,
+      attachments: effectiveAttachments.length > 0
+        ? effectiveAttachments.map(att => ({ ...att, uploading: false }))
+        : undefined
+    })
   }
   const item: Item = {
     id: ++seq,
@@ -507,7 +970,12 @@ async function runTurn(text: string, allowed: string[], reuse?: RetryContext, ex
     text: '',
     thinking: [],
     thinkingOpen: true,
-    retry: { input: text, traceId, taskId }
+    retry: {
+      input: text,
+      traceId,
+      taskId,
+      attachments: attachmentRefs.length > 0 ? attachmentRefs : undefined
+    }
   }
   items.value.push(item)
   input.value = ''
@@ -575,7 +1043,7 @@ async function runTurn(text: string, allowed: string[], reuse?: RetryContext, ex
         markPendingInterjectionsUnmerged()
         applyError(item, new ApiError(-1, event.data.message || '本次未能完成，请稍后重试。', event.data.traceId ?? traceId))
       }
-    })
+    }, attachmentRefs)
     activeStream.value = handle
     await handle.done
     if (!gotResult) {
@@ -587,7 +1055,7 @@ async function runTurn(text: string, allowed: string[], reuse?: RetryContext, ex
     } else if (!gotThinking && !gotResult) {
       // 尚未收到任何阶段帧：自动回退同步接口，沿用同一任务标识保证幂等
       try {
-        const data = await api.chat(sessionId.value, text, allowed, traceId, taskId)
+        const data = await api.chat(sessionId.value, text, allowed, traceId, taskId, attachmentRefs)
         applyResult(item, data)
       } catch (fallbackError) {
         applyError(item, fallbackError)
@@ -603,6 +1071,7 @@ async function runTurn(text: string, allowed: string[], reuse?: RetryContext, ex
     loading.value = false
     loadingSummary.value = ''
     flushPending([item])
+    maybeAttachSkillDraft(item)
     await scrollToBottom()
   }
   })()
@@ -632,6 +1101,13 @@ function runAguiTurn(item: Item, text: string, traceId: string, taskId: string,
       flushPending([item])
       onResult()
       item.interrupt = extractInterrupt(event.outcome)
+      const changes = event.outcome?.memoryChanges
+      if (Array.isArray(changes)) {
+        item.memoryChanges = changes
+        if (changes.length > 0) {
+          emit('memory-changed')
+        }
+      }
       item.thinkingOpen = false
       if (!item.meta) {
         item.meta = {
@@ -669,6 +1145,7 @@ async function resumeInterrupt(item: Item, decision: 'APPROVE' | 'REJECT') {
   item.thinking = []
   item.error = false
   item.meta = undefined
+  item.memoryChanges = undefined
   loading.value = true
   loadingSummary.value = decision === 'APPROVE' ? '正在按授权继续执行…' : '已取消本次操作…'
   let gotResult = false
@@ -694,7 +1171,14 @@ async function resumeInterrupt(item: Item, decision: 'APPROVE' | 'REJECT') {
 
 async function send() {
   const text = input.value.trim()
-  if (!text) {
+  if (pendingAttachments.value.some(a => a.uploading)) {
+    return
+  }
+  const turnAttachments = pendingAttachments.value
+    .filter(a => Boolean(a.attachmentId))
+    .map(a => ({ ...a, uploading: false }))
+  const hasAttachments = turnAttachments.length > 0
+  if (!text && !hasAttachments) {
     return
   }
   // 输入框正承载排队消息修改：Enter 视为确认，不发送新消息
@@ -703,10 +1187,21 @@ async function send() {
     return
   }
   if (loading.value) {
+    if (hasAttachments) {
+      attachmentError.value = '生成中暂不能发送附件，请等本轮结束后再发送'
+      return
+    }
+    if (!text) {
+      return
+    }
     enqueueFollowUp(text)
     return
   }
-  await runTurn(text, authorizedTools.value)
+  if (hasAttachments) {
+    pendingAttachments.value = []
+    attachmentError.value = ''
+  }
+  await runTurn(text, authorizedTools.value, undefined, undefined, turnAttachments)
 }
 
 async function retryTurn(item: Item) {
@@ -769,6 +1264,7 @@ onMounted(async () => {
         </div>
       </div>
       <div class="chat__head-right">
+        <button class="ghost" type="button" title="查看当前账号的长期记忆" @click="openMemoryPanel">长期记忆</button>
         <button class="ghost" type="button" @click="newConversation">新建会话</button>
         <button v-if="!embedded" class="icon-btn" type="button" aria-label="关闭 AI 助手" @click="emit('close')">✕</button>
       </div>
@@ -806,12 +1302,46 @@ onMounted(async () => {
             class="msg"
             :class="[`msg--${item.role}`, item.error ? 'msg--error' : '']"
           >
+            <div v-if="item.attachments?.length" class="msg__attachments">
+              <div v-for="att in item.attachments" :key="att.localId" class="msg__attachment">
+                <template v-if="att.available === false">
+                  <span class="tag tag--warn">附件已过期</span>
+                  <span class="msg__attachment-name">{{ att.fileName }}</span>
+                </template>
+                <template v-else-if="isImageAttachment(att.contentType)">
+                  <img
+                    v-if="att.previewUrl"
+                    :src="att.previewUrl"
+                    class="msg__attachment-thumb"
+                    :alt="att.fileName"
+                  />
+                  <span class="msg__attachment-name">{{ att.fileName }}</span>
+                </template>
+                <template v-else>
+                  <span class="tag">文档</span>
+                  <span class="msg__attachment-name">{{ att.fileName }}</span>
+                </template>
+              </div>
+            </div>
+
             <div
               v-if="item.role === 'assistant' && !item.error"
               class="msg__body md"
               v-html="renderMarkdown(item.text)"
             ></div>
             <div v-else class="msg__body pre">{{ item.text }}</div>
+
+            <SkillDraftCard
+              v-if="item.skillCard"
+              :skill="item.skillCard.draft"
+              :mode="item.skillCard.mode"
+              :busy="loading"
+              @save="confirmSkillDraft(item)"
+              @cancel="cancelSkillDraft(item)"
+              @toggle="onSkillCardToggle(item)"
+              @remove="onSkillCardRemove(item)"
+              @fork="onSkillCardFork(item)"
+            />
 
             <div v-if="item.kind === 'interjection'" class="msg__meta">
               <span class="tag" :class="item.mergeState === 'APPLIED' ? 'tag--ok' : 'tag--warn'">
@@ -831,6 +1361,12 @@ onMounted(async () => {
               </span>
               <span v-else class="muted">历史记录</span>
             </div>
+
+            <MemoryChangeCard
+              v-if="item.memoryChanges?.length"
+              :changes="item.memoryChanges"
+              @deleted="onMemoryDeleted"
+            />
 
             <div v-if="item.thinking.length" class="thinking">
               <button type="button" class="thinking__toggle" @click="item.thinkingOpen = !item.thinkingOpen">
@@ -932,6 +1468,30 @@ onMounted(async () => {
               </li>
             </ul>
           </div>
+          <div v-if="pendingAttachments.length || attachmentError" class="chat__attachments">
+            <div
+              v-for="att in pendingAttachments"
+              :key="att.localId"
+              class="chat__attachment"
+              :title="att.fileName"
+            >
+              <img
+                v-if="isImageAttachment(att.contentType) && att.previewUrl"
+                :src="att.previewUrl"
+                class="chat__attachment-thumb"
+                :alt="att.fileName"
+              />
+              <span v-else class="chat__attachment-file">{{ att.fileName }}</span>
+              <span v-if="att.uploading" class="muted">上传中…</span>
+              <button
+                type="button"
+                class="chat__attachment-remove"
+                title="移除附件"
+                @click="removePendingAttachment(att.localId)"
+              >×</button>
+            </div>
+            <span v-if="attachmentError" class="chat__attachment-error">{{ attachmentError }}</span>
+          </div>
           <textarea
             v-model="input"
             rows="2"
@@ -939,17 +1499,60 @@ onMounted(async () => {
               ? '正在修改排队消息：Enter 确认，Esc 取消'
               : loading
                 ? '生成中，直接发送将加入队列'
-                : '输入消息，Enter 发送，Shift+Enter 换行'"
+                : '输入消息，Enter 发送，Shift+Enter 换行（可粘贴图片或上传附件）'"
             @keydown="onKeydown"
+            @paste="onPaste"
           ></textarea>
+          <div v-if="skillUploading || skillError || skillDragging" class="chat__skills">
+            <span v-if="skillUploading" class="muted">技能包上传中…</span>
+            <span v-if="skillDragging && !skillError" class="muted">松开鼠标完成技能包上传</span>
+            <span v-if="skillError" class="chat__attachment-error">{{ skillError }}</span>
+          </div>
           <div class="chat__tools">
             <span>写授权：</span>
             <label v-for="tool in writeTools" :key="tool.value">
               <input v-model="authorizedTools" type="checkbox" :value="tool.value" /> {{ tool.label }}
             </label>
+            <label v-for="tool in skillManageTools" :key="tool.value" class="chat__tool-skill">
+              <input v-model="authorizedTools" type="checkbox" :value="tool.value" /> {{ tool.label }}
+            </label>
           </div>
-          <div class="chat__actions">
+          <div
+            class="chat__actions"
+            @dragover.prevent="skillDragging = true"
+            @dragleave="skillDragging = false"
+            @drop.prevent="onDropSkillFiles"
+          >
             <div class="chat__buttons">
+              <input
+                ref="fileInputRef"
+                type="file"
+                class="chat__file"
+                :accept="ATTACHMENT_ACCEPT"
+                multiple
+                @change="onPickFiles"
+              />
+              <button
+                type="button"
+                class="ghost"
+                :disabled="loading || pendingAttachments.length >= MAX_ATTACHMENTS"
+                title="上传图片或文档附件"
+                @click="fileInputRef?.click()"
+              >附件</button>
+              <input
+                ref="skillFileInputRef"
+                type="file"
+                class="chat__file"
+                :accept="SKILL_UPLOAD_ACCEPT"
+                @change="onPickSkillFiles"
+              />
+              <button
+                type="button"
+                class="ghost"
+                :disabled="loading || skillUploading"
+                title="上传技能包（.md 或 .zip），拖拽到此处也可上传"
+                @click="skillFileInputRef?.click()"
+              >技能</button>
               <button
                 v-if="loading"
                 type="button"
@@ -958,13 +1561,23 @@ onMounted(async () => {
                 :disabled="aguiEnabled"
                 @click="stopTurn"
               >停止</button>
-              <button v-else type="button" :disabled="!input.trim()" @click="send">发送</button>
+              <button v-else type="button" :disabled="!canSend" @click="send">发送</button>
             </div>
           </div>
         </footer>
       </div>
     </div>
   </section>
+
+  <el-drawer
+    v-model="memoryDrawerOpen"
+    title="我的长期记忆"
+    size="min(400px, 92vw)"
+    append-to-body
+    destroy-on-close
+  >
+    <UserMemoryPanel @changed="onInlineMemoryChanged" />
+  </el-drawer>
 </template>
 
 <style scoped>
@@ -1239,6 +1852,103 @@ onMounted(async () => {
 
 .chat__input textarea:focus {
   border-color: var(--primary);
+}
+
+.chat__attachments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.chat__attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 12px;
+  max-width: 240px;
+}
+
+.chat__attachment-thumb {
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+}
+
+.chat__attachment-file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat__attachment-remove {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.chat__attachment-remove:hover {
+  color: #dc2626;
+}
+
+.chat__attachment-error {
+  color: #b45309;
+  font-size: 12px;
+}
+
+.chat__skills {
+  display: flex;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.chat__tool-skill {
+  color: #1f6f54;
+}
+
+.chat__file {
+  display: none;
+}
+
+.msg__attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.msg__attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.msg__attachment-thumb {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+
+.msg__attachment-name {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 200px;
 }
 
 .chat__tools {

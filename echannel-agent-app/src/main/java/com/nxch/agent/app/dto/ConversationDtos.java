@@ -32,7 +32,18 @@ public final class ConversationDtos {
                                        Long nextBefore) {
     }
 
-    public record ConversationTurnView(long ts, String user, AssistantView assistant) {
+    /**
+     * 历史轮次中的附件引用视图。
+     *
+     * @param available 附件文件是否仍在保留期内可读；不可读时前端显示「附件已过期」占位
+     * @param url       可访问地址；不可读时为 null
+     */
+    public record AttachmentView(String attachmentId, String fileName, String contentType,
+                                 boolean available, String url) {
+    }
+
+    public record ConversationTurnView(long ts, String user, AssistantView assistant,
+                                       List<AttachmentView> attachments) {
     }
 
     public record AssistantView(String text, String status, String confidence, List<String> steps,

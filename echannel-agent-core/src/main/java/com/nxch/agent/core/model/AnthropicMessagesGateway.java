@@ -128,11 +128,11 @@ abstract class AnthropicMessagesGateway implements RawModelGateway {
     protected Map<String, Object> requestBody(List<ModelMessage> messages, int maxTokens, double temperature) {
         String system = messages.stream()
                 .filter(m -> "system".equals(m.role()))
-                .map(ModelMessage::content)
+                .map(ModelMessage::plainText)
                 .collect(Collectors.joining("\n"));
         List<Map<String, String>> conversation = messages.stream()
                 .filter(m -> "user".equals(m.role()) || "assistant".equals(m.role()))
-                .map(m -> Map.of("role", m.role(), "content", m.content()))
+                .map(m -> Map.of("role", m.role(), "content", m.plainText()))
                 .toList();
 
         Map<String, Object> body = new LinkedHashMap<>();

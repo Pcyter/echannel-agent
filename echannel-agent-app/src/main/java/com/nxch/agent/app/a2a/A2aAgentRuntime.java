@@ -9,6 +9,7 @@ import com.nxch.agent.core.runtime.AgentRequest;
 import com.nxch.agent.core.runtime.AgentRuntime;
 import com.nxch.agent.core.runtime.AnswerStream;
 import com.nxch.agent.core.runtime.InterjectionUpdate;
+import com.nxch.agent.core.runtime.MemoryChange;
 import com.nxch.agent.core.runtime.TurnControl;
 import com.nxch.agent.core.runtime.Confidence;
 import com.nxch.agent.core.runtime.TurnStatus;
@@ -20,6 +21,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -74,7 +76,7 @@ public class A2aAgentRuntime implements AgentRuntime {
             return new AgentReply(taskId, failed ? "问答服务暂不可用，请稍后重试" : text,
                     List.of(), failed ? Confidence.LOW : Confidence.HIGH, List.of(),
                     Usage.unavailable(), failed, failed ? "A2A 对端任务失败" : null,
-                    turnStatus, List.of(), null);
+                    turnStatus, List.of(), null, memoryChangesOf(response.result()));
         } catch (RuntimeException e) {
             log.warn("A2A 问答对端不可达 traceId={}", callContext.traceId(), e);
             return AgentReply.degraded(taskId, "问答服务暂不可用，请稍后重试", "A2A 对端不可达");
@@ -121,7 +123,7 @@ public class A2aAgentRuntime implements AgentRuntime {
         if (control.isCancelled()) {
             return new AgentReply(taskId, reply.text() == null ? "" : reply.text(), List.of(),
                     Confidence.LOW, List.of(), reply.usage(), false, null, TurnStatus.CANCELLED,
-                    reply.steps(), null);
+                    reply.steps(), null, reply.memoryChanges());
         }
         return reply;
     }
@@ -142,6 +144,41 @@ public class A2aAgentRuntime implements AgentRuntime {
             return status.get("state") == null ? "completed" : String.valueOf(status.get("state"));
         }
         return "completed";
+    }
+
+    /**
+     * A2A 任务 metadata.memoryChanges 是本变更的可选扩展；旧对端没有该字段时返回空列表，
+     * 不虚构变更。跨进程反序列化后条目为 Map，这里只保留白名单字段。
+     */
+    private static List<MemoryChange> memoryChangesOf(Object result) {
+        Object raw = null;
+        if (result instanceof A2aTask task && task.metadata() != null) {
+            raw = task.metadata().get("memoryChanges");
+        } else if (result instanceof Map<?, ?> map && map.get("metadata") instanceof Map<?, ?> metadata) {
+            raw = metadata.get("memoryChanges");
+        }
+        if (!(raw instanceof List<?> list) || list.isEmpty()) {
+            return List.of();
+        }
+        ArrayList<MemoryChange> changes = new ArrayList<>();
+        for (Object item : list) {
+            if (item instanceof MemoryChange change) {
+                changes.add(change);
+            } else if (item instanceof Map<?, ?> map) {
+                Object action = map.get("action");
+                Object field = map.get("field");
+                Object label = map.get("label");
+                Object newValue = map.get("newValue");
+                if (action != null && label != null) {
+                    changes.add(new MemoryChange(
+                            String.valueOf(action),
+                            field == null ? null : String.valueOf(field),
+                            String.valueOf(label),
+                            newValue == null ? null : String.valueOf(newValue)));
+                }
+            }
+        }
+        return List.copyOf(changes);
     }
 
     private static String textOf(Object result) {

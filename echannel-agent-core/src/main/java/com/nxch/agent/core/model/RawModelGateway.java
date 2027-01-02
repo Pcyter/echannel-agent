@@ -24,4 +24,12 @@ public interface RawModelGateway {
     }
 
     String provider();
+
+    /**
+     * 该通道是否支持多模态内容块（如图片 {@code image_url}）。仅 DashScope 按所配模型能力返回 true，
+     * 其余通道默认纯文本，收到附件块时由上层降级或由通道丢弃附件块只保留文本。
+     */
+    default boolean supportsMultimodal() {
+        return false;
+    }
 }

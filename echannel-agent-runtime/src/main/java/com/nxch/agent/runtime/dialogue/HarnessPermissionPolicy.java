@@ -20,7 +20,10 @@ import java.util.List;
 public final class HarnessPermissionPolicy {
 
     public static final List<String> WRITE_TOOLS = List.of(
-            "rdmp_requirement_create", "rdmp_requirement_approve", "rdmp_requirement_reject");
+            "rdmp_requirement_create", "rdmp_requirement_approve", "rdmp_requirement_reject",
+            // 任务 3.4：技能管理写工具（create/update/patch/write_file/remove_file/set_enabled/delete/fork），
+            // 须本轮 allowedTools 显式含该工具才放行；写目标在工具实现内硬限定个人目录
+            "user_skill_manage");
     /**
      * 宿主执行路径与高危内置工具：任何场景都不放行。
      * 注意 {@code plan_exit} 不在此列：它是框架 Plan Mode 内置的“退出计划/请求批准”闸门，
@@ -49,7 +52,9 @@ public final class HarnessPermissionPolicy {
             "task_list", "task_output", "wait_async_results",
             "agent_list", "agent_send", "agent_spawn",
             "plan_enter", "plan_write", "plan_exit",
-            "rdmp_requirement_query");
+            "rdmp_requirement_query",
+            // 任务 3.4：技能只读查询（list/get/list_global）默认放行，无授权要求
+            "user_skill_query");
 
     private static final String SOURCE = "nxch-policy";
 

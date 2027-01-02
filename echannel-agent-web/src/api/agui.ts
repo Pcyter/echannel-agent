@@ -1,6 +1,7 @@
 import { httpStream, newTraceId } from './http'
 import { getCurrentUserId } from '../auth/session'
 import type { StreamHandle } from './http'
+import type { MemoryChange } from '../types'
 
 /**
  * AG-UI 事件帧契约（前端 ↔ 独立 AgentScope 运行时 :8082）。
@@ -35,6 +36,8 @@ export interface AguiOutcome {
   traceId?: string
   interrupts?: AguiInterrupt[]
   resume?: AguiResume[]
+  /** 若 AG-UI 终态 outcome 透传画像变更，则与 SSE result 使用同一结构。 */
+  memoryChanges?: MemoryChange[]
 }
 
 export const AGUI_EVENTS = {
@@ -65,7 +68,9 @@ export function parseAguiFrame(type: string, data: unknown): AguiEvent | null {
     delta: typeof raw.delta === 'string' ? raw.delta : null,
     name: typeof raw.name === 'string' ? raw.name : null,
     value: raw.value && typeof raw.value === 'object' ? (raw.value as Record<string, unknown>) : null,
-    outcome: raw.outcome && typeof raw.outcome === 'object' ? (raw.outcome as AguiOutcome) : null
+    outcome: raw.outcome && typeof raw.outcome === 'object'
+      ? (raw.outcome as AguiOutcome)
+      : null
   }
 }
 

@@ -29,7 +29,9 @@ public final class CapabilityCatalog {
                 "rdmp_requirement_query",
                 "rdmp_requirement_create",
                 "rdmp_requirement_approve",
-                "rdmp_requirement_reject")) {
+                "rdmp_requirement_reject",
+                "user_skill_query",
+                "user_skill_manage")) {
             AgentTool<?, ?> found = registry.find(tool).orElse(null);
             if (found == null) {
                 continue;

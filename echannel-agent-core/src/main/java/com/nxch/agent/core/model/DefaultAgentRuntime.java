@@ -2,6 +2,7 @@ package com.nxch.agent.core.model;
 
 import com.nxch.agent.core.guard.DenialReason;
 import com.nxch.agent.common.trace.TraceContext;
+import com.nxch.agent.core.attachment.ResolvedAttachment;
 import com.nxch.agent.core.runtime.AgentReply;
 import com.nxch.agent.core.runtime.AgentRequest;
 import com.nxch.agent.core.runtime.AgentRuntime;
@@ -13,6 +14,7 @@ import com.nxch.agent.core.tool.ToolRegistry;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -38,7 +40,7 @@ public class DefaultAgentRuntime implements AgentRuntime {
 
         List<ModelMessage> messages = List.of(
                 ModelMessage.system(DialoguePersona.systemPrompt(toolHint)),
-                ModelMessage.user(request.input())
+                userMessage(request)
         );
 
         try {
@@ -65,5 +67,31 @@ public class DefaultAgentRuntime implements AgentRuntime {
                     "助手暂时无法连接模型服务，请稍后重试。",
                     "模型通道异常：" + e.getMessage());
         }
+    }
+
+    /** 把本轮附件拼进用户消息：图片转 {@code image_url} 内容块，文档提取文本并入正文。 */
+    private static ModelMessage userMessage(AgentRequest request) {
+        List<ResolvedAttachment> attachments = request.attachments();
+        if (attachments.isEmpty()) {
+            return ModelMessage.user(request.input());
+        }
+        StringBuilder text = new StringBuilder(request.input() == null ? "" : request.input());
+        for (ResolvedAttachment attachment : attachments) {
+            if (attachment.isDocument()) {
+                text.append("\n\n【文档附件：").append(attachment.fileName()).append("】\n")
+                        .append(attachment.content());
+            }
+        }
+        if (text.toString().isBlank()) {
+            text.append("请描述并分析附件内容。");
+        }
+        List<ModelContentBlock> blocks = new ArrayList<>();
+        blocks.add(ModelContentBlock.text(text.toString()));
+        for (ResolvedAttachment attachment : attachments) {
+            if (attachment.isImage()) {
+                blocks.add(ModelContentBlock.imageUrl(attachment.content()));
+            }
+        }
+        return ModelMessage.withBlocks("user", text.toString(), blocks);
     }
 }
