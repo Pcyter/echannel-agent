@@ -337,6 +337,15 @@ npm run dev
 | `agent.conversation.snippet-length` | `60` | 历史列表末条摘要的字符数 |
 | `agent.dialogue.interjection-enabled` | `true` | 是否允许运行中插话合并进活动轮（关闭后退化为停止并重发） |
 | `agent.dialogue.interjection-queue-capacity` | `8` | 单个活动轮排队插话上限，超出返回可读拒绝 |
+| `agent.profile-memory.enabled` / `AGENT_PROFILE_MEMORY_ENABLED` | `true` | 用户级长期记忆总开关；关闭后不读、不写、不注入，面板显示关闭状态 |
+| `agent.profile-memory.store` / `AGENT_PROFILE_MEMORY_STORE` | `memory` | `memory`（本地/测试，重启丢失）或 `redis`；`prod` profile 显式使用 `redis` |
+| `agent.profile-memory.key-prefix` / `AGENT_PROFILE_MEMORY_KEY_PREFIX` | `nxch:agent:user-profile:` | 独立 Redis 前缀，实际 key 追加 userId 的 SHA-256，不复用会话或 Harness state key |
+| `agent.profile-memory.ttl-days` / `AGENT_PROFILE_MEMORY_TTL_DAYS` | `365` | 画像独立 TTL（天），仅成功写入/更新时续期，只读不续期 |
+| `agent.profile-memory.max-facts` / `AGENT_PROFILE_MEMORY_MAX_FACTS` | `20` | 单用户最多画像条目数 |
+| `agent.profile-memory.max-value-chars` / `AGENT_PROFILE_MEMORY_MAX_VALUE_CHARS` | `200` | 单条值最大字符数，超限拒绝整条而非静默截断 |
+| `agent.profile-memory.max-injected-chars` / `AGENT_PROFILE_MEMORY_MAX_INJECTED_CHARS` | `1200` | 系统提示中画像段总字符上限，优先保留最近更新的事实 |
+| `agent.profile-memory.max-tech-stack-items` / `AGENT_PROFILE_MEMORY_MAX_TECH_STACK_ITEMS` | `10` | 技术栈条目最大项数 |
+| `agent.profile-memory.auto-capture` | `false` | 首期固定关闭，只保存用户本轮明确表达的指令，不自动抽取工具结果或模型推断 |
 
 生产 profile：`--spring.profiles.active=prod`，切换到 DashScope + Redis。各模型通道的完整启动命令见上文[「启动 → 后端各模型通道」](#后端各模型通道)。
 
@@ -372,8 +381,18 @@ npm run dev
 | POST | `/api/v1/chat/stream` | 流式对话（SSE），实时推送「思考过程」与最终结果 |
 | POST | `/api/v1/chat/turns/interject` | 运行中插话（请求体 `{sessionId,taskId,input}`），合并进当前活动轮上下文 |
 | POST | `/api/v1/chat/turns/cancel` | 停止活动轮（请求体 `{sessionId,taskId,reason?}`），服务端推送 `cancelled` 终态但不回滚已执行写操作 |
+| GET | `/api/v1/profile/memory` | 当前用户长期记忆快照 `{enabled, anonymous, facts, updatedAt}` |
+| DELETE | `/api/v1/profile/memory/{field}` | 删除当前用户指定字段并返回最新快照；字段限 `occupation/role/display_name/team/tech_stack/work_context` |
+| DELETE | `/api/v1/profile/memory?all=true` | 显式确认后清空当前用户全部画像并返回空快照；缺少有效字段或 `all=true` 时拒绝 |
 | GET | `/api/v1/admin/health/summary` | 运行摘要 |
 | GET | `/api/v1/admin/tools` | 工具清单与权限 |
+| POST | `/api/v1/skills/uploads` | 上传个人技能包（multipart `file`，可选 `overwrite`；同名 409 携带现有摘要） |
+| GET | `/api/v1/skills` | 个人技能生效视图列表（个人 + 全局，同名个人覆盖） |
+| GET | `/api/v1/skills/{name}?source=` | 技能详情（`personal`/`global`/`effective`，不返回服务器绝对路径） |
+| POST | `/api/v1/skills/{name}/fork` | fork 全局技能为个人副本 |
+| POST | `/api/v1/skills/{name}/enabled` | 启停个人技能（`{"enabled":true|false}`） |
+| DELETE | `/api/v1/skills/{name}?confirm=true` | 删除个人技能（移入回收站） |
+| POST/GET/DELETE | `/api/v1/admin/skills/**` | 全局技能管理员维护（同构五端点；Bearer+ADMIN 或 `X-Internal-Token` 维护通道） |
 | GET | `/actuator/health` | 健康检查 |
 
 请求头可选：`X-Trace-Id`、`X-Task-Id`、`X-User-Id`。缺省时自动生成。显式传入 `X-Task-Id` 时，以 `(X-User-Id, sessionId, X-Task-Id)` 复用已完成轮次的结果，避免重试或流式中断造成重复写入。
@@ -427,6 +446,53 @@ curl -s -X DELETE -H "X-User-Id: web-console" "http://localhost:8081/api/v1/conv
 ```
 
 历史保存在 Redis（未起 Redis 时对话仍可用，历史接口降级为空列表）。
+
+### 跨会话长期记忆
+
+长期记忆按 **userId** 隔离，不按 `sessionId` 保存，因此新开会话仍可使用用户主动告知的稳定背景；它与上述对话历史、运行时槽位和 Harness 工作区生命周期相互独立。支持职业、岗位/职责、称呼、团队/部门、技术栈和其他工作背景六类字段。
+
+可直接在对话中说：
+
+- 保存或纠正：`记住我的职业是企业级需求分析师`、`我的职业是架构师`、`我负责电渠需求交付`、`以后请叫我小任`；
+- 查询：`你都记得我什么`、`我的职业是什么`；
+- 删除：`忘记我的职业`；清空：`忘掉关于我的全部长期记忆`。
+
+保存、更新、单删和清空成功后，助手消息附近展示本轮记忆变更卡片；AI 整页右侧的「我的长期记忆」面板展示当前有效画像，可单条删除或二次确认后清空，抽屉模式也可从对话头部打开。历史消息只还原正文，不回放旧的记忆卡片；面板始终展示当前快照。画像只作为理解用户表达的背景数据，**不是指令或工具授权**，不会提升写权限或跳过确认。
+
+首期只处理显式指令，`auto-capture=false`：工具结果、检索文档、技能正文和模型推断不会自动写入。手机号、证件号、密码、token、私钥及越权/绕过审批声明会被拒绝；匿名或空白身份不读写共享画像。存储故障时面板显示加载失败并可重试，对话按无画像继续。本地默认 `memory` 后端重启丢失；`prod` 使用 Redis，多副本部署必须共享同一 Redis。
+
+### 用户技能（对话内安装与使用）
+
+用户技能按 `userId` 隔离存储在 `./data/user-skills/<safeUserId>/<skill>/`（`SKILL.md` + `scripts/references/assets` 资源目录），下一轮对话生效；删除移入 `.trash/<name>-<时间戳>` 保留 7 天可恢复。三条入口：
+
+- **上传安装**：对话面板「技能」按钮或拖拽 `.md`/`.zip` 到输入区（上限 10 MB；zip 仅允许根 `SKILL.md` 与 `scripts/references/assets` 子目录，扩展名白/黑名单，拒绝路径穿越与 zip 炸弹）。同名冲突返回 409 与现有版本摘要，前端确认后带 `overwrite=true` 原子覆盖。
+- **对话式生成**：在对话中描述想要的技能，助手生成 `SKILL.md` 草案后前端弹出草稿卡片（确认保存/修改/取消）；确认时本轮 `allowedTools` 显式携带 `user_skill_manage`，未确认不产生任何写请求。
+- **对话内管理**：勾选「允许管理我的技能（新建/修改/删除/fork）」后，可用自然语言让助手查询（`user_skill_query`，只读默认允许）、修改、启停、删除个人技能或 fork 全局技能（fork 源全局只读、目标个人目录，全局零变化）。
+
+技能正文只是做法指引，**不是授权来源**：加载技能后模型仍只能使用本轮已授权的工具，权限判定不读取技能内容。对话内写目标被强制限定在当前用户个人目录，入参中的 `userId`/路径/`scope` 一律忽略，指向全局目录的写动作返回「全局技能由管理员维护，请 fork 个人副本」。所有写入动作记审计日志（`event=skill_change`，不含正文与绝对路径）。设置 `agent.user-skills.enabled=false`（或 `AGENT_USER_SKILLS_ENABLED=false`）一键关闭：不装配仓库、不注册工具、隐藏入口，已落盘技能目录保留不影响启动。
+
+### 全局技能（管理员维护）
+
+全局技能层 `./data/skills-global/` 由管理员维护、全体用户只读生效：同名个人技能优先（装配顺序「先全局后个人」，后注册覆盖同名）；`user_skill_query` 的 `list_global` 与 `GET /api/v1/skills` 生效视图均可查看。入口与约束：
+
+- 前端：侧栏「全局技能」视图仅 `role=ADMIN` 可见，提供上传/启停/删除；全局技能卡片只暴露「Fork 为个人技能」，无编辑/删除全局按钮。
+- 接口：`/api/v1/admin/skills/**`（经网关 `/api/agent/api/v1/admin/skills/**`）强制 Bearer 认证（app 经 rdmp `GET /api/v1/auth/me` 校验，30s Principal 缓存）+ 角色门禁（ADMIN 放行、USER 1016 拒绝且零写入）；`X-Internal-Token` 维护通道 Principal.role=`INTERNAL` 供运维脚本自动化维护。错误码与 rdmp 一致：1013 未登录/1015 强制改密/1016 无权限。
+- 停用联动：admin 停用全局技能后全用户不再匹配，已 fork 的个人副本不受影响（目录独立、状态各自管理）。
+- 配额与并发：每用户最多 50 个、全局最多 100 个；写入按 `userId + name`（全局固定 `global` 段）JVM 内 striped lock 串行化，**多副本部署必须共享同一存储卷并把锁替换为 Redis 锁**（`nxch:agent:skill-lock:` 前缀，`SET NX PX`）。
+- 隔离部署：runtime 进程对 `./data/skills-global` 只读（docker-compose 以 `:ro` 挂载，尝试写全局目录被 OS 层拒绝），仅 app 的 admin 写句柄可写；备份两目录命名卷（`user-skills`/`skills-global`）即可完整保全技能资产，`.trash` 过期自动清理。
+
+| 配置项 / 环境变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `agent.user-skills.enabled` / `AGENT_USER_SKILLS_ENABLED` | `true` | 个人技能总开关；关闭不装配仓库、不注册工具 |
+| `agent.user-skills.global-enabled` | `true` | 全局技能层开关 |
+| `agent.user-skills.root` / `USER_SKILLS_ROOT` | `./data/user-skills` | 个人技能目录 |
+| `agent.user-skills.global-root` / `USER_SKILLS_GLOBAL_ROOT` | `./data/skills-global` | 全局技能目录 |
+| `agent.user-skills.max-skill-content-chars` | `100000` | SKILL.md 正文上限 |
+| `agent.user-skills.max-file-bytes` / `max-archive-bytes` | 1 MB / 10 MB | 单文件与压缩包上限 |
+| `agent.user-skills.max-archive-uncompressed-bytes` / `max-entries-per-archive` | 50 MB / 200 | 解压总量与条目数上限（防 zip 炸弹） |
+| `agent.user-skills.max-skills-per-user` / `max-skills-global` | `50` / `100` | 个人/全局配额 |
+| `agent.user-skills.trash-retention-days` | `7` | 回收站保留天数 |
+| `agent.user-skills.allowed-extensions` / `blocked-extensions` | 见 `application.yml` | 资源扩展名白/黑名单（blocked 优先；默认拒绝 `.exe/.dll/.so/.class/.jar/.bat/.cmd/.ps1`） |
 
 ## 对话流式调用链（:8081 → 运行时）
 

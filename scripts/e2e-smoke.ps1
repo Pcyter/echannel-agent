@@ -1,9 +1,11 @@
 ﻿#requires -Version 5.1
+param([switch]$ProfileOnly)
+
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-$base = "http://localhost:8081"
-if ($env:AGENT_BASE) { $base = $env:AGENT_BASE }
+$baseUrl = "http://localhost:8081"
+if ($env:AGENT_BASE) { $baseUrl = $env:AGENT_BASE }
 
 function Decode($response) {
     $json = [System.Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray())
@@ -11,21 +13,75 @@ function Decode($response) {
 }
 
 function Get-Json($path) {
-    $response = Invoke-WebRequest -Uri "$base$path" -UseBasicParsing
+    $response = Invoke-WebRequest -Uri "$baseUrl$path" -UseBasicParsing
     return Decode $response
 }
 
-function Post-Json($path, $payload) {
+function Post-Json($path, $payload, $headers = @{}) {
     $json = $payload | ConvertTo-Json -Depth 6
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
-    $response = Invoke-WebRequest -Uri "$base$path" -Method Post `
-        -ContentType "application/json; charset=utf-8" -Body $bytes -UseBasicParsing
+    $response = Invoke-WebRequest -Uri "$baseUrl$path" -Method Post `
+        -ContentType "application/json; charset=utf-8" -Body $bytes `
+        -Headers $headers -UseBasicParsing
+    return Decode $response
+}
+
+function Profile-Call($method, $path) {
+    $response = Invoke-WebRequest -Uri "$baseUrl$path" -Method $method `
+        -Headers @{ "X-User-Id" = "smoke-profile-user" } -UseBasicParsing
     return Decode $response
 }
 
 function Section($name) {
     Write-Host ""
     Write-Host "=== $name ===" -ForegroundColor Cyan
+}
+
+function Invoke-ProfileMemorySmoke {
+    Section "user profile memory across sessions"
+    $profileHeaders = @{ "X-User-Id" = "smoke-profile-user" }
+    $suffix = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $saveProfile = Post-Json "/api/v1/chat" @{
+        sessionId = "smoke-profile-s1-$suffix"
+        input     = "记住我的职业是需求分析师"
+    } $profileHeaders
+    if ($saveProfile.code -ne 0) { throw "profile save failed: $($saveProfile.message)" }
+    if ($saveProfile.data.memoryChanges.Count -lt 1 -or $saveProfile.data.memoryChanges[0].field -ne "occupation") {
+        throw "profile save response missing occupation memoryChange"
+    }
+
+    $profileSnapshot = Profile-Call "GET" "/api/v1/profile/memory"
+    if ($profileSnapshot.code -ne 0) { throw "profile snapshot failed: $($profileSnapshot.message)" }
+    if (-not $profileSnapshot.data.enabled -or $profileSnapshot.data.anonymous) {
+        throw "profile snapshot should be enabled for X-User-Id"
+    }
+    if ($profileSnapshot.data.facts.Count -ne 1 -or $profileSnapshot.data.facts[0].value -ne "需求分析师") {
+        throw "profile snapshot did not contain saved occupation"
+    }
+
+    $newSession = Post-Json "/api/v1/chat" @{
+        sessionId = "smoke-profile-s2-$suffix"
+        input     = "你都记得我什么"
+    } $profileHeaders
+    if ($newSession.code -ne 0) { throw "profile query failed: $($newSession.message)" }
+    if ($newSession.data.text -notmatch "需求分析师") {
+        throw "new session did not use cross-session profile"
+    }
+
+    $deleteProfile = Profile-Call "DELETE" "/api/v1/profile/memory/occupation"
+    if ($deleteProfile.code -ne 0 -or $deleteProfile.data.facts.Count -ne 0) {
+        throw "profile field deletion did not return empty snapshot"
+    }
+    $clearProfile = Profile-Call "DELETE" "/api/v1/profile/memory?all=true"
+    if ($clearProfile.code -ne 0 -or $clearProfile.data.facts.Count -ne 0) {
+        throw "profile clear did not return empty snapshot"
+    }
+}
+
+if ($ProfileOnly) {
+    Invoke-ProfileMemorySmoke
+    Write-Host "profile smoke passed" -ForegroundColor Green
+    return
 }
 
 Section "1. health"
@@ -39,7 +95,9 @@ Get-Json "/api/v1/admin/health/summary" | ConvertTo-Json -Depth 5
 Section "3. tools"
 Get-Json "/api/v1/admin/tools" | ConvertTo-Json -Depth 5
 
-Section "4. chat with mobile number (must be masked)"
+Invoke-ProfileMemorySmoke
+
+Section "5. chat with mobile number (must be masked)"
 $chat = Post-Json "/api/v1/chat" @{
     sessionId = "smoke-chat"
     input     = "auth failure in last 10 minutes, user 13812345678 login error"
@@ -60,7 +118,7 @@ if ($chat.data.degraded) {
     throw "mobile number was not masked"
 }
 
-Section "5. L2 block (secret_key must not leave)"
+Section "6. L2 block (secret_key must not leave)"
 $block = Post-Json "/api/v1/chat" @{
     sessionId = "smoke-block"
     input     = "secret_key=abcdefghijklmnopqrstuvwxyz012345"
@@ -74,7 +132,7 @@ if ($blockReason -match "执行环境|沙箱" -or $block.data.text -match "执�
     Write-Host "degrade reason: $blockReason"
 }
 
-Section "6. task package entry retired (expect 404)"
+Section "7. task package entry retired (expect 404)"
 $payload = @{
     packageId = "smoke-pkg"
     goal      = "diagnose login failure root cause"
@@ -83,7 +141,7 @@ $payload = @{
 $status = 0
 $body = $null
 try {
-    $response = Invoke-WebRequest -Uri "$base/api/v1/tasks/run" -Method Post `
+    $response = Invoke-WebRequest -Uri "$baseUrl/api/v1/tasks/run" -Method Post `
         -ContentType "application/json; charset=utf-8" `
         -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) -UseBasicParsing
     $status = [int]$response.StatusCode

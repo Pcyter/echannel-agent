@@ -107,6 +107,17 @@ redis-cli -h 127.0.0.1 -p 16379 -a "$REDIS_PASSWORD" ping
 
 注意：这里连接的是 **Docker 内置 Redis**。若要让容器连接宿主机已有的 Redis（而非内置容器），见第 9 节。
 
+### 6.1 用户长期记忆 Key
+
+生产 profile 下，用户级长期画像存放在同一个 Redis 实例，默认前缀为 `nxch:agent:user-profile:`；实际 key 会追加归一化 userId 的 SHA-256，不直接暴露原始用户标识。它与 `nxch:agent:session:`、Harness 的 `state/store/snapshot/guard` 前缀分离，TTL 由 `AGENT_PROFILE_MEMORY_TTL_DAYS` 控制（默认 365 天），仅成功写入或更新时续期，只读不续期。
+
+多副本 app/runtime 必须连接同一 Redis，否则用户在副本 A 保存的画像不会被副本 B 读取。可用以下命令只查看画像 key 数量与 TTL（不要在日志或工单中粘贴 value，value 可能包含用户工作背景）：
+
+```bash
+docker compose --env-file .env.docker exec -T redis sh -c \
+  'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning --scan --pattern "nxch:agent:user-profile:*" | wc -l'
+```
+
 ## 7. 前端与 Nginx
 
 前端镜像采用多阶段构建：Node 22 执行 `npm ci && npm run build`，Nginx 托管 `echannel-agent-web/dist`。Nginx 配置位于 `deploy/nginx/default.conf`：
@@ -217,9 +228,15 @@ docker build \
 
 ## 12. 数据卷与清理
 
-默认命名卷：`mysql-data`、`redis-data`、`graph-checkpoints`、`runtime-a2a-tasks`、`runtime-workspace`、`app-workspace`、`app-logs`、`runtime-logs`、`graph-logs`。
+默认命名卷：`mysql-data`、`redis-data`、`graph-checkpoints`、`runtime-a2a-tasks`、`runtime-workspace`、`app-workspace`、`app-logs`、`runtime-logs`、`graph-logs`、`user-skills`、`skills-global`、`model-config`。
 
 普通 `down`/`restart` 保留数据。`down -v` 会删除全部卷，包括 MySQL 业务数据；脚本会要求输入 `yes` 确认。
+
+**模型配置卷（add-zhipu-model-routing）**：`model-config` 挂载到 app 的 `/app/data/model-config`（可写）与 runtime 的同一路径（只读），配置文件固定为 `/app/data/model-config/model-config.json`，对应 `AGENT_MODEL_ROUTING_CONFIG_FILE`。管理员在「模型管理」保存后，app 原子替换该 JSON；runtime 在下一轮对话取路由快照时按文件修改时间与大小惰性重载，无需重启。备份该卷即可保全模型接入与路由角色；文件可能含环境变量引用名但不应提交到 Git。多副本部署时 app/runtime 必须共享同一存储（NFS/云盘），或后续改为数据库托管。
+
+**用户技能卷（add-user-skills）**：`user-skills`（个人技能，`USER_SKILLS_ROOT=/app/data/user-skills`）由 app 与 runtime 共享；`skills-global`（全局技能，`USER_SKILLS_GLOBAL_ROOT=/app/data/skills-global`）对 **runtime 只读挂载（`:ro`，运行时进程写全局目录会被 OS 层拒绝）**，仅 app（admin 全局写句柄）可写。备份这两卷即可完整保全技能资产；全局技能删除移入卷内 `.trash` 保留 7 天自动过期。多副本部署时两目录必须共享同一存储（NFS/云盘），并把 JVM 内技能写锁替换为 Redis 锁（`nxch:agent:skill-lock:` 前缀）。对话内总开关 `AGENT_USER_SKILLS_ENABLED`（缺省 true）。经网关上传技能包的体积上限由网关 multipart 配置限制（12 MB，`echannel-agent-gateway/src/main/resources/application.yml`），超过返回可读错误。
+
+长期画像不是独立卷：使用 `redis` 后端时位于 `redis-data` 卷内的 `nxch:agent:user-profile:*` key；使用默认 `memory` 后端时仅存在于 app/runtime 进程内存，容器重建后丢失。删除 Redis 数据卷会同时删除会话、Harness 状态和用户画像，不能把它当成只清理画像的手段。需要按用户彻底删除时，优先让用户在前端「我的长期记忆」面板单条删除或二次确认清空，也可调用 `DELETE /api/v1/profile/memory/{field}` 或 `DELETE /api/v1/profile/memory?all=true`；直接 `DEL` Redis key 属于运维兜底，操作前必须确认 key 后缀且先备份。
 
 ## 13. 常见问题
 
@@ -238,8 +255,8 @@ docker build \
 ### 14.1 上线前检查
 
 1. **修改默认密钥**：至少替换 `MYSQL_ROOT_PASSWORD`、`MYSQL_PASSWORD`、`RDMP_DB_PASSWORD`、`REDIS_PASSWORD` 和 `RDMP_ADMIN_INITIAL_PASSWORD`；确认 `MYSQL_PASSWORD` 与 `RDMP_DB_PASSWORD` 相同。
-2. **配置模型通道**：内网模型设置 `SPRING_PROFILES_ACTIVE=newland`、`NEWLAND_BASE_URL`、`NEWLAND_AUTH_TOKEN`；无密钥验收可使用 `local`，此时为 Mock 模型，不代表真实模型可用。
-3. **配置服务间内部凭证**：`rdmp` 与 `runtime` 读取 `RDMP_INTERNAL_TOKEN`，`graph` 读取 `WORKFLOW_TOOLS_RDMP_INTERNAL_TOKEN`，两处值必须完全一致（compose 已把 `RDMP_INTERNAL_TOKEN` 同时注入 rdmp/runtime）。未设置/留空时 Compose 会使用仅限本地演示的默认值 `dev-internal-token-local-only`，**生产必须显式替换为足够长的随机值**；否则启动日志会持续告警，Agent 对话工具调用会收到 `1013`。不要把真实凭证提交到仓库或写入前端配置。
+2. **配置模型通道**：内网模型设置 `SPRING_PROFILES_ACTIVE=newland`、`NEWLAND_BASE_URL`、`NEWLAND_AUTH_TOKEN`；无密钥验收可使用 `local`，此时为 Mock 模型，不代表真实模型可用。需要多通道路由与管理界面热更新时，在 `.env.docker` 设置 `AGENT_MODEL_ROUTING_ENABLED=true` 并注入 `ZHIPU_API_KEY` 等密钥；`AGENT_MODEL_ROUTING_CONFIG_FILE` 必须位于 `model-config` 卷挂载目录（默认 `/app/data/model-config/model-config.json`）。启动后由管理员在「模型管理」录入智谱、Kimi、MiniMax 等同协议 OpenAI 兼容端点。
+3. **配置服务间内部凭证**：`rdmp` 与 `runtime` 读取 `RDMP_INTERNAL_TOKEN`，`graph` 读取 `WORKFLOW_TOOLS_RDMP_INTERNAL_TOKEN`，两处值必须完全一致（compose 已把 `RDMP_INTERNAL_TOKEN` 同时注入 rdmp/runtime）。未设置/留空时 Compose 会使用仅限本地演示的默认值 `dev-internal-token-local-only`，**生产必须显式替换为足够长的随机值**；否则启动日志会持续告警，Agent 对话工具调用会收到 `1013`。不要把真实凭证提交到仓库或写入前端配置。同一凭证亦为 app 全局技能维护通道（`/api/v1/admin/skills/**` 的 `X-Internal-Token`，Principal.role=`INTERNAL`）与 app 侧 Bearer 校验依赖（app 经 rdmp `GET /api/v1/auth/me` 校验，rdmp 不可达时默认拒绝）提供对齐基准。
 4. **确认端口与暴露面**：默认只应通过前端 `8088` 和网关 `8080` 对用户提供访问。MySQL `13306`、Redis `16379` 及五后端端口如无外部运维需求，应通过防火墙或安全组限制来源 IP；不要把数据库和 Redis 暴露到公网。
 5. **检查宿主机资源**：建议至少 4 vCPU、8 GB 内存、50 GB 可用磁盘；镜像构建阶段建议额外预留 10 GB。生产环境按实际并发和数据量调整 JVM `JAVA_OPTS`、MySQL 与 Docker 日志限额。
 6. **确认数据盘与备份**：确认 Docker 数据目录所在磁盘有足够空间，并已制定 MySQL 备份、恢复演练和保留周期；命名卷不等于备份。
@@ -342,6 +359,10 @@ docker compose --env-file .env.docker exec -T mysql rm -f "/tmp/rdmpdb-$stamp.sq
 
 建议至少保留最近 7 天每日备份和最近 4 周每周备份，并按组织要求把备份复制到异机或对象存储。
 
+### 15.2.1 Redis 中的会话与长期画像
+
+Redis AOF/RDB 备份覆盖会话、Harness 分布式状态和 `nxch:agent:user-profile:*` 画像 key。若组织要求画像可备份恢复，应把 `/data` 所在 `redis-data` 卷纳入快照或在低峰执行 `BGSAVE` 后归档 RDB/AOF；备份文件同样包含用户工作背景，必须按敏感数据加密保存和限制访问。恢复 Redis 备份会整体覆盖恢复时点之后的会话、状态和画像变更，不能只恢复单个画像 key。
+
 ### 15.3 恢复 MySQL
 
 **恢复会覆盖现有业务数据，必须先确认目标环境并做一次当前库备份。**
@@ -407,6 +428,7 @@ IMAGE_TAG=20270102-01 docker compose --env-file .env.docker up -d
 - **前端回滚**：恢复上一 web 镜像并重建 web 容器；前端静态文件与后端接口版本需兼容。
 - **数据库回滚**：优先使用备份恢复，不要假设新增列/表可以直接反向删除。若本次 SQL 明确提供可逆脚本，可按其说明执行；回滚前再次备份当前库。
 - **配置回滚**：保留每次发布的 `.env.docker` 加密副本，恢复旧值后重建相关容器。仅修改 `.env.docker` 不会自动更新已运行容器，必须对相关服务执行 `up -d`。
+- **模型路由灰度与回滚**：先保持 `AGENT_MODEL_ROUTING_ENABLED=false` 用原单通道完成发布；测试环境再置 `true`，在「模型管理」录入智谱、Kimi 或 MiniMax 配置并核对视觉/推理/轻量/降级命中。异常时可在界面停用新增条目，或将 `AGENT_MODEL_ROUTING_ENABLED` 改回 `false` 后执行 `docker compose --env-file .env.docker up -d app runtime`，即回到 `agent.model.provider` 单通道装配；`model-config` 卷保留不影响回滚。
 
 ### 16.3 修改密码或端口
 

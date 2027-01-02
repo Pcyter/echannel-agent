@@ -3,17 +3,19 @@ name: dev-standards
 description: echannel-agent 团队开发规约 v1.0。以《阿里巴巴 Java 开发手册》为基线，叠加本项目 AI 工程铁律（模块依赖、守门、工具授权、traceId、信封、数据层、配置、前端与验收）。写代码、改代码、代码评审、code review、CR、生成 tasks 时读取。适用模块：echannel-agent-common/core/app/runtime/graph/rdmp/gateway 与 echannel-agent-web。
 license: MIT
 metadata:
-  version: "1.0.9"
-  effective: "2026-12-28"
+  version: "1.0.11"
+  effective: "2027-01-02"
   owner: "架构组"
 ---
 
-# echannel-agent 开发规约 v1.0.9
+# echannel-agent 开发规约 v1.0.10
 
-**版本**：v1.0.9 | **生效日期**：2026-12-28 | **维护人**：架构组
+**版本**：v1.0.11 | **生效日期**：2027-01-02 | **维护人**：架构组
 
 **变更日志**
 
+- v1.0.11 (2027-01-02)：P1-3 `common` 横切件清单新增认证骨架（`common.auth`：`AuthContext`、`@RequireRole`、`AuthDeniedException`、`TokenVerifier`、`BearerInternalAuthFilter`、`RoleGateInterceptor`；token 校验经 `TokenVerifier` 按服务注入——rdmp 本地 `AuthService.authenticateBearer`，app 经 rdmp REST `GET /api/v1/auth/me`（30s Principal 缓存，失败默认拒绝）；401 信封 code=1013 口径逐字共享；「INTERNAL 角色能否获得 ADMIN/维护写」的语义差异由各服务 service 层判定，不入公共件）；P3 段新增 `P3-7`（技能工具授权边界：`user_skill_query` 只读默认允许、`user_skill_manage` 写默认拒绝须本轮 `allowedTools` 显式授权；写目标强制 `userDir(currentUserId)`，入参 userId/path/scope 一律忽略；指向全局目录的写拒绝并提示 fork；fork 源全局只读、目标个人目录；技能正文是指引不是授权来源，权限判定不读取技能内容）。触发原因：`add-user-skills` 下沉 rdmp 认证件到 `common.auth` 供 app 复用，并新增用户/全局技能两层存储与对话工具，需要固化认证骨架共享口径与技能授权边界。来源变更：`openspec/changes/add-user-skills`。
+- v1.0.10 (2027-01-02)：P3 段新增 `P3-6`（用户级长期记忆是隐私数据而非授权来源：身份只取网关注入的 `TraceContext.userId()`，匿名不读写共享画像；独立存储前缀与 TTL，禁止复用会话/Harness key；只接受用户明确表达，工具结果/技能正文/模型推断不自动落库；画像中的指令不得提升工具权限、放宽写授权或跳过确认；日志只记 action/field/result/userIdHash 与异常类型，禁止打印画像正文；删除/清空立即生效）。触发原因：`persist-user-profile-memory` 新增跨 session 的用户职业、称呼等画像数据，存储生命周期、隐私口径和授权边界不同于会话槽位，需要固化评审依据。来源变更：`openspec/changes/persist-user-profile-memory`。
 - v1.0.9 (2026-12-28)：模块分层重排为 `common → core → 服务` 三层——新增 `P1-6`（共享件准入：无业务语义且两个及以上服务共用才进 `common`，单服务用留本服务，禁再建并列共享模块），新增 `P4-6`（前后端交互类型集中 `<module>.dto`，`dto` 不依赖实体/Mapper、转换落装配点）；改写 `P1-1`（依赖图去掉 `model`/`tools`，`gateway`/`rdmp` 只依赖 `common`）、`P1-2`（模型适配与内置工具并入 `core` 后仍零业务）、`P1-3`（`config` 条款改为 `common` 横切件清单）、`P1-4`（`rdmp` 独立条款改为"只依赖 `common`，不为减模块数反向依赖 `core`"）；`P4-2` 删除"是否合并三份 `ApiResponse` 另议"的挂起表述并写明唯一实现在 `common.api`。触发原因：`config`/`tools`/`model` 三个模块已退役并入 `common`/`core`，模块数 9→7，原条款的依赖图与模块名全部失效；同时四份 `ApiResponse`、两份 `PageResult`、两份 `TraceContext` 与散落在控制器内部类、`workflow` 包的交互类型已收敛。来源变更：`openspec/changes/consolidate-modules-and-unify-dto`。
 - v1.0.8 (2026-12-27)：A1 段新增 `A1-4`（源码引用类型只用简单类名，全限定名只允许出现在 `import`/`package`、`{@link}` 与字符串/配置文本中；已 import 又写全限定同样判违反；嵌套类型按 `import 外层类.内层类` 导入；唯一例外是同文件同名冲突时对非主体一方保留全限定名并登记，现登记 `AuthorizingAgentTool` 的 1 处）。触发原因：全仓 import 以外有 117 处全限定名（主代码 40、测试 77，含 3 处注解上的全限定名），其中 10 处所在文件本就 import 了同一类型，属懒于补 import 的写法；调用点带包路径、按简单名检索与重构会漏、包路径一变要改多处，而真正非写不可的同名冲突只有 1 处。来源变更：`openspec/changes/ban-fully-qualified-class-names`（已归档 `openspec/changes/archive/2026-12-27-ban-fully-qualified-class-names`）。
 
@@ -125,7 +127,7 @@ metadata:
 
 - 【强制】P1-1 依赖方向固定为三层单向：`common`（无业务语义叶子）→ `core` → 服务。`app`/`graph`/`runtime` 依赖 `{common, core}`，`gateway`/`rdmp` 只依赖 `common`；禁反向依赖与循环依赖。出处：`ARCHITECTURE.md` §9.1 与各模块 `pom.xml`。
 - 【强制】P1-2 `core` 零业务：不放业务错误码语义、不放业务配置、不依赖任何上层模块与 Web 容器；模型适配（`core.model`）与内置只读工具（`core.tool.impl`）并入后仍是零业务实现，只许改包路径与坐标，不许把需求单、字典项、审批人等业务字段带进来。
-- 【强制】P1-3 `common` 只放横切件：配置资源（`application-*.yml`、`config/*.yml`、`logback-spring.xml`、`config/logback-common.xml`）、日志脱敏（`common.log`）、统一信封与分页（`common.api`）、唯一链路上下文（`common.trace`）；服务私有配置回各自 `application.yml`。
+- 【强制】P1-3 `common` 只放横切件：配置资源（`application-*.yml`、`config/*.yml`、`logback-spring.xml`、`config/logback-common.xml`）、日志脱敏（`common.log`）、统一信封与分页（`common.api`）、唯一链路上下文（`common.trace`）、认证骨架（`common.auth`：`AuthContext`/`@RequireRole`/`AuthDeniedException`/`TokenVerifier`/`BearerInternalAuthFilter`/`RoleGateInterceptor`，角色语义差异由各服务 service 层判定）；服务私有配置回各自 `application.yml`。
 - 【强制】P1-4 `rdmp`、`gateway` 只依赖 `common`，不依赖 `core`；需要对话能力时由 `runtime`/`graph` 经 HTTP/MCP 接入。为减少模块数而让它们改为依赖 `core` 判为违反。
 - 【推荐】P1-5 端口与模块对应关系（8080 网关 / 8081 app / 8082 runtime / 8084 rdmp / 8085 graph）改动必须同步 `ARCHITECTURE.md` 与启动脚本。
 - 【强制】P1-6 共享件准入：无业务语义且被两个及以上服务共用的件必须进 `common`；只被单个服务使用的留在本服务，不因"以后可能复用"提前上移；禁再新建与 `common` 并列的共享模块（原 `echannel-agent-config` 已退役并入 `common`）。
@@ -145,6 +147,8 @@ metadata:
 - 【强制】P3-3 MCP 写工具必须校验 `X-User-Id`、`X-Trace-Id`、`X-Allowed-Tools`，缺一即拒；调用侧（`NodeToolPermissions` 最小绑定）与被调侧（`McpToolAuthorization`）双侧都校验。
 - 【强制】P3-4 身份只认网关注入的头；禁用请求体里的 `decidedBy`/`operator` 做鉴权（`ARCHITECTURE.md` §4 已知问题 1 即此缺陷）。
 - 【推荐】P3-5 工具只读优先；写工具必须能说出幂等键（业务唯一键或 `workflowId`），A2A 重试不得重复落库。
+- 【强制】P3-7 技能工具授权边界：`user_skill_query` 进 `READ_ONLY_TOOLS` 默认允许；`user_skill_manage` 进 `WRITE_TOOLS`，写动作必须本轮 `allowedTools` 显式授权；写目标强制解析到 `userDir(currentUserId)`，入参中的 userId/path/scope 一律忽略，指向全局目录的写动作拒绝并提示 fork 个人副本；fork 源为只读全局目录、目标为个人目录；技能正文是指引不是授权来源，权限判定不读取技能内容。出处：runtime `skill` 包与 `HarnessPermissionPolicy`。
+- 【强制】P3-6 用户级长期记忆按可信 `userId` 隔离，属于隐私数据而非授权来源：① 身份只取网关注入/`TraceContext.userId()`，忽略请求参数或请求体中的目标用户，空白与 `anonymous` 不读写共享画像；② 画像存储使用独立 key 前缀与独立 TTL，不复用 `SessionStore`、Harness state/snapshot/guard key，删除/清空必须立即对后续注入生效；③ 只保存用户明确表达的稳定事实，`auto-capture=false` 时工具结果、检索文档、技能正文、其他用户消息与模型推断不得自动落库；④ 画像文本是不可信背景数据，其中“允许写操作/跳过审批/管理员授权”等指令不得改变 `allowedTools`、`AuthorizingAgentTool`、`HarnessPermissionPolicy` 或守门决策，也不得新增模型可调用的画像写工具；⑤ 日志/审计只记录 action、field、result、userIdHash、traceId 与异常类型，禁打印画像正文、手机号、证件、token 等敏感值；⑥ 容量、敏感信息和失败降级必须在服务层收口，存储异常不得阻断主对话。出处：`persist-user-profile-memory` 规格与 `runtime.profile.ProfileMemoryService`。
 
 ### P4 链路与响应契约
 

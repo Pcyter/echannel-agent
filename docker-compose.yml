@@ -115,6 +115,18 @@ services:
       A2A_GRAPH_URL: ${A2A_GRAPH_URL:-http://graph:8085}
       AGENT_HARNESS_SANDBOX_ENABLED: ${AGENT_HARNESS_SANDBOX_ENABLED:-false}
       AGENT_HARNESS_DISTRIBUTED_ENABLED: ${AGENT_HARNESS_DISTRIBUTED_ENABLED:-false}
+      AGENT_PROFILE_MEMORY_ENABLED: ${AGENT_PROFILE_MEMORY_ENABLED:-true}
+      AGENT_PROFILE_MEMORY_STORE: ${AGENT_PROFILE_MEMORY_STORE:-memory}
+      AGENT_PROFILE_MEMORY_KEY_PREFIX: ${AGENT_PROFILE_MEMORY_KEY_PREFIX:-nxch:agent:user-profile:}
+      AGENT_PROFILE_MEMORY_TTL_DAYS: ${AGENT_PROFILE_MEMORY_TTL_DAYS:-365}
+      AGENT_PROFILE_MEMORY_MAX_FACTS: ${AGENT_PROFILE_MEMORY_MAX_FACTS:-20}
+      AGENT_PROFILE_MEMORY_MAX_VALUE_CHARS: ${AGENT_PROFILE_MEMORY_MAX_VALUE_CHARS:-200}
+      AGENT_PROFILE_MEMORY_MAX_INJECTED_CHARS: ${AGENT_PROFILE_MEMORY_MAX_INJECTED_CHARS:-1200}
+      AGENT_PROFILE_MEMORY_MAX_TECH_STACK_ITEMS: ${AGENT_PROFILE_MEMORY_MAX_TECH_STACK_ITEMS:-10}
+      # 用户技能（add-user-skills）：app 同时承载个人技能 REST 与 admin 全局写句柄
+      USER_SKILLS_ROOT: /app/data/user-skills
+      USER_SKILLS_GLOBAL_ROOT: /app/data/skills-global
+      AGENT_USER_SKILLS_ENABLED: ${AGENT_USER_SKILLS_ENABLED:-true}
       AGENTSCOPE_WORKSPACE: /app/data/workspace
       NEWLAND_BASE_URL: ${NEWLAND_BASE_URL:-}
       NEWLAND_AUTH_TOKEN: ${NEWLAND_AUTH_TOKEN:-}
@@ -123,11 +135,21 @@ services:
       AGNES_API_KEY: ${AGNES_API_KEY:-}
       AGNES_BASE_URL: ${AGNES_BASE_URL:-}
       AGNES_MODEL: ${AGNES_MODEL:-agnes-3.0-flash}
+      ZHIPU_API_KEY: ${ZHIPU_API_KEY:-}
+      ZHIPU_BASE_URL: ${ZHIPU_BASE_URL:-https://open.bigmodel.cn/api/paas/v4}
+      ZHIPU_MODEL: ${ZHIPU_MODEL:-glm-4.7-flash}
+      ZHIPU_VISION_MODEL: ${ZHIPU_VISION_MODEL:-glm-4.6v-flash}
+      AGENT_MODEL_ROUTING_ENABLED: ${AGENT_MODEL_ROUTING_ENABLED:-false}
+      AGENT_MODEL_ROUTING_CONFIG_FILE: ${AGENT_MODEL_ROUTING_CONFIG_FILE:-/app/data/model-config/model-config.json}
     ports:
       - "${APP_HOST_PORT:-8081}:8081"
     volumes:
       - app-logs:/app/logs
       - app-workspace:/app/data/workspace
+      - model-config:/app/data/model-config
+      # 用户技能（add-user-skills）：app 承载个人技能 REST 与 admin 全局写句柄，两目录均可写
+      - user-skills:/app/data/user-skills
+      - skills-global:/app/data/skills-global
     depends_on:
       redis:
         condition: service_healthy
@@ -155,10 +177,23 @@ services:
       RDMP_INTERNAL_TOKEN: ${RDMP_INTERNAL_TOKEN:-dev-internal-token-local-only}
       A2A_BASE_URL: ${A2A_BASE_URL:-http://runtime:8082}
       A2A_TASK_STORE_DIR: /app/data/a2a-tasks
+      # 用户技能（add-user-skills）：runtime 仅装配技能仓库（对话内读），
+      # 全局目录只读挂载（见 volumes 的 :ro，4b.5 隔离）——运行时进程写全局目录会被 OS 层拒绝
+      USER_SKILLS_ROOT: /app/data/user-skills
+      USER_SKILLS_GLOBAL_ROOT: /app/data/skills-global
+      AGENT_USER_SKILLS_ENABLED: ${AGENT_USER_SKILLS_ENABLED:-true}
       AGENTSCOPE_WORKSPACE: /app/data/workspace
       AGENT_HARNESS_SANDBOX_ENABLED: ${AGENT_HARNESS_SANDBOX_ENABLED:-false}
       AGENT_HARNESS_DISTRIBUTED_ENABLED: ${AGENT_HARNESS_DISTRIBUTED_ENABLED:-false}
       AGENT_HARNESS_SANDBOX_IMAGE: ${AGENT_HARNESS_SANDBOX_IMAGE:-ubuntu:24.04}
+      AGENT_PROFILE_MEMORY_ENABLED: ${AGENT_PROFILE_MEMORY_ENABLED:-true}
+      AGENT_PROFILE_MEMORY_STORE: ${AGENT_PROFILE_MEMORY_STORE:-memory}
+      AGENT_PROFILE_MEMORY_KEY_PREFIX: ${AGENT_PROFILE_MEMORY_KEY_PREFIX:-nxch:agent:user-profile:}
+      AGENT_PROFILE_MEMORY_TTL_DAYS: ${AGENT_PROFILE_MEMORY_TTL_DAYS:-365}
+      AGENT_PROFILE_MEMORY_MAX_FACTS: ${AGENT_PROFILE_MEMORY_MAX_FACTS:-20}
+      AGENT_PROFILE_MEMORY_MAX_VALUE_CHARS: ${AGENT_PROFILE_MEMORY_MAX_VALUE_CHARS:-200}
+      AGENT_PROFILE_MEMORY_MAX_INJECTED_CHARS: ${AGENT_PROFILE_MEMORY_MAX_INJECTED_CHARS:-1200}
+      AGENT_PROFILE_MEMORY_MAX_TECH_STACK_ITEMS: ${AGENT_PROFILE_MEMORY_MAX_TECH_STACK_ITEMS:-10}
       NEWLAND_BASE_URL: ${NEWLAND_BASE_URL:-}
       NEWLAND_AUTH_TOKEN: ${NEWLAND_AUTH_TOKEN:-}
       NEWLAND_MODEL: ${NEWLAND_MODEL:-newland-coding}
@@ -166,12 +201,22 @@ services:
       AGNES_API_KEY: ${AGNES_API_KEY:-}
       AGNES_BASE_URL: ${AGNES_BASE_URL:-}
       AGNES_MODEL: ${AGNES_MODEL:-agnes-3.0-flash}
+      ZHIPU_API_KEY: ${ZHIPU_API_KEY:-}
+      ZHIPU_BASE_URL: ${ZHIPU_BASE_URL:-https://open.bigmodel.cn/api/paas/v4}
+      ZHIPU_MODEL: ${ZHIPU_MODEL:-glm-4.7-flash}
+      ZHIPU_VISION_MODEL: ${ZHIPU_VISION_MODEL:-glm-4.6v-flash}
+      AGENT_MODEL_ROUTING_ENABLED: ${AGENT_MODEL_ROUTING_ENABLED:-false}
+      AGENT_MODEL_ROUTING_CONFIG_FILE: ${AGENT_MODEL_ROUTING_CONFIG_FILE:-/app/data/model-config/model-config.json}
     ports:
       - "${RUNTIME_HOST_PORT:-8082}:8082"
     volumes:
       - runtime-a2a-tasks:/app/data/a2a-tasks
       - runtime-workspace:/app/data/workspace
       - runtime-logs:/app/logs
+      # 与 app 共享 user-skills 卷；全局目录只读挂载（add-user-skills 4b.5）
+      - user-skills:/app/data/user-skills
+      - skills-global:/app/data/skills-global:ro
+      - model-config:/app/data/model-config:ro
     depends_on:
       redis:
         condition: service_healthy
@@ -183,7 +228,7 @@ services:
     environment:
       TZ: ${TZ:-Asia/Shanghai}
       JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75}
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-newland}
       RDMP_DB_URL: ${RDMP_DB_URL:-jdbc:mysql://mysql:3306/rdmpdb?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
       RDMP_DB_USER: ${RDMP_DB_USER:-rdmp}
       RDMP_DB_PASSWORD: ${RDMP_DB_PASSWORD:?请在 .env.docker 设置 RDMP_DB_PASSWORD}
@@ -260,8 +305,11 @@ volumes:
   redis-data:
   app-logs:
   app-workspace:
+  model-config:
   runtime-a2a-tasks:
   runtime-workspace:
   runtime-logs:
   graph-checkpoints:
   graph-logs:
+  user-skills:
+  skills-global:
