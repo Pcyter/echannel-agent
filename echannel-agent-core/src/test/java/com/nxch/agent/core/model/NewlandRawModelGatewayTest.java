@@ -129,6 +129,28 @@ class NewlandRawModelGatewayTest {
     }
 
     @Test
+    void imageBlocksAreDroppedAndTextIsKept() throws IOException {
+        AtomicReference<String> path = new AtomicReference<>();
+        AtomicReference<Map<String, String>> headers = new AtomicReference<>();
+        List<String> bodies = new ArrayList<>();
+        String base = startServer(200, answeredBody("ok", 1, 1), path, headers, bodies);
+
+        NewlandRawModelGateway gateway = new NewlandRawModelGateway(
+                base, "internal-token", "newland-coding", "2023-06-01", 60_000L, 8192, 90_000L);
+        ModelMessage user = ModelMessage.withBlocks("user", "图里是什么", List.of(
+                ModelContentBlock.text("图里是什么"),
+                ModelContentBlock.imageUrl("data:image/png;base64,AAAA")));
+
+        ModelResponse response = gateway.chat(List.of(user), ModelOptions.defaults());
+
+        assertThat(response.content()).isEqualTo("ok");
+        assertThat(bodies.get(0))
+                .contains("\"content\":\"图里是什么\"")
+                .doesNotContain("image_url")
+                .doesNotContain("base64");
+    }
+
+    @Test
     void blankTokenShouldFailFast() {
         NewlandRawModelGateway gateway = new NewlandRawModelGateway(
                 "http://127.0.0.1:1", " ", "newland-coding", "2023-06-01", 60_000L, 8192, 90_000L);

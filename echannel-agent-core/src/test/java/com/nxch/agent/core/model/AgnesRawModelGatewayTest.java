@@ -90,6 +90,30 @@ class AgnesRawModelGatewayTest {
     }
 
     @Test
+    void imageBlocksAreDroppedAndTextIsKept() throws IOException {
+        AtomicReference<String> path = new AtomicReference<>();
+        AtomicReference<Map<String, String>> headers = new AtomicReference<>();
+        AtomicReference<String> body = new AtomicReference<>();
+        String base = startServer(200, """
+                {"content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":1,"output_tokens":1}}
+                """, path, headers, body);
+
+        AgnesRawModelGateway gateway = new AgnesRawModelGateway(
+                base, "test-key", "agnes-3.0-flash", "2023-06-01", 3000L, 60000L);
+        ModelMessage user = ModelMessage.withBlocks("user", "图里是什么", List.of(
+                ModelContentBlock.text("图里是什么"),
+                ModelContentBlock.imageUrl("data:image/png;base64,AAAA")));
+
+        ModelResponse response = gateway.chat(List.of(user), ModelOptions.defaults());
+
+        assertThat(response.content()).isEqualTo("ok");
+        assertThat(body.get())
+                .contains("\"content\":\"图里是什么\"")
+                .doesNotContain("image_url")
+                .doesNotContain("base64");
+    }
+
+    @Test
     void blankApiKeyShouldFailFast() throws IOException {
         AgnesRawModelGateway gateway = new AgnesRawModelGateway(
                 "http://127.0.0.1:1", " ", "agnes-3.0-flash", "2023-06-01", 3000L, 60000L);

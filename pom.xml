@@ -44,6 +44,8 @@
         <agentscope.version>2.0.5</agentscope.version>
         <!-- 编译期注解处理：全模块统一版本，按需在代码里用 @Getter/@Slf4j（规约 A2-2 三条例外仍生效） -->
         <lombok.version>1.18.46</lombok.version>
+        <!-- 文档附件文本提取（PDF）；与本地仓库已有版本对齐 -->
+        <pdfbox.version>3.0.1</pdfbox.version>
     </properties>
 
     <dependencyManagement>
@@ -164,6 +166,12 @@
                 <artifactId>lombok</artifactId>
                 <version>${lombok.version}</version>
                 <scope>provided</scope>
+            </dependency>
+            <!-- 文档附件（PDF）文本提取 -->
+            <dependency>
+                <groupId>org.apache.pdfbox</groupId>
+                <artifactId>pdfbox</artifactId>
+                <version>${pdfbox.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
