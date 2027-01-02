@@ -7,6 +7,10 @@ agent:
     provider: dashscope
   session:
     store: redis
+  profile-memory:
+    # 生产多副本必须使用 Redis 独立画像存储；key 前缀与会话/Harness 分离，TTL 独立续期
+    store: redis
+    ttl-days: ${AGENT_PROFILE_MEMORY_TTL_DAYS:365}
 
 management:
   health:
