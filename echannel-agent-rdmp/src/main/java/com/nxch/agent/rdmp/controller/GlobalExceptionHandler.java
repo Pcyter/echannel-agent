@@ -1,6 +1,7 @@
 package com.nxch.agent.rdmp.controller;
 
 import com.nxch.agent.common.api.ApiResponse;
+import com.nxch.agent.common.auth.AuthDeniedException;
 import com.nxch.agent.rdmp.service.BizException;
 import com.nxch.agent.rdmp.service.ConflictBizException;
 import com.nxch.agent.common.trace.TraceContext;
@@ -45,6 +46,20 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BizException.class)
     public ResponseEntity<ApiResponse<Void>> handleBiz(BizException e, HttpServletRequest request) {
         HttpStatus status = statusFor(e);
+        log.warn("request.rejected code={} method={} path={} operator={} reason={}",
+                e.getCode(), request.getMethod(), request.getRequestURI(),
+                TraceContext.userIdOr("anonymous"), e.getMessage());
+        return ResponseEntity.status(status).body(ApiResponse.fail(e.getCode(), e.getMessage()));
+    }
+
+    /** 认证拒绝（4b.1 组件下沉后 common 拦截器抛出）：与 BizException 同码同信封，HTTP 状态映射一致。 */
+    @ExceptionHandler(AuthDeniedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleAuthDenied(AuthDeniedException e, HttpServletRequest request) {
+        HttpStatus status = switch (e.getCode()) {
+            case 1011, 1012, 1013 -> HttpStatus.UNAUTHORIZED;
+            case 1015, 1016 -> HttpStatus.FORBIDDEN;
+            default -> HttpStatus.BAD_REQUEST;
+        };
         log.warn("request.rejected code={} method={} path={} operator={} reason={}",
                 e.getCode(), request.getMethod(), request.getRequestURI(),
                 TraceContext.userIdOr("anonymous"), e.getMessage());

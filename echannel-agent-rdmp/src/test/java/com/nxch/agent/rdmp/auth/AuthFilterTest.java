@@ -3,6 +3,8 @@ package com.nxch.agent.rdmp.auth;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.nxch.agent.common.auth.AuthContext;
+import com.nxch.agent.common.auth.BearerInternalAuthFilter;
 import com.nxch.agent.common.trace.TraceContext;
 import com.nxch.agent.rdmp.config.AuthProperties;
 import com.nxch.agent.rdmp.service.AuthService;
@@ -27,7 +29,8 @@ class AuthFilterTest {
     private final AuthService authService = mock(AuthService.class);
     private final AuthProperties properties = new AuthProperties();
     private final AuthFilter filter = new AuthFilter(authService, properties);
-    private final Logger logger = (Logger) LoggerFactory.getLogger(AuthFilter.class);
+    // 骨架下沉后日志由父类（common）发出：挂共同父类名下的 logger
+    private final Logger logger = (Logger) LoggerFactory.getLogger(BearerInternalAuthFilter.class);
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
 
     @BeforeEach

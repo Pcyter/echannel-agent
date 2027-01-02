@@ -1,6 +1,6 @@
 package com.nxch.agent.rdmp.service;
 
-import com.nxch.agent.rdmp.auth.AuthContext;
+import com.nxch.agent.common.auth.AuthContext;
 
 /**
  * 服务层共用小工具：操作人（认证上下文口径）、空串判断、乐观锁版本校验（1005）。

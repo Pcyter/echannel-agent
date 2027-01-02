@@ -1,8 +1,8 @@
-package com.nxch.agent.rdmp.auth;
+package com.nxch.agent.common.auth;
 
 import com.nxch.agent.common.trace.TraceContext;
 
-/** 当前请求认证上下文；由 AuthFilter 建立并在请求结束时清理。 */
+/** 当前请求认证上下文；由认证过滤器建立并在请求结束时清理（自 rdmp 下沉，4b.1）。 */
 public final class AuthContext {
 
     private static final ThreadLocal<Principal> HOLDER = new ThreadLocal<>();

@@ -1,5 +1,6 @@
 package com.nxch.agent.rdmp.auth;
 
+import com.nxch.agent.common.auth.AuthContext;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;

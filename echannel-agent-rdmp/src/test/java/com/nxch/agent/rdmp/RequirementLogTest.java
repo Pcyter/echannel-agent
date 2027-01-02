@@ -4,7 +4,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import com.nxch.agent.rdmp.auth.AuthContext;
+import com.nxch.agent.common.auth.AuthContext;
 import com.nxch.agent.rdmp.entity.ReqRequirement;
 import com.nxch.agent.rdmp.mapper.ReqHistoryMapper;
 import com.nxch.agent.rdmp.mapper.ReqRequirementMapper;

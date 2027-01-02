@@ -1,6 +1,8 @@
 package com.nxch.agent.rdmp.auth;
 
-import com.nxch.agent.rdmp.service.BizException;
+import com.nxch.agent.common.auth.AuthContext;
+import com.nxch.agent.common.auth.AuthDeniedException;
+import com.nxch.agent.common.auth.RequireRole;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -46,8 +48,8 @@ class AuthInterceptorTest {
         MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/v1/users");
 
         assertThatThrownBy(() -> interceptor.preHandle(req, new MockHttpServletResponse(), adminOnlyMethod()))
-                .isInstanceOf(BizException.class)
-                .satisfies(e -> assertThat(((BizException) e).getCode()).isEqualTo(1016));
+                .isInstanceOf(AuthDeniedException.class)
+                .satisfies(e -> assertThat(((AuthDeniedException) e).getCode()).isEqualTo(1016));
     }
 
     @Test
@@ -56,8 +58,8 @@ class AuthInterceptorTest {
         MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/v1/requirements");
 
         assertThatThrownBy(() -> interceptor.preHandle(req, new MockHttpServletResponse(), new Object()))
-                .isInstanceOf(BizException.class)
-                .satisfies(e -> assertThat(((BizException) e).getCode()).isEqualTo(1015));
+                .isInstanceOf(AuthDeniedException.class)
+                .satisfies(e -> assertThat(((AuthDeniedException) e).getCode()).isEqualTo(1015));
     }
 
     @Test
@@ -66,7 +68,8 @@ class AuthInterceptorTest {
         MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/v1/users");
 
         assertThatThrownBy(() -> interceptor.preHandle(req, new MockHttpServletResponse(), adminOnlyMethod()))
-                .isInstanceOf(BizException.class)
-                .satisfies(e -> assertThat(((BizException) e).getCode()).isEqualTo(1016));
+                .isInstanceOf(AuthDeniedException.class)
+                .satisfies(e -> assertThat(((AuthDeniedException) e).getCode()).isEqualTo(1016));
     }
 }
+

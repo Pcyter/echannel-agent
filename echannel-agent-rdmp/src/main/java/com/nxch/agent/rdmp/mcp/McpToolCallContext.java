@@ -1,6 +1,6 @@
 package com.nxch.agent.rdmp.mcp;
 
-import com.nxch.agent.rdmp.auth.AuthContext;
+import com.nxch.agent.common.auth.AuthContext;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;

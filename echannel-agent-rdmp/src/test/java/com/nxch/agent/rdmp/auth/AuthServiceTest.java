@@ -1,5 +1,6 @@
 package com.nxch.agent.rdmp.auth;
 
+import com.nxch.agent.common.auth.AuthContext;
 import com.nxch.agent.rdmp.config.AuthProperties;
 import com.nxch.agent.rdmp.dto.AuthDtos.ChangePasswordRequest;
 import com.nxch.agent.rdmp.dto.AuthDtos.LoginRequest;

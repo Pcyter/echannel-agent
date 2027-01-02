@@ -44,6 +44,26 @@
             <artifactId>spring-boot-web-server</artifactId>
             <scope>provided</scope>
         </dependency>
+        <!-- provided：认证过滤器骨架（add-user-skills 4b.1）编译期需要 Servlet API；
+             与各服务 spring-boot-starter-web 的 tomcat-embed-core 同源，运行时不传导；
+             annotations-api 仅为 Tomcat 内部注解，编译过滤器不需要，显式排除以离线环境可解析 -->
+        <dependency>
+            <groupId>org.apache.tomcat.embed</groupId>
+            <artifactId>tomcat-embed-core</artifactId>
+            <scope>provided</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.apache.tomcat</groupId>
+                    <artifactId>tomcat-annotations-api</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <!-- provided：认证拦截器骨架（add-user-skills 4b.1）需要 HandlerInterceptor；运行时由各服务的 starter-web 提供 -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-webmvc</artifactId>
+            <scope>provided</scope>
+        </dependency>
         <!-- provided：统一 @Slf4j（dev-standards），编译期注解处理即可 -->
         <dependency>
             <groupId>org.projectlombok</groupId>

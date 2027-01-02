@@ -1,6 +1,6 @@
 package com.nxch.agent.rdmp;
 
-import com.nxch.agent.rdmp.auth.AuthContext;
+import com.nxch.agent.common.auth.AuthContext;
 import com.nxch.agent.rdmp.entity.ReqHistory;
 import com.nxch.agent.rdmp.entity.ReqRequirement;
 import com.nxch.agent.rdmp.mapper.ReqHistoryMapper;

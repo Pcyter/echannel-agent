@@ -1,5 +1,6 @@
 package com.nxch.agent.rdmp.auth;
 
+import com.nxch.agent.common.auth.AuthContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 

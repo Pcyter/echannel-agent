@@ -2,7 +2,7 @@ package com.nxch.agent.rdmp.controller;
 
 import com.nxch.agent.common.api.ApiResponse;
 import com.nxch.agent.common.api.PageResult;
-import com.nxch.agent.rdmp.auth.RequireRole;
+import com.nxch.agent.common.auth.RequireRole;
 import com.nxch.agent.rdmp.dto.AuthDtos.UserSummary;
 import com.nxch.agent.rdmp.dto.UserDtos.CreateUserRequest;
 import com.nxch.agent.rdmp.dto.UserDtos.ResetPasswordRequest;

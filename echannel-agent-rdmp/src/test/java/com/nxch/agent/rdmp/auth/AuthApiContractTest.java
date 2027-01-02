@@ -1,5 +1,6 @@
 package com.nxch.agent.rdmp.auth;
 
+import com.nxch.agent.common.auth.AuthContext;
 import com.nxch.agent.common.api.PageResult;
 import com.nxch.agent.rdmp.controller.AuthController;
 import com.nxch.agent.rdmp.controller.GlobalExceptionHandler;

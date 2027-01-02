@@ -2,7 +2,8 @@ package com.nxch.agent.rdmp.service;
 
 import com.mybatisflex.core.query.QueryWrapper;
 import com.nxch.agent.common.trace.TraceContext;
-import com.nxch.agent.rdmp.auth.AuthContext;
+import com.nxch.agent.common.auth.AuthContext;
+import com.nxch.agent.common.auth.TokenVerifier;
 import com.nxch.agent.rdmp.config.AuthProperties;
 import com.nxch.agent.rdmp.config.PasswordPolicy;
 import com.nxch.agent.rdmp.dto.AuthDtos.ChangePasswordRequest;
@@ -28,11 +29,21 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 
-/** 登录、会话与本人密码服务（add-rdmp-user-auth）。 */
+/**
+ * 登录、会话与本人密码服务（add-rdmp-user-auth）。
+ * 4b.1 起同时充当 common {@code TokenVerifier} 的 rdmp 本地实现（verifyBearer 委托既有校验）。
+ */
 @Service
 @Slf4j
 @RequiredArgsConstructor
-public class AuthService {
+public class AuthService implements TokenVerifier {
+
+    /** TokenVerifier 契约：直接复用本地 Bearer 会话校验，行为与迁移前逐字一致。 */
+    @Override
+    public AuthContext.Principal verifyBearer(String token, boolean logout) {
+        return authenticateBearer(token, logout);
+    }
+
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String DUMMY_SECRET = "timing-equalizer-placeholder";
